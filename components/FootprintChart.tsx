@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { useUIStore, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
+import { useUIStore, type ChartTextSize, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
@@ -114,6 +114,35 @@ const AXIS_DRAG_SCALE = 160; // px of drag for an e-fold change in scale
 const DRAG_THRESHOLD = 4;
 const ZOOM_STEP = 1.2;
 const clampTo = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, value));
+const clampNum = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+function textScale(size: ChartTextSize): number {
+  return size === "small" ? 0.85 : size === "large" ? 1.2 : 1;
+}
+
+function clampText(value: number, ind: IndicatorSettings): number {
+  return clampNum(value, ind.textMinSize, ind.textMaxSize);
+}
+
+/** Cell numbers follow candle size so zoom in and zoom out stay readable. */
+function cellFontSize(rowH: number, colW: number, mode: FootprintMode, ind: IndicatorSettings): number {
+  if (!ind.scaleTextWithZoom) return 11;
+  const scale = textScale(ind.textSize);
+  const byRow = rowH * 0.58 * scale;
+  const byCol = (mode === "bidask" ? colW * 0.1 : colW * 0.16) * scale;
+  return clampText(Math.min(byRow, byCol), ind);
+}
+
+function cellTextVisible(rowH: number, colW: number, fontSize: number, mode: FootprintMode): boolean {
+  if (rowH < fontSize + 2) return false;
+  return colW >= (mode === "bidask" ? Math.max(36, fontSize * 5) : Math.max(24, fontSize * 3.2));
+}
+
+function scaledFont(value: number, min: number, max: number, ind: IndicatorSettings): number {
+  if (!ind.scaleTextWithZoom) return (min + max) / 2;
+  const scale = textScale(ind.textSize);
+  return clampText(clampNum(value * scale, min * scale, max * scale), ind);
+}
 
 interface Layout {
   W: number;
@@ -334,8 +363,8 @@ export default function FootprintChart() {
 
       // ── Candle columns ──
       const startIndex = Math.max(0, Math.floor((plotL - colX(0)) / colW) - 1);
-      const showText = rowH >= 11 && colW >= 58;
-      const fontSize = Math.max(9, Math.min(11, rowH * 0.6));
+      const fontSize = cellFontSize(rowH, colW, mode, ind);
+      const showText = cellTextVisible(rowH, colW, fontSize, mode);
       ctx.font = monoFont(fontSize);
       ctx.textBaseline = "middle";
 
@@ -349,7 +378,7 @@ export default function FootprintChart() {
           continue;
         }
         if (candle.tradeCount === 0) continue;
-        drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, showHeatmap || showLiquidity, p, ind, pocColor);
+        drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, pocColor);
 
         // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
         if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
@@ -365,11 +394,11 @@ export default function FootprintChart() {
       }
 
       // Support (buy) and resistance (sell) zones from stacked imbalances.
-      // Each rectangle starts on the right of its origin candle and runs
-      // forward until a later candle trades through it.
+      // Each rectangle starts at the vertical middle of its origin candle,
+      // on the right side, and runs forward until a later candle trades through it.
       if (ind.supportResistance) {
         for (const zone of stackedZones(allCandles, ind.imbalanceRatio, ind.stackedLevels)) {
-          const x0 = colX(zone.fromIndex) + colW;
+          const x0 = colX(zone.fromIndex) + colW / 2;
           const x1 = zone.broken ? colX(zone.toIndex) + colW : plotR;
           if (x1 <= plotL || x0 >= plotR) continue;
           const yTop = priceY(zone.end);
@@ -490,8 +519,8 @@ export default function FootprintChart() {
         return { x: colX(ci) + 6 + frac * (colW - 12), y: priceY(price) + rowH / 2 };
       };
       const onScreen = (x: number, y: number) => x >= plotL - 16 && x <= plotR + 16 && y >= plotT - 16 && y <= plotB + 16;
-      const label = (text: string, x: number, y: number) => {
-        ctx.font = monoFont(8, 700);
+      const label = (text: string, x: number, y: number, radius: number) => {
+        ctx.font = monoFont(scaledFont(radius * 0.55, 8, 13, ind), 700);
         ctx.textAlign = "center";
         ctx.fillStyle = p.text;
         ctx.fillText(text, x, y + 0.5);
@@ -509,7 +538,7 @@ export default function FootprintChart() {
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = withAlpha(color, 0.5);
           ctx.fill();
-          if (r >= 11) label(formatCompact(trade.quoteVolume, 1), x, y);
+          if (r >= 11) label(formatCompact(trade.quoteVolume, 1), x, y, r);
           bubbles.push({ x, y, r, kind: "trade", trade });
         }
       }
@@ -528,7 +557,7 @@ export default function FootprintChart() {
           ctx.lineWidth = 1.75;
           ctx.strokeStyle = p.warn;
           ctx.stroke();
-          if (r >= 11) label(formatCompact(liq.quoteVolume, 1), x, y);
+          if (r >= 11) label(formatCompact(liq.quoteVolume, 1), x, y, r);
           bubbles.push({ x, y, r, kind: "liquidation", liq });
         }
       }
@@ -568,12 +597,14 @@ export default function FootprintChart() {
             ctx.fill();
             ctx.stroke();
             if (rowH >= 10) {
-              ctx.font = monoFont(7.5, 700);
+              const absFont = scaledFont(rowH * 0.42, 7, 12, ind);
+              ctx.font = monoFont(absFont, 700);
               const label = "ABS";
               const lw = ctx.measureText(label).width + 6;
+              const lh = absFont + 3;
               ctx.fillStyle = color;
               ctx.beginPath();
-              ctx.roundRect(x0 - 1, y + rowH / 2 - 5, lw, 10, 3);
+              ctx.roundRect(x0 - 1, y + rowH / 2 - lh / 2, lw, lh, 3);
               ctx.fill();
               ctx.fillStyle = p.light ? "#ffffff" : p.bgBase;
               ctx.textAlign = "left";
@@ -634,7 +665,9 @@ export default function FootprintChart() {
       if (ind.deltaChange) {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        const labelEvery = Math.max(1, Math.ceil(36 / colW));
+        const deltaFont = scaledFont(colW * 0.14, 8, 16, ind);
+        const deltaPillH = deltaFont + 4;
+        const labelEvery = Math.max(1, Math.ceil((deltaFont * 3.4) / colW));
         for (let ci = startIndex; ci < allCandles.length; ci++) {
           if (ci % labelEvery && ci !== allCandles.length - 1) continue;
           const candle = allCandles[ci];
@@ -643,13 +676,14 @@ export default function FootprintChart() {
           if (x + colW < plotL) continue;
           const change = candleDeltaChange(candle, allCandles[ci - 1]);
           const text = formatSigned(change);
-          ctx.font = monoFont(Math.max(9, Math.min(11, colW * 0.16)), 600);
+          ctx.font = monoFont(deltaFont, 600);
           const tw = ctx.measureText(text).width;
+          if (tw + 8 > colW + 4 && ci !== allCandles.length - 1) continue;
           const cx = x + colW / 2;
-          const cy = plotT + 9;
+          const cy = plotT + deltaPillH / 2 + 2;
           ctx.fillStyle = withAlpha(p.bgPanel, 0.86);
           ctx.beginPath();
-          ctx.roundRect(cx - tw / 2 - 4, cy - 7, tw + 8, 14, 3);
+          ctx.roundRect(cx - tw / 2 - 4, cy - deltaPillH / 2, tw + 8, deltaPillH, 3);
           ctx.fill();
           ctx.fillStyle = change >= 0 ? p.buy : p.sell;
           ctx.fillText(text, cx, cy);
@@ -671,21 +705,23 @@ export default function FootprintChart() {
       ctx.beginPath();
       ctx.rect(plotL, 0, plotW, H);
       ctx.clip();
-      ctx.font = monoFont(10, 500);
+      const timeFont = scaledFont(colW * 0.09, 8, 13, ind);
+      const summaryFont = scaledFont(colW * 0.095, 8, 12, ind);
+      ctx.font = monoFont(timeFont, 500);
       ctx.textAlign = "center";
-      const timeLabelEvery = Math.max(1, Math.ceil(48 / colW));
+      const timeLabelEvery = Math.max(1, Math.ceil((timeFont * 4.8) / colW));
       for (let ci = startIndex; ci < allCandles.length; ci++) {
         const candle = allCandles[ci];
         const x = colX(ci);
         if (x > plotR) break;
         if (x + colW < plotL) continue;
         const live = !candle.complete && ci === allCandles.length - 1;
-        if (ind.summaryRows || ind.deltaChange) drawSummary(ctx, candle, allCandles[ci - 1], x, colW, plotB, p, ind);
+        if (ind.summaryRows || ind.deltaChange) drawSummary(ctx, candle, allCandles[ci - 1], x, colW, plotB, p, ind, summaryFont);
         // Narrow columns label every nth candle so times never collide; the
         // live candle is always labelled.
         if (!live && ci % timeLabelEvery) continue;
         if (live) {
-          ctx.font = monoFont(10, 700);
+          ctx.font = monoFont(timeFont, 700);
           const pillW = ctx.measureText(formatCandleOpen(candle.openTime, timeframe)).width + 14;
           ctx.fillStyle = p.accent;
           ctx.beginPath();
@@ -693,7 +729,7 @@ export default function FootprintChart() {
           ctx.fill();
         } else if (timeLabelEvery > 1 && allCandles.length - 1 - ci < timeLabelEvery) continue;
         ctx.fillStyle = live ? p.onAccent : p.textMuted;
-        ctx.font = monoFont(10, live ? 700 : 500);
+        ctx.font = monoFont(timeFont, live ? 700 : 500);
         ctx.textAlign = "center"; // drawSummary right-aligns
         ctx.fillText(formatCandleOpen(candle.openTime, timeframe), x + colW / 2, HEADER_H / 2 + 1);
       }
@@ -726,8 +762,9 @@ export default function FootprintChart() {
       }
       ctx.fillStyle = p.borderMuted;
       ctx.fillRect(plotR, plotT, 1, plotB - plotT);
-      const labelEvery = Math.max(1, Math.ceil(16 / rowH));
-      ctx.font = monoFont(10);
+      const axisFont = scaledFont(rowH * 0.55, 9, 14, ind);
+      const labelEvery = Math.max(1, Math.ceil((axisFont + 6) / rowH));
+      ctx.font = monoFont(axisFont);
       ctx.textAlign = "right";
       ctx.fillStyle = p.textMuted;
       for (let r = firstRow; r <= lastRow; r++) {
@@ -747,7 +784,7 @@ export default function FootprintChart() {
         ctx.roundRect(plotR + 4, y - 9, AXIS_W - 8, 18, 4);
         ctx.fill();
         ctx.fillStyle = textColor;
-        ctx.font = monoFont(10, 700);
+        ctx.font = monoFont(axisFont, 700);
         ctx.textAlign = "center";
         ctx.fillText(formatPriceValue(price, decimals), plotR + AXIS_W / 2, y + 1);
         if (label) {
@@ -823,7 +860,7 @@ export default function FootprintChart() {
         ctx.roundRect(plotR + 4, mouse.y - 9, AXIS_W - 8, 18, 4);
         ctx.fill();
         ctx.fillStyle = p.bgBase;
-        ctx.font = monoFont(10, 700);
+        ctx.font = monoFont(axisFont, 700);
         ctx.textAlign = "center";
         ctx.fillText(formatPriceValue(price, decimals), plotR + AXIS_W / 2, mouse.y + 1);
       }
@@ -846,7 +883,7 @@ export default function FootprintChart() {
     if (allCandles.length === 0) return;
     const layout = layoutRef.current;
     const visible = layout ? Math.ceil((layout.plotR - layout.plotL) / view.colW) + 1 : 40;
-    const target = Math.max(40, visible);
+    const target = Math.max(historyCandles, visible, 40);
     const canvasNotFull = view.maxScrollX <= view.colW;
     const nearLeft = view.scrollX >= view.maxScrollX - view.colW * 2;
     // Every pan asks for another screen of older prints. A canvas that is not
@@ -857,9 +894,9 @@ export default function FootprintChart() {
     } else if (allCandles.length < target || canvasNotFull) {
       marketSession.manager.requestOlderHistory?.(target);
     }
-  }, [allCandles.length, marketSession]);
+  }, [allCandles.length, historyCandles, marketSession]);
 
-  // Keep filling until the footprint has 40 candles, or enough to cover the plot.
+  // Keep filling until the footprint covers the selected history-candle count.
   useEffect(() => {
     if (allCandles.length > 0) requestOlderHistory();
   }, [allCandles.length, requestOlderHistory]);
@@ -1376,6 +1413,7 @@ function drawCandleColumn(
   mode: FootprintMode,
   view: FootprintView,
   showText: boolean,
+  fontSize: number,
   heatmapOn: boolean,
   p: Palette,
   ind: IndicatorSettings,
@@ -1459,21 +1497,30 @@ function drawCandleColumn(
       const ty = y + rowH / 2 + 0.5;
       if (mode === "bidask") {
         const mid = cellX + cellW / 2;
-        ctx.textAlign = "right";
-        ctx.fillStyle = imb === "sell" ? p.sell : p.textSecondary;
-        ctx.font = monoFont(Math.max(9, Math.min(11, rowH * 0.6)), imb === "sell" ? 700 : 400);
-        ctx.fillText(formatCompact(level.bidVolume), mid - 4, ty);
-        ctx.textAlign = "left";
-        ctx.fillStyle = imb === "buy" ? p.buy : p.textSecondary;
-        ctx.font = monoFont(Math.max(9, Math.min(11, rowH * 0.6)), imb === "buy" ? 700 : 400);
-        ctx.fillText(formatCompact(level.askVolume), mid + 4, ty);
+        const bidText = formatCompact(level.bidVolume);
+        const askText = formatCompact(level.askVolume);
+        ctx.font = monoFont(fontSize, 400);
+        const half = cellW / 2 - 6;
+        if (ctx.measureText(bidText).width <= half && ctx.measureText(askText).width <= half) {
+          ctx.textAlign = "right";
+          ctx.fillStyle = imb === "sell" ? p.sell : p.textSecondary;
+          ctx.font = monoFont(fontSize, imb === "sell" ? 700 : 400);
+          ctx.fillText(bidText, mid - 4, ty);
+          ctx.textAlign = "left";
+          ctx.fillStyle = imb === "buy" ? p.buy : p.textSecondary;
+          ctx.font = monoFont(fontSize, imb === "buy" ? 700 : 400);
+          ctx.fillText(askText, mid + 4, ty);
+        }
       } else {
         const signedMode = mode === "delta" || mode === "deltachange";
         const value = signedMode ? signedDelta : level.totalVolume;
-        ctx.textAlign = "center";
-        ctx.fillStyle = signedMode ? (signedDelta >= 0 ? p.buy : p.sell) : intensity > 0.7 ? p.text : p.textSecondary;
-        ctx.font = monoFont(Math.max(9, Math.min(11, rowH * 0.6)), intensity > 0.7 ? 600 : 400);
-        ctx.fillText(signedMode ? formatSigned(value) : formatCompact(value), cellX + cellW / 2, ty);
+        const text = signedMode ? formatSigned(value) : formatCompact(value);
+        ctx.font = monoFont(fontSize, intensity > 0.7 ? 600 : 400);
+        if (ctx.measureText(text).width <= cellW - 4) {
+          ctx.textAlign = "center";
+          ctx.fillStyle = signedMode ? (signedDelta >= 0 ? p.buy : p.sell) : intensity > 0.7 ? p.text : p.textSecondary;
+          ctx.fillText(text, cellX + cellW / 2, ty);
+        }
       }
     }
 
@@ -1540,7 +1587,8 @@ function drawSummary(
   colW: number,
   top: number,
   p: Palette,
-  ind: IndicatorSettings
+  ind: IndicatorSettings,
+  fontSize = 10
 ) {
   const pad = 6;
   const deltaPct = candle.volume ? candle.delta / candle.volume : 0;
@@ -1565,7 +1613,7 @@ function drawSummary(
       bg: withAlpha(change >= 0 ? p.buy : p.sell, 0.08 + Math.min(0.35, Math.abs(change) / Math.max(1, Math.abs(candle.delta) + Math.abs(prev?.delta ?? 0)))),
     });
   }
-  ctx.font = monoFont(10, 500);
+  ctx.font = monoFont(fontSize, 500);
   ctx.textAlign = "right";
   rows.forEach((row, i) => {
     const y = top + 1 + i * SUMMARY_ROW_H;
@@ -1573,7 +1621,7 @@ function drawSummary(
       ctx.fillStyle = row.bg;
       cell(ctx, x + 3, y + 1, colW - 6, SUMMARY_ROW_H - 2);
     }
-    if (colW < 44) return; // too narrow for numbers: keep only the delta shading
+    if (ctx.measureText(row.text).width > colW - pad * 2) return;
     ctx.fillStyle = row.color;
     ctx.fillText(row.text, x + colW - pad, y + SUMMARY_ROW_H / 2);
   });

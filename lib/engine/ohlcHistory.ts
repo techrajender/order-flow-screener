@@ -7,10 +7,10 @@
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
 import type { FootprintCandle, Timeframe } from "@/lib/types/market";
 
-/** Full bid × ask footprint columns kept in memory. */
-export const MAX_FOOTPRINT_CANDLES = 500;
-/** Hard ceiling for chart columns, including older OHLC-only candles. */
+/** Hard ceiling for chart columns and full bid × ask footprint ladders. */
 export const MAX_CHART_CANDLES = 2048;
+/** Footprint ladders follow the selected history-candle limit, up to the chart ceiling. */
+export const MAX_FOOTPRINT_CANDLES = MAX_CHART_CANDLES;
 export const HISTORY_CANDLE_OPTIONS = [500, 1000, 1500, 2048] as const;
 export type HistoryCandleLimit = (typeof HISTORY_CANDLE_OPTIONS)[number];
 
@@ -22,6 +22,11 @@ export function sanitizeHistoryCandles(value: unknown): HistoryCandleLimit {
 }
 
 export function getChartCandleLimit(): HistoryCandleLimit {
+  return chartCandleLimit;
+}
+
+/** Full footprint ladders load for the selected history-candle count. */
+export function getFootprintCandleLimit(): HistoryCandleLimit {
   return chartCandleLimit;
 }
 
@@ -94,21 +99,10 @@ export function candleFromOhlc(bar: OhlcBar, timeframe: Timeframe): FootprintCan
 }
 
 /**
- * Keep at most the configured chart-candle limit. Footprint ladders stay on the
- * newest MAX_FOOTPRINT_CANDLES; older columns collapse to OHLC.
+ * Keep at most the configured chart-candle limit. Footprint ladders stay on
+ * every kept column; OHLC-only is reserved for candles that never received prints.
  */
 export function trimChartCandles(candles: FootprintCandle[], maxChart = getChartCandleLimit()): FootprintCandle[] {
   const cap = Math.min(MAX_CHART_CANDLES, Math.max(1, Math.floor(maxChart)));
-  const sliced = candles.length > cap ? candles.slice(-cap) : candles;
-  let footprint = 0;
-  for (const candle of sliced) if (!candle.ohlcOnly) footprint += 1;
-  if (footprint <= MAX_FOOTPRINT_CANDLES) return sliced === candles ? candles : sliced;
-  let extra = footprint - MAX_FOOTPRINT_CANDLES;
-  return sliced.map((candle) => {
-    if (extra > 0 && !candle.ohlcOnly) {
-      extra -= 1;
-      return toOhlcOnly(candle);
-    }
-    return candle;
-  });
+  return candles.length > cap ? candles.slice(-cap) : candles;
 }

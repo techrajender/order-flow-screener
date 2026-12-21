@@ -1,7 +1,19 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES } from "@/lib/engine/ohlcHistory";
-import { DEFAULT_INDICATORS, useUIStore, type IndicatorSettings } from "@/lib/store/uiStore";
+import {
+  DEFAULT_INDICATORS,
+  IMBALANCE_RATIO_MAX,
+  IMBALANCE_RATIO_MIN,
+  IMBALANCE_RATIO_PRESETS,
+  IMBALANCE_RATIO_STEP,
+  TEXT_MAX_SIZES,
+  TEXT_MIN_SIZES,
+  clampImbalanceRatio,
+  useUIStore,
+  type IndicatorSettings,
+} from "@/lib/store/uiStore";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 
@@ -49,6 +61,68 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+function formatRatio(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function RatioStepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState(formatRatio(value));
+  useEffect(() => { setDraft(formatRatio(value)); }, [value]);
+
+  const commit = (raw: string) => {
+    const parsed = Number(raw.replace(/×/g, "").trim());
+    if (!Number.isFinite(parsed)) {
+      setDraft(formatRatio(value));
+      return;
+    }
+    const next = clampImbalanceRatio(parsed);
+    onChange(next);
+    setDraft(formatRatio(next));
+  };
+
+  const step = (direction: -1 | 1) => {
+    onChange(clampImbalanceRatio(value + direction * IMBALANCE_RATIO_STEP));
+  };
+
+  return (
+    <div className="stepper">
+      <button
+        type="button"
+        aria-label="Decrease imbalance ratio"
+        disabled={value <= IMBALANCE_RATIO_MIN}
+        onClick={() => step(-1)}
+      >
+        −
+      </button>
+      <label className="stepper-value">
+        <input
+          type="text"
+          inputMode="decimal"
+          aria-label="Imbalance ratio"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => commit(draft)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit(draft);
+            }
+          }}
+        />
+        <span aria-hidden="true">×</span>
+      </label>
+      <button
+        type="button"
+        aria-label="Increase imbalance ratio"
+        disabled={value >= IMBALANCE_RATIO_MAX}
+        onClick={() => step(1)}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
 export default function IndicatorsMenu() {
   const ind = useUIStore((s) => s.indicators);
   const set = useUIStore((s) => s.setIndicator);
@@ -58,9 +132,10 @@ export default function IndicatorsMenu() {
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );
-  const changed = (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).filter(
-    (key) => ind[key] !== DEFAULT_INDICATORS[key]
-  ).length + (historyCandles !== MAX_CHART_CANDLES ? 1 : 0);
+  const changed = (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).filter((key) => {
+    if (!ind.scaleTextWithZoom && (key === "textSize" || key === "textMinSize" || key === "textMaxSize")) return false;
+    return ind[key] !== DEFAULT_INDICATORS[key];
+  }).length + (historyCandles !== MAX_CHART_CANDLES ? 1 : 0);
 
   return (
     <Menu
@@ -98,15 +173,19 @@ export default function IndicatorsMenu() {
 
         <MenuSection title="Footprint">
           {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
-          <Row label="Imbalance ratio">
-            <Segmented
-              size="xs"
-              value={ind.imbalanceRatio}
-              onChange={(v) => set("imbalanceRatio", v)}
-              options={[{ value: 2, label: "2×" }, { value: 2.5, label: "2.5×" }, { value: 3, label: "3×" }, { value: 4, label: "4×" }]}
-              ariaLabel="Imbalance ratio"
-            />
-          </Row>
+          <div className="menu-row menu-row-stack">
+            <span>Imbalance ratio</span>
+            <div className="ratio-controls">
+              <Segmented
+                size="xs"
+                value={ind.imbalanceRatio}
+                onChange={(v) => set("imbalanceRatio", v)}
+                options={IMBALANCE_RATIO_PRESETS.map((n) => ({ value: n, label: `${n}×` }))}
+                ariaLabel="Imbalance ratio presets"
+              />
+              <RatioStepper value={ind.imbalanceRatio} onChange={(v) => set("imbalanceRatio", v)} />
+            </div>
+          </div>
           {toggle("stackedImbalances", "Stacked imbalances", "Consecutive imbalanced levels")}
           {toggle("supportResistance", "Support / resistance", "Stacked-imbalance zones drawn to the right until price breaks them")}
           <Row label="Min stacked levels">
@@ -124,6 +203,42 @@ export default function IndicatorsMenu() {
           {toggle("deltaChange", "Change in delta", "This candle's delta minus the previous candle, at the top-middle of every candle")}
           {toggle("lastPrice", "Last price line")}
           {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
+          {toggle("scaleTextWithZoom", "Scale text with zoom", "Cell numbers and labels grow and shrink with candle size")}
+          {ind.scaleTextWithZoom && (
+            <>
+              <Row label="Text size">
+                <Segmented
+                  size="xs"
+                  value={ind.textSize}
+                  onChange={(v) => set("textSize", v)}
+                  options={[
+                    { value: "small", label: "S" },
+                    { value: "medium", label: "M" },
+                    { value: "large", label: "L" },
+                  ]}
+                  ariaLabel="Chart text size"
+                />
+              </Row>
+              <Row label="Min text size">
+                <Segmented
+                  size="xs"
+                  value={ind.textMinSize}
+                  onChange={(v) => set("textMinSize", v)}
+                  options={TEXT_MIN_SIZES.map((n) => ({ value: n, label: String(n) }))}
+                  ariaLabel="Minimum chart text size"
+                />
+              </Row>
+              <Row label="Max text size">
+                <Segmented
+                  size="xs"
+                  value={ind.textMaxSize}
+                  onChange={(v) => set("textMaxSize", v)}
+                  options={TEXT_MAX_SIZES.map((n) => ({ value: n, label: String(n) }))}
+                  ariaLabel="Maximum chart text size"
+                />
+              </Row>
+            </>
+          )}
           <Row label="History candles">
             <Segmented
               size="xs"

@@ -115,7 +115,10 @@ The footprint's **Indicators** menu lets users configure, per browser:
   (≈1 bp for crypto, ≈1 pip for FX)
 - Four cell modes: Bid × Ask, Delta, Δ Delta (change in delta vs the previous candle), and Volume
 - Two cell views: Cluster (equal-width cells) and Profile (histogram width follows volume)
-- Per-level imbalance highlighting (≥3× by default) and stacked-imbalance bars
+- Per-level imbalance highlighting (≥3× by default) and stacked-imbalance bars.
+  Indicators → Imbalance ratio offers 3×, 5×, 10× and 15×, plus a custom
+  stepper from 1.5× to 100×.
+- Support / resistance rectangles from each stacked imbalance, starting at the origin candle's middle and running right until price breaks the zone
 - Per-candle POC outline and OHLC strip
 - Optional background grid of small boxes
 - Session VWAP path, session POC, VAH and VAL lines
@@ -139,13 +142,15 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - On connect the chart backfills recent public trades so earlier footprint
   columns of the selected timeframe are already there. It keeps loading until
   there are at least 40 candles, or enough columns to fill the visible plot.
-  Dragging to pan requests the next older prints on every timeframe,
-  including 1D and 1W. Full bid × ask history stops at 500 candles, or when
-  a venue cannot page older prints. Further columns load as OHLC only
-  (open, high, low, close, volume) from public klines, up to 2,048 candles
-  by default. Indicators → History candles sets that cap to 500, 1,000,
-  1,500 or 2,048.
+  The chart then keeps loading footprint ladders for the selected history
+  candle count (500, 1,000, 1,500 or 2,048 in Indicators → History candles).
+  Venues that cannot page older prints use Binance public trades for those
+  older columns. OHLC-only klines fill a column only when prints are
+  unavailable.
   Tape, flow bars and the other live panels stay on the stream from connect
+- Scale text with zoom is off by default. Turn it on to grow and shrink
+  footprint labels with candle width and row height, then set Text size,
+  Min text size and Max text size.
 - Device-pixel-ratio aware canvas rendering with synchronized crosshair
 
 ### Resting-liquidity heatmap

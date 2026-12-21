@@ -20,8 +20,8 @@ import type { MarketType, NormalizedTrade, Timeframe, TradeSide, Venue } from "@
 export const HISTORY_CANDLES = 40;
 export const HISTORY_PAGES = 24;
 export const OLDER_HISTORY_PAGES = 12;
-export const MAX_HISTORY_TRADES = 400_000;
-const MAX_TRADES_PER_VENUE = 80_000;
+export const MAX_HISTORY_TRADES = 1_600_000;
+const MAX_TRADES_PER_VENUE = 200_000;
 const FETCH_MS = 8_000;
 
 export interface HistoryQuery {
@@ -38,7 +38,7 @@ export function historyTargetCandles(visibleCandles = 0, maxCandles = getChartCa
 /** Page count for one venue fetch. OKX pages are 100 prints; most others are 1000. */
 export function historyPagesForVenue(venue: Venue, maxTrades = MAX_TRADES_PER_VENUE): number {
   const pageSize = venue === "okx-futures" || venue === "okx-spot" ? 100 : 1000;
-  return Math.min(80, Math.max(1, Math.ceil(maxTrades / pageSize)));
+  return Math.min(200, Math.max(1, Math.ceil(maxTrades / pageSize)));
 }
 
 const nativeBase = (venue: Venue, symbol: string): string => {
@@ -516,6 +516,15 @@ export function venuePagesOlderHistory(venue: Venue): boolean {
     && venue !== "kucoin-futures" && venue !== "kucoin-spot"
     && venue !== "htx-futures" && venue !== "htx-spot"
     && venue !== "hyperliquid" && venue !== "finnhub-forex";
+}
+
+/**
+ * Venue used to page older footprint prints. Venues that only expose a recent
+ * trade page fall back to Binance public prints for the same symbol.
+ */
+export function footprintHistoryVenue(venue: Venue, marketType: MarketType): Venue {
+  if (venuePagesOlderHistory(venue) || marketType === "forex") return venue;
+  return marketType === "spot" ? "binance-spot" : "binance-futures";
 }
 
 export async function fetchVenuePrints(

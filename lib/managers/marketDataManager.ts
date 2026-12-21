@@ -28,6 +28,7 @@ import { aggregateDerivatives, mergeDerivatives } from "@/lib/engine/derivatives
 import {
   fetchOhlcKlines,
   fetchVenuePrints,
+  footprintHistoryVenue,
   HISTORY_CANDLES,
   historyLookbackMs,
   historyPagesForVenue,
@@ -38,7 +39,7 @@ import {
   OLDER_HISTORY_PAGES,
   venuePagesOlderHistory,
 } from "@/lib/engine/history";
-import { candleFromOhlc, getChartCandleLimit, MAX_FOOTPRINT_CANDLES, setChartCandleLimit, trimChartCandles } from "@/lib/engine/ohlcHistory";
+import { candleFromOhlc, getChartCandleLimit, getFootprintCandleLimit, setChartCandleLimit, trimChartCandles } from "@/lib/engine/ohlcHistory";
 import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
 import type {
@@ -288,13 +289,21 @@ export class MarketDataManager {
    * Tear down the live feed and reconnect so history backfill and the
    * footprint rebuild from scratch. No-ops during a replay.
    */
-  /** Apply the user's chart-candle cap and drop any columns past it. */
+  /** Apply the user's chart-candle cap and keep loading footprint for that history. */
   setHistoryCandleLimit(limit: number): void {
+    const prev = getChartCandleLimit();
     const next = setChartCandleLimit(limit);
     const state = this.store.getState();
     const trimmed = trimChartCandles(state.candles, next);
     if (trimmed !== state.candles) this.store.setState({ candles: trimmed });
     if (this.historyTarget > next) this.historyTarget = next;
+    const hasOhlc = trimmed.some((candle) => candle.ohlcOnly);
+    if (next === prev && !hasOhlc) return;
+    if (hasOhlc) {
+      this.reloadChartData();
+      return;
+    }
+    if (next > prev) this.requestOlderHistory(next);
   }
 
   reloadChartData(): void {
@@ -536,17 +545,21 @@ export class MarketDataManager {
     const nextTarget = Math.max(this.historyTarget, historyTargetCandles(minCandles));
     this.historyTarget = nextTarget;
     // Every pan asks again, even if an earlier fill stopped short of the target.
-    if (this.chartCandleCount() < this.historyTarget) {
+    if (this.footprintLadderCount() < this.historyTarget || this.chartCandleCount() < this.historyTarget) {
       this.historyExhausted = false;
       this.ohlcExhausted = false;
     }
     this.seedHistoryEdge();
+    this.ensureHistoryFetchEdges();
     if (this.historyRetryTimer) {
       clearTimeout(this.historyRetryTimer);
       this.historyRetryTimer = null;
     }
     if (this.historyLoading || this.historyFillRunning || this.ohlcFillRunning) return;
-    if (this.chartCandleCount() >= this.historyTarget) return;
+    if (
+      this.chartCandleCount() >= this.historyTarget &&
+      this.footprintLadderCount() >= Math.min(this.historyTarget, getFootprintCandleLimit())
+    ) return;
     if (this.canLoadOlderTrades()) {
       void this.fillOlderHistory();
       return;
@@ -554,12 +567,18 @@ export class MarketDataManager {
     void this.fillOhlcHistory();
   }
 
+  /** Venues that can page older prints, or Binance when the selection cannot. */
+  private historyFetchVenues(): Venue[] {
+    const mapped = this.currentSelectedVenues.map((venue) => footprintHistoryVenue(venue, this.currentMarketType));
+    return [...new Set(mapped)];
+  }
+
   /** Trade-level history can still grow the footprint without passing the ladder cap. */
   private canLoadOlderTrades(): boolean {
     if (this.historyExhausted || !this.historyEdge.size) return false;
     if (this.historyIds.size >= MAX_HISTORY_TRADES) return false;
-    if (this.footprintLadderCount() >= MAX_FOOTPRINT_CANDLES) return false;
-    if (!this.currentSelectedVenues.some(venuePagesOlderHistory)) {
+    if (this.footprintLadderCount() >= getFootprintCandleLimit()) return false;
+    if (!this.historyFetchVenues().some(venuePagesOlderHistory)) {
       this.historyExhausted = true;
       return false;
     }
@@ -582,8 +601,17 @@ export class MarketDataManager {
   private seedHistoryEdge(): void {
     if (this.historyEdge.size) return;
     const time = this.session?.startTime || Date.now();
-    for (const venue of this.currentSelectedVenues) {
+    for (const venue of this.historyFetchVenues()) {
       this.historyEdge.set(venue, { time, id: "" });
+    }
+  }
+
+  /** Copy the oldest known edge onto fallback venues that page older prints. */
+  private ensureHistoryFetchEdges(): void {
+    const oldest = this.oldestHistoryEdge();
+    const time = Number.isFinite(oldest) ? oldest : (this.session?.startTime || Date.now());
+    for (const venue of this.historyFetchVenues()) {
+      if (!this.historyEdge.has(venue)) this.historyEdge.set(venue, { time, id: "" });
     }
   }
 
@@ -599,8 +627,8 @@ export class MarketDataManager {
       while (
         gen === this.historyGen &&
         !this.historyExhausted &&
-        this.footprintLadderCount() < MAX_FOOTPRINT_CANDLES &&
-        this.chartCandleCount() < this.historyTarget &&
+        this.footprintLadderCount() < getFootprintCandleLimit() &&
+        this.footprintLadderCount() < this.historyTarget &&
         this.historyIds.size < MAX_HISTORY_TRADES
       ) {
         const before = this.footprintCandleCount();
@@ -644,7 +672,7 @@ export class MarketDataManager {
         !this.historyRetryTimer &&
         !this.historyExhausted &&
         this.canLoadOlderTrades() &&
-        this.chartCandleCount() < this.historyTarget
+        this.footprintLadderCount() < this.historyTarget
       ) {
         void this.fillOlderHistory();
       } else if (!this.ohlcFillRunning && this.chartCandleCount() < this.historyTarget) {
@@ -750,10 +778,11 @@ export class MarketDataManager {
   private async fetchOlderHistoryBatch(gen: number): Promise<{ added: boolean; failed: boolean }> {
     const abort = new AbortController();
     this.historyAbort = abort;
-    const venues = [...this.currentSelectedVenues];
+    this.ensureHistoryFetchEdges();
+    const venues = this.historyFetchVenues();
     const symbol = this.currentSymbol;
     const marketType = this.currentMarketType;
-    const remaining = Math.max(1, this.historyTarget - this.footprintCandleCount() + 1);
+    const remaining = Math.max(1, this.historyTarget - this.footprintLadderCount() + 1);
     const lookback = historyLookbackMs(this.currentTimeframe, remaining);
     try {
       let failed = false;
@@ -909,6 +938,15 @@ export class MarketDataManager {
       let candle = this.currentCandleRef?.openTime === openTime
         ? this.currentCandleRef
         : byOpen.get(openTime) ?? created.get(openTime);
+      if (candle?.ohlcOnly) {
+        candle.ohlcOnly = false;
+        candle.volume = 0;
+        candle.delta = 0;
+        candle.tradeCount = 0;
+        candle.levels = new Map();
+        candle.sortedPrices = [];
+        candle.maxVolumeAtLevel = 0;
+      }
       if (!candle) {
         candle = createEmptyCandle(openTime, this.currentTimeframe);
         created.set(openTime, candle);

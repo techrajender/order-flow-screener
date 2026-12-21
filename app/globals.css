@@ -393,6 +393,15 @@ button, select, input { font: inherit; color: inherit; }
 /* ─── Indicators menu ─── */
 .indicators-menu { width: 300px; max-height: min(600px, 75vh); overflow-y: auto; }
 .menu-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; font-size: 12.5px; color: var(--text-secondary); }
+.menu-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
+.ratio-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--glass-line); border-radius: 7px; background: var(--glass-raised); color: var(--text-primary); font-size: 14px; line-height: 1; cursor: pointer; }
+.stepper button:hover:not(:disabled) { background: var(--glass-fill-hover); }
+.stepper button:disabled { opacity: 0.35; cursor: not-allowed; }
+.stepper-value { display: flex; align-items: center; gap: 2px; min-width: 52px; height: 22px; padding: 0 6px; border: 1px solid var(--glass-line); border-radius: 7px; background: var(--bg-panel-alt); color: var(--text-primary); font-family: var(--font-mono); font-size: 11.5px; }
+.stepper-value input { width: 40px; min-width: 0; padding: 0; border: 0; outline: none; background: transparent; color: inherit; font: inherit; text-align: right; }
+.stepper-value:focus-within { border-color: color-mix(in srgb, var(--accent), transparent 40%); }
 .swatches { display: flex; gap: 5px; }
 .swatch { width: 18px; height: 18px; border: 2px solid var(--bg-panel); border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--border); }
 .swatch.is-active { box-shadow: 0 0 0 2px var(--text-primary); }

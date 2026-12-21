@@ -13,8 +13,8 @@ jest.mock("@/lib/session/adapterPool", () => ({
   releaseAdapter: () => undefined,
 }));
 
-import { historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
-import { candleFromOhlc, MAX_CHART_CANDLES, MAX_FOOTPRINT_CANDLES, parseOhlcKlines, setChartCandleLimit, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
+import { footprintHistoryVenue, historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
+import { candleFromOhlc, MAX_CHART_CANDLES, parseOhlcKlines, setChartCandleLimit, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
 import { createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import { createTerminalStore } from "@/lib/store/terminalStore";
 import { MarketDataManager } from "@/lib/managers/marketDataManager";
@@ -49,6 +49,9 @@ describe("footprint history", () => {
     expect(historyPagesForVenue("okx-futures", 1_200)).toBe(12);
     expect(venuePagesOlderHistory("binance-futures")).toBe(true);
     expect(venuePagesOlderHistory("bybit-futures")).toBe(false);
+    expect(footprintHistoryVenue("bybit-futures", "perpetual")).toBe("binance-futures");
+    expect(footprintHistoryVenue("bybit-spot", "spot")).toBe("binance-spot");
+    expect(footprintHistoryVenue("okx-futures", "perpetual")).toBe("okx-futures");
   });
 
   it("merges venue prints oldest first", () => {
@@ -192,7 +195,7 @@ describe("footprint history", () => {
     manager.endReplay();
   });
 
-  it("builds OHLC-only candles from klines and demotes footprint ladders past the cap", () => {
+  it("builds OHLC-only candles from klines and keeps footprint ladders for the selected history", () => {
     const bars = parseOhlcKlines([
       [1_700_000_000_000, "100", "110", "90", "105", "12", 1_700_000_059_999, "1200", 8, "7"],
     ]);
@@ -204,7 +207,8 @@ describe("footprint history", () => {
     expect(candle.delta).toBe(2);
     expect(candle.levels.size).toBe(0);
 
-    const footprint = Array.from({ length: MAX_FOOTPRINT_CANDLES + 3 }, (_, i) => {
+    setChartCandleLimit(2048);
+    const footprint = Array.from({ length: 503 }, (_, i) => {
       const next = createEmptyCandle(i * 60_000, "1m");
       next.high = 110;
       next.low = 90;
@@ -212,8 +216,8 @@ describe("footprint history", () => {
       return next;
     });
     const trimmed = trimChartCandles(footprint);
-    expect(trimmed.filter((item) => item.ohlcOnly)).toHaveLength(3);
-    expect(trimmed.filter((item) => !item.ohlcOnly)).toHaveLength(MAX_FOOTPRINT_CANDLES);
+    expect(trimmed.filter((item) => item.ohlcOnly)).toHaveLength(0);
+    expect(trimmed.filter((item) => !item.ohlcOnly)).toHaveLength(503);
     expect(toOhlcOnly(footprint[0]).levels.size).toBe(0);
   });
 

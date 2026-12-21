@@ -26,6 +26,10 @@ describe("indicator settings", () => {
       deltaChange: false,
       lastPrice: false,
       backgroundGrid: false,
+      scaleTextWithZoom: true,
+      textSize: "large",
+      textMinSize: 8,
+      textMaxSize: 28,
       liquidations: false,
       bigTrades: false,
       bigTradeRatio: 20,
@@ -54,6 +58,10 @@ describe("indicator settings", () => {
       deltaChange: false,
       lastPrice: false,
       backgroundGrid: false,
+      scaleTextWithZoom: true,
+      textSize: "large",
+      textMinSize: 8,
+      textMaxSize: 28,
       liquidations: false,
       bigTrades: false,
       bigTradeRatio: 20,
@@ -66,7 +74,15 @@ describe("indicator settings", () => {
   });
 
   it("falls back to defaults for missing or invalid fields", () => {
-    expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: 9, vwapColor: "red" })).toEqual(DEFAULT_INDICATORS);
+    expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: "9", vwapColor: "red", textSize: "huge", textMinSize: 3, textMaxSize: 40 })).toEqual(DEFAULT_INDICATORS);
     expect(sanitizeIndicators(null)).toEqual(DEFAULT_INDICATORS);
+  });
+
+  it("keeps a user-defined imbalance ratio and clamps values outside the range", () => {
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 3.5 }).imbalanceRatio).toBe(3.5);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 9 }).imbalanceRatio).toBe(9);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 0.4 }).imbalanceRatio).toBe(1.5);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 40 }).imbalanceRatio).toBe(40);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 150 }).imbalanceRatio).toBe(100);
   });
 });

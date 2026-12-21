@@ -32,6 +32,11 @@ export const PROFILE_PANELS: Record<ToolProfile, PanelVisibility> = {
 export type FootprintMode = "bidask" | "delta" | "deltachange" | "volume";
 /** Cluster: equal-width cells. Profile: cell width follows volume, as a histogram inside the candle. */
 export type FootprintView = "cluster" | "profile";
+export type ChartTextSize = "small" | "medium" | "large";
+export const TEXT_MIN_SIZES = [6, 7, 8, 9] as const;
+export const TEXT_MAX_SIZES = [14, 18, 22, 28] as const;
+export type ChartTextMinSize = (typeof TEXT_MIN_SIZES)[number];
+export type ChartTextMaxSize = (typeof TEXT_MAX_SIZES)[number];
 
 /** Cumulative delta: the selected market alone, or spot and perps split. */
 export type CvdView = "market" | "spotPerp";
@@ -48,7 +53,7 @@ export interface IndicatorSettings {
   sessionHighLow: boolean;
   pocColor: string | null;
   imbalances: boolean;
-  imbalanceRatio: number; // 2 | 2.5 | 3 | 4
+  imbalanceRatio: number; // ask/bid (or bid/ask) multiple, 1.5–100
   stackedImbalances: boolean;
   stackedLevels: number; // 2..5
   supportResistance: boolean; // stacked-imbalance zones drawn until price breaks them
@@ -58,6 +63,10 @@ export interface IndicatorSettings {
   deltaChange: boolean; // candle delta minus the previous candle, under each column
   lastPrice: boolean;
   backgroundGrid: boolean; // small boxes behind the footprint
+  scaleTextWithZoom: boolean; // cell and label fonts follow candle size
+  textSize: ChartTextSize;
+  textMinSize: ChartTextMinSize;
+  textMaxSize: ChartTextMaxSize;
   liquidations: boolean; // liquidation bubbles on the footprint (perpetuals)
   bigTrades: boolean; // big-print bubbles on the footprint
   bigTradeRatio: number; // 5 | 10 | 20 | 50 × the session average print
@@ -88,6 +97,10 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   deltaChange: true,
   lastPrice: true,
   backgroundGrid: true,
+  scaleTextWithZoom: false,
+  textSize: "medium",
+  textMinSize: 7,
+  textMaxSize: 22,
   liquidations: true,
   bigTrades: true,
   bigTradeRatio: 10,
@@ -102,19 +115,32 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
 const INDICATOR_BOOL_KEYS = [
   "vwap", "vwapBands", "sessionPoc", "valueArea", "sessionHighLow", "imbalances",
   "stackedImbalances", "supportResistance", "candlePoc", "ohlcStrip", "summaryRows",
-  "deltaChange", "lastPrice", "backgroundGrid", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
+  "deltaChange", "lastPrice", "backgroundGrid", "scaleTextWithZoom", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
 
 const VALUE_AREA_PCTS = new Set([0.6, 0.7, 0.8]);
-const IMBALANCE_RATIOS = new Set([2, 2.5, 3, 4]);
+export const IMBALANCE_RATIO_MIN = 1.5;
+export const IMBALANCE_RATIO_MAX = 100;
+export const IMBALANCE_RATIO_STEP = 0.1;
+export const IMBALANCE_RATIO_PRESETS = [3, 5, 10, 15] as const;
 const STACKED_LEVELS = new Set([2, 3, 4, 5]);
 const BIG_TRADE_RATIOS = new Set([5, 10, 20, 50]);
+const TEXT_SIZES = new Set<ChartTextSize>(["small", "medium", "large"]);
+const TEXT_MIN_SET = new Set<number>(TEXT_MIN_SIZES);
+const TEXT_MAX_SET = new Set<number>(TEXT_MAX_SIZES);
 
 function sanitizeColor(value: unknown): string | null | undefined {
   if (value === null) return null;
   if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) return value;
   return undefined;
+}
+
+/** Round to one decimal and keep the imbalance ratio inside the allowed range. */
+export function clampImbalanceRatio(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_INDICATORS.imbalanceRatio;
+  const rounded = Math.round(value * 10) / 10;
+  return Math.min(IMBALANCE_RATIO_MAX, Math.max(IMBALANCE_RATIO_MIN, rounded));
 }
 
 /** Keep every saved indicator the user chose; drop unknown or mistyped values. */
@@ -125,9 +151,18 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
     if (typeof raw[key] === "boolean") next[key] = raw[key];
   }
   if (typeof raw.valueAreaPct === "number" && VALUE_AREA_PCTS.has(raw.valueAreaPct)) next.valueAreaPct = raw.valueAreaPct;
-  if (typeof raw.imbalanceRatio === "number" && IMBALANCE_RATIOS.has(raw.imbalanceRatio)) next.imbalanceRatio = raw.imbalanceRatio;
+  if (typeof raw.imbalanceRatio === "number" && Number.isFinite(raw.imbalanceRatio)) {
+    next.imbalanceRatio = clampImbalanceRatio(raw.imbalanceRatio);
+  }
   if (typeof raw.stackedLevels === "number" && STACKED_LEVELS.has(raw.stackedLevels)) next.stackedLevels = raw.stackedLevels;
   if (typeof raw.bigTradeRatio === "number" && BIG_TRADE_RATIOS.has(raw.bigTradeRatio)) next.bigTradeRatio = raw.bigTradeRatio;
+  if (typeof raw.textSize === "string" && TEXT_SIZES.has(raw.textSize as ChartTextSize)) next.textSize = raw.textSize as ChartTextSize;
+  if (typeof raw.textMinSize === "number" && TEXT_MIN_SET.has(raw.textMinSize)) next.textMinSize = raw.textMinSize as ChartTextMinSize;
+  if (typeof raw.textMaxSize === "number" && TEXT_MAX_SET.has(raw.textMaxSize)) next.textMaxSize = raw.textMaxSize as ChartTextMaxSize;
+  if (next.textMinSize > next.textMaxSize) {
+    next.textMinSize = DEFAULT_INDICATORS.textMinSize;
+    next.textMaxSize = DEFAULT_INDICATORS.textMaxSize;
+  }
   const vwapColor = sanitizeColor(raw.vwapColor);
   if (vwapColor !== undefined) next.vwapColor = vwapColor;
   const pocColor = sanitizeColor(raw.pocColor);
@@ -175,7 +210,7 @@ export interface UIStore {
 }
 
 const UI_PREFS_KEY = "oft-ui-preferences";
-const UI_PREFS_VERSION = 3;
+const UI_PREFS_VERSION = 4;
 let uiPersistWrites = false;
 
 const jsonUIStorage = createJSONStorage(() => localStorage);
@@ -199,6 +234,8 @@ function migrateUIPreferences(persisted: unknown, version: number): Partial<UISt
       ...sanitizeIndicators(saved.indicators),
       // v3 (glass redesign): fold away prior-day levels that earlier versions switched on by default.
       ...(version < 3 ? { priorDay: false, nakedPocs: false } : {}),
+      // v4: chart text stays at the chosen size unless the user turns zoom scaling on.
+      ...(version < 4 ? { scaleTextWithZoom: false } : {}),
     },
   };
 }
@@ -250,7 +287,12 @@ export const useUIStore = create<UIStore>()(
       setSurface: (surface) => set({ surface }),
       setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
       setStudiesCollapsed: (studiesCollapsed) => set({ studiesCollapsed }),
-      setIndicator: (key, value) => set((state) => ({ indicators: { ...state.indicators, [key]: value } })),
+      setIndicator: (key, value) => set((state) => ({
+        indicators: {
+          ...state.indicators,
+          [key]: key === "imbalanceRatio" && typeof value === "number" ? clampImbalanceRatio(value) : value,
+        },
+      })),
       resetIndicators: () => {
         setChartCandleLimit(MAX_CHART_CANDLES);
         set({ indicators: DEFAULT_INDICATORS, historyCandles: MAX_CHART_CANDLES });
