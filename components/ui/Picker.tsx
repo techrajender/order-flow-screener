@@ -40,6 +40,7 @@ export function Picker<T extends string>({
   className = "",
   renderValue,
   width = 280,
+  footer,
 }: {
   value: T;
   options: PickerOption<T>[];
@@ -49,6 +50,7 @@ export function Picker<T extends string>({
   className?: string;
   renderValue?: (option: PickerOption<T> | undefined) => ReactNode;
   width?: number;
+  footer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -162,6 +164,7 @@ export function Picker<T extends string>({
               </Fragment>
             ))}
           </div>
+          {footer && <div className="picker-footer">{footer}</div>}
         </div>
       )}
     </div>

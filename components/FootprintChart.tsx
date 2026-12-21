@@ -19,7 +19,7 @@ import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } fr
 import type { MicroEvent } from "@/lib/engine/microstructure";
 import { useMarketSession } from "@/lib/session/SessionContext";
 import { usePriorSessions } from "@/hooks/usePriorSessions";
-import type { BigTrade, FootprintCandle, NormalizedLiquidation, VolumeProfile } from "@/lib/types/market";
+import { TIMEFRAME_OPTIONS, type BigTrade, type FootprintCandle, type NormalizedLiquidation, type VolumeProfile } from "@/lib/types/market";
 import { displaySymbol } from "@/lib/config/stocks";
 
 type BadgeHit = { x: number; y: number; r: number };
@@ -136,6 +136,8 @@ export default function FootprintChart() {
   const ticker = useSessionStore((s) => s.ticker);
   const symbol = useSessionStore((s) => s.symbol);
   const timeframe = useSessionStore((s) => s.timeframe);
+  const setTimeframe = useSessionStore((s) => s.setTimeframe);
+  const replaying = useSessionStore((s) => s.replay !== null);
   const venue = useSessionStore((s) => s.venue);
   const marketType = useSessionStore((s) => s.marketType);
   const liquidations = useSessionStore((s) => s.liquidations);
@@ -159,6 +161,7 @@ export default function FootprintChart() {
   const showHeatmap = useUIStore((s) => s.heatmap.tradedVolume);
   const setPanelVisible = useUIStore((s) => s.setPanelVisible);
   const setHeatmapVisible = useUIStore((s) => s.setHeatmapVisible);
+  const maximized = useUIStore((s) => s.maximizedPanel === "Footprint");
 
   const allCandles = useMemo(
     () => (currentCandle ? [...candles, currentCandle] : candles),
@@ -1103,6 +1106,23 @@ export default function FootprintChart() {
       panelId="Footprint"
       actions={
         <>
+          {maximized && (
+            <>
+              <Segmented
+                size="xs"
+                accent
+                value={timeframe}
+                onChange={setTimeframe}
+                options={TIMEFRAME_OPTIONS.map((option) => ({
+                  ...option,
+                  disabled: replaying,
+                  title: replaying ? "Exit the replay to change the interval" : `${option.label} candles`,
+                }))}
+                ariaLabel="Chart interval"
+              />
+              <span className="actions-divider" />
+            </>
+          )}
           <span className="candle-countdown" title="Time left in the current candle">{countdown}</span>
           <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
           <span className="actions-divider" />

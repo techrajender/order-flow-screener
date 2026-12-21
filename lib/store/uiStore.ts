@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { applyTheme, type Theme } from "@/lib/theme";
-import type { HeatmapSettings, PanelVisibility, ToolProfile } from "@/lib/types/market";
+import type { HeatmapSettings, MarketType, PanelVisibility, ToolProfile, VenueSelection } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
+import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
 
 /** The terminal workspace, or the full-window 3D surfaces view. */
 export type AppView = "terminal" | "surfaces";
@@ -106,6 +107,9 @@ interface UIStore {
   liquidationView: LiquidationView;
   /** Panel title currently filling the workspace, or null when every panel is in its slot. */
   maximizedPanel: string | null;
+  /** Exchange the terminal opens on. */
+  defaultVenue: VenueSelection;
+  defaultMarketType: MarketType;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
   setView: (view: AppView) => void;
@@ -119,6 +123,7 @@ interface UIStore {
   setTheme: (theme: Theme) => void;
   setHeatmapVisible: (mode: keyof HeatmapSettings, visible: boolean) => void;
   setFootprintMode: (mode: FootprintMode) => void;
+  setDefaultExchange: (exchange: DefaultExchange) => void;
 }
 
 export const useUIStore = create<UIStore>()(
@@ -136,6 +141,8 @@ export const useUIStore = create<UIStore>()(
       cvdView: "market",
       liquidationView: "timeline",
       maximizedPanel: null,
+      defaultVenue: FACTORY_DEFAULT_EXCHANGE.venue,
+      defaultMarketType: FACTORY_DEFAULT_EXCHANGE.marketType,
       setCvdView: (cvdView) => set({ cvdView }),
       setLiquidationView: (liquidationView) => set({ liquidationView }),
       setView: (view) => set({ view }),
@@ -164,6 +171,10 @@ export const useUIStore = create<UIStore>()(
           panels: mode === "tradedVolume" ? { ...state.panels, heatmap: visible } : state.panels,
         })),
       setFootprintMode: (footprintMode) => set({ footprintMode }),
+      setDefaultExchange: (exchange) => {
+        const next = sanitizeDefaultExchange(exchange);
+        set({ defaultVenue: next.venue, defaultMarketType: next.marketType });
+      },
     }),
     {
       name: "oft-ui-preferences",
@@ -183,6 +194,8 @@ export const useUIStore = create<UIStore>()(
         surface: state.surface,
         cvdView: state.cvdView,
         liquidationView: state.liquidationView,
+        defaultVenue: state.defaultVenue,
+        defaultMarketType: state.defaultMarketType,
       }),
       // v3 (glass redesign): keep everything, but fold away the prior-day
       // levels that earlier versions switched on by default.
@@ -196,6 +209,7 @@ export const useUIStore = create<UIStore>()(
       },
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<UIStore>;
+        const defaults = sanitizeDefaultExchange({ venue: saved.defaultVenue, marketType: saved.defaultMarketType });
         return {
           ...current,
           ...saved,
@@ -204,6 +218,8 @@ export const useUIStore = create<UIStore>()(
           heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
           cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
           liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
+          defaultVenue: defaults.venue,
+          defaultMarketType: defaults.marketType,
         };
       },
     }

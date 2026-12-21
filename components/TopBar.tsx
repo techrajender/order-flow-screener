@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useFitDensity } from "@/hooks/useFitDensity";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import type { PanelVisibility, Timeframe, ToolProfile, Venue, VenueSelection } from "@/lib/types/market";
+import { TIMEFRAME_OPTIONS, type PanelVisibility, type ToolProfile, type Venue, type VenueSelection } from "@/lib/types/market";
 import { FOREX_SYMBOLS } from "@/lib/config/venues";
 import { THEME_OPTIONS, type Theme } from "@/lib/theme";
 import { venueForMarket, venuesForSelection, venueSupports } from "@/lib/adapters/capabilities";
@@ -16,7 +16,7 @@ import { Picker, type PickerOption } from "@/components/ui/Picker";
 import { useUIStore } from "@/lib/store/uiStore";
 import { GitHubIcon, REPO_URL, Wordmark } from "@/components/Logo";
 import { Icon } from "@/components/ui/Icons";
-import { Menu, MenuCheckbox, MenuSection, Segmented, Select } from "@/components/ui/Primitives";
+import { Button, Menu, MenuCheckbox, MenuSection, Segmented, Select } from "@/components/ui/Primitives";
 import AlertsMenu from "@/components/AlertsMenu";
 import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
@@ -24,11 +24,6 @@ import LayoutMenu from "@/components/LayoutMenu";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import { isGridPanelId } from "@/lib/layout/gridPanels";
 
-const TIMEFRAMES: { value: Timeframe; label: string }[] = [
-  { value: "1m", label: "1m" }, { value: "5m", label: "5m" }, { value: "15m", label: "15m" },
-  { value: "30m", label: "30m" }, { value: "1h", label: "1H" }, { value: "4h", label: "4H" },
-  { value: "1d", label: "1D" }, { value: "1w", label: "1W" },
-];
 const PROFILES: { value: ToolProfile; label: string; title: string }[] = [
   { value: "order-flow", label: "Order Flow", title: "Footprint, tape, CVD and volume z-score" },
   { value: "liquidity", label: "Liquidity", title: "Order book, depth, imbalance and traded-volume heatmap" },
@@ -94,6 +89,9 @@ export default function TopBar() {
   const setPanelVisible = useUIStore((s) => s.setPanelVisible);
   const view = useUIStore((s) => s.view);
   const setView = useUIStore((s) => s.setView);
+  const defaultVenue = useUIStore((s) => s.defaultVenue);
+  const defaultMarketType = useUIStore((s) => s.defaultMarketType);
+  const setDefaultExchange = useUIStore((s) => s.setDefaultExchange);
   const layoutMode = useLayoutStore((s) => s.mode);
   const gridLayout = useLayoutStore((s) => s.layout);
   const addGridPanel = useLayoutStore((s) => s.addPanel);
@@ -210,12 +208,14 @@ export default function TopBar() {
     : marketType === "perpetual" ? VENUES.spot.filter((v) => !venueForMarket(v.value, "perpetual"))
     : [];
 
+  const isDefaultExchange = venue === defaultVenue && marketType === defaultMarketType;
   const venuePickerOptions: PickerOption<VenueSelection>[] = [
     {
       value: aggregateValue,
       label: isStock ? "All US perps" : marketType === "perpetual" ? "All perps" : "All spot",
       sub: `Aggregated · ${aggregateFor(symbol).length} venues`,
       icon: <VenueLogo venue={aggregateValue} size={20} />,
+      trailing: defaultVenue === aggregateValue && defaultMarketType === marketType ? "Default" : undefined,
     },
     ...venueOptions.map((v) => ({
       value: v.value as VenueSelection,
@@ -226,6 +226,7 @@ export default function TopBar() {
         : `No ${displaySymbol(symbol)} market`,
       disabled: !venueSupports(v.value, symbol, marketType),
       icon: <VenueLogo venue={v.value} size={20} />,
+      trailing: defaultVenue === v.value && defaultMarketType === marketType ? "Default" : undefined,
     })),
     ...otherMarketOnly.map((v) => ({
       value: v.value as VenueSelection,
@@ -304,12 +305,22 @@ export default function TopBar() {
             onChange={chooseVenue}
             ariaLabel="Venue"
             width={260}
+            footer={
+              <Button
+                className={`chip ${isDefaultExchange ? "is-active" : ""}`}
+                disabled={isDefaultExchange}
+                title={isDefaultExchange ? "This exchange opens by default" : "Open this exchange by default next time"}
+                onClick={() => setDefaultExchange({ venue, marketType })}
+              >
+                {isDefaultExchange ? "Default exchange" : "Set as default exchange"}
+              </Button>
+            }
           />
         )}
       </div>
 
       <div className="topbar-group">
-        <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAMES} ariaLabel="Candle interval" />
+        <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS} ariaLabel="Candle interval" />
       </div>
       </fieldset>
 

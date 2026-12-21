@@ -6,7 +6,8 @@ import { useAlerts } from "@/hooks/useAlerts";
 import { useAlertStore } from "@/lib/store/alertStore";
 import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
-import { MarketSessionProvider, useSessionStore } from "@/lib/session/SessionContext";
+import { MarketSessionProvider, useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
+import { applyDefaultExchange } from "@/lib/config/defaultExchange";
 import { useUIStore } from "@/lib/store/uiStore";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import GridWorkspace from "@/components/GridWorkspace";
@@ -73,11 +74,22 @@ function SessionTerminal() {
   const [bookShare, setBookShare] = React.useState(0.56);
   const sidebarRef = React.useRef<HTMLElement>(null);
 
+  const session = useMarketSession();
   useEffect(() => {
-    void useUIStore.persist.rehydrate();
-    void useAlertStore.persist.rehydrate();
-    void useLayoutStore.persist.rehydrate();
-  }, []);
+    let cancelled = false;
+    void Promise.all([
+      useUIStore.persist.rehydrate(),
+      useAlertStore.persist.rehydrate(),
+      useLayoutStore.persist.rehydrate(),
+    ]).then(() => {
+      if (cancelled) return;
+      const { defaultVenue, defaultMarketType } = useUIStore.getState();
+      applyDefaultExchange(session.store, { venue: defaultVenue, marketType: defaultMarketType });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
 
   const layoutMode = useLayoutStore((s) => s.mode);
   const view = useUIStore((s) => s.view);
