@@ -16,16 +16,28 @@ import { resolveTickSize } from "@/lib/engine/analytics";
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
 import type { MarketType, NormalizedTrade, Timeframe, TradeSide, Venue } from "@/lib/types/market";
 
-export const HISTORY_CANDLES = 48;
-export const HISTORY_PAGES = 12;
-export const OLDER_HISTORY_PAGES = 36;
-const MAX_TRADES_PER_VENUE = 40_000;
+export const HISTORY_CANDLES = 40;
+export const HISTORY_PAGES = 24;
+export const OLDER_HISTORY_PAGES = 12;
+export const MAX_HISTORY_TRADES = 400_000;
+const MAX_TRADES_PER_VENUE = 80_000;
 const FETCH_MS = 8_000;
 
 export interface HistoryQuery {
   /** Normalized id of the oldest print already on the chart. */
   beforeId?: string;
   pages?: number;
+}
+
+/** Candles to keep on the chart: at least 40, or enough to fill the visible plot. */
+export function historyTargetCandles(visibleCandles = 0): number {
+  return Math.max(HISTORY_CANDLES, Math.ceil(visibleCandles));
+}
+
+/** Page count for one venue fetch. OKX pages are 100 prints; most others are 1000. */
+export function historyPagesForVenue(venue: Venue, maxTrades = MAX_TRADES_PER_VENUE): number {
+  const pageSize = venue === "okx-futures" || venue === "okx-spot" ? 100 : 1000;
+  return Math.min(80, Math.max(1, Math.ceil(maxTrades / pageSize)));
 }
 
 const nativeBase = (venue: Venue, symbol: string): string => {
@@ -57,14 +69,41 @@ export function historyNativeSymbol(venue: Venue, symbol: string): string {
   }
 }
 
-export function historyLookbackMs(timeframe: Timeframe): number {
-  return HISTORY_CANDLES * TIMEFRAME_MS[timeframe];
+export function historyLookbackMs(timeframe: Timeframe, candles = HISTORY_CANDLES): number {
+  return Math.max(HISTORY_CANDLES, candles) * TIMEFRAME_MS[timeframe];
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+    };
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function getJson(url: string, signal: AbortSignal, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_MS)]) });
-  if (!response.ok) throw new Error(`History request failed (${response.status})`);
-  return response.json();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await fetch(url, { ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_MS)]) });
+    if (response.status === 429 || response.status === 418) {
+      // A long Retry-After would leave the footprint on the loading overlay.
+      // Fail this attempt quickly; the background fill can try again.
+      if (attempt >= 1 || response.status === 418) {
+        throw new Error(`History request failed (${response.status})`);
+      }
+      await sleep(800, signal);
+      continue;
+    }
+    if (!response.ok) throw new Error(`History request failed (${response.status})`);
+    return response.json();
+  }
+  throw new Error("History request failed (429)");
 }
 
 function aborted(signal: AbortSignal, err: unknown): boolean {
@@ -152,7 +191,7 @@ async function fetchBinanceTrades(venue: Venue, symbol: string, marketType: Mark
     try {
       rows = (await getJson(`${base}?symbol=${encodeURIComponent(symbol)}&endTime=${end}&limit=1000`, signal)) as Array<{ a: number; p: string; q: string; T: number; m: boolean }>;
     } catch (err) {
-      if (aborted(signal, err)) break;
+      if (aborted(signal, err) || out.length) break;
       throw err;
     }
     if (!Array.isArray(rows) || !rows.length) break;
@@ -160,6 +199,14 @@ async function fetchBinanceTrades(venue: Venue, symbol: string, marketType: Mark
     const oldest = rows[0]?.T ?? end;
     if (!(oldest < end) || oldest <= from || rows.length < 1000) break;
     end = oldest - 1;
+    // aggTrades weight is 20; stay under the 2,400/min IP cap while paging back.
+    if (page + 1 < pages) {
+      try {
+        await sleep(520, signal);
+      } catch {
+        break;
+      }
+    }
   }
   return out;
 }
@@ -189,7 +236,7 @@ async function fetchOkxTrades(venue: Venue, instId: string, marketType: MarketTy
     try {
       body = (await getJson(url, signal)) as { data?: Array<{ tradeId: string; px: string; sz: string; side: string; ts: string }> };
     } catch (err) {
-      if (aborted(signal, err)) break;
+      if (aborted(signal, err) || out.length) break;
       throw err;
     }
     const rows = body.data ?? [];
@@ -215,7 +262,7 @@ async function fetchBitgetTrades(venue: Venue, symbol: string, marketType: Marke
     try {
       body = (await getJson(url, signal)) as { data?: Array<{ tradeId: string; price: string; size: string; side: string; ts: string }> };
     } catch (err) {
-      if (aborted(signal, err)) break;
+      if (aborted(signal, err) || out.length) break;
       throw err;
     }
     const rows = body.data ?? [];
@@ -433,8 +480,16 @@ async function fetchVenueTrades(
     }
   } catch (err) {
     if (aborted(signal, err)) return [];
-    return [];
+    throw err;
   }
+}
+
+/** True when a venue can walk further back than its latest public page. */
+export function venuePagesOlderHistory(venue: Venue): boolean {
+  return venue !== "bybit-futures" && venue !== "bybit-spot"
+    && venue !== "kucoin-futures" && venue !== "kucoin-spot"
+    && venue !== "htx-futures" && venue !== "htx-spot"
+    && venue !== "hyperliquid" && venue !== "finnhub-forex";
 }
 
 export async function fetchVenuePrints(

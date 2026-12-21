@@ -84,6 +84,18 @@ describe("getCandleOpenTime", () => {
       new Date("2024-01-01T10:00:00Z").getTime()
     );
   });
+  test("1d candle", () => {
+    const t = new Date("2024-01-02T10:47:00Z").getTime();
+    expect(getCandleOpenTime(t, "1d")).toBe(
+      new Date("2024-01-02T00:00:00Z").getTime()
+    );
+  });
+  test("1w candle opens Monday UTC", () => {
+    const t = new Date("2024-01-03T10:47:00Z").getTime(); // Wednesday
+    expect(getCandleOpenTime(t, "1w")).toBe(
+      new Date("2024-01-01T00:00:00Z").getTime()
+    );
+  });
 });
 
 // ─────────────────────────────────────────────────────────────

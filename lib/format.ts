@@ -69,6 +69,17 @@ export function formatHM(timestamp: number): string {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
+/** Footprint header label: clock time for intraday candles, UTC date for 1D and 1W. */
+export function formatCandleOpen(timestamp: number, timeframe: string): string {
+  if (timeframe === "1d" || timeframe === "1w") {
+    const d = new Date(timestamp);
+    const month = (d.getUTCMonth() + 1).toString().padStart(2, "0");
+    const day = d.getUTCDate().toString().padStart(2, "0");
+    return `${month}/${day}`;
+  }
+  return formatHM(timestamp);
+}
+
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);

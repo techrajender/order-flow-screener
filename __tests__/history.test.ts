@@ -13,7 +13,7 @@ jest.mock("@/lib/session/adapterPool", () => ({
   releaseAdapter: () => undefined,
 }));
 
-import { historyLookbackMs, historyNativeSymbol, mergePrints } from "@/lib/engine/history";
+import { historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
 import { createTerminalStore } from "@/lib/store/terminalStore";
 import { MarketDataManager } from "@/lib/managers/marketDataManager";
 import type { NormalizedTrade } from "@/lib/types/market";
@@ -34,8 +34,16 @@ describe("footprint history", () => {
   });
 
   it("looks back far enough to fill the footprint window", () => {
-    expect(historyLookbackMs("5m")).toBe(48 * 300_000);
-    expect(historyLookbackMs("1m")).toBe(48 * 60_000);
+    expect(historyLookbackMs("5m")).toBe(40 * 300_000);
+    expect(historyLookbackMs("1m")).toBe(40 * 60_000);
+    expect(historyLookbackMs("1d")).toBe(40 * 86_400_000);
+    expect(historyLookbackMs("1w")).toBe(40 * 604_800_000);
+    expect(historyTargetCandles(12)).toBe(40);
+    expect(historyTargetCandles(56)).toBe(56);
+    expect(historyPagesForVenue("binance-futures", 12_000)).toBe(12);
+    expect(historyPagesForVenue("okx-futures", 1_200)).toBe(12);
+    expect(venuePagesOlderHistory("binance-futures")).toBe(true);
+    expect(venuePagesOlderHistory("bybit-futures")).toBe(false);
   });
 
   it("merges venue prints oldest first", () => {
@@ -99,6 +107,47 @@ describe("footprint history", () => {
     expect(state.recentTrades).toHaveLength(0);
     expect(manager.tapeLogSize).toBe(0);
     expect(applyOlder([print("h1", t0, 63000, 2, "buy")])).toBe(false);
+    manager.disconnect();
+  });
+
+  it("keeps painting live candles while history is still loading", () => {
+    const store = createTerminalStore();
+    const manager = new MarketDataManager(store);
+    manager.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
+    (manager as unknown as { historyLoading: boolean }).historyLoading = true;
+    const live = (manager as unknown as { onTrade: (trade: NormalizedTrade) => void }).onTrade.bind(manager);
+    const t0 = 1_700_000_040_000;
+    live({
+      id: "live-1", venue: "bybit-futures", symbol: "BTCUSDT", timestamp: t0, localTimestamp: t0,
+      price: 63000, quantity: 1, quoteVolume: 63000, side: "buy", marketType: "perpetual",
+    });
+    manager.flushNow();
+    expect(store.getState().currentCandle?.volume).toBe(1);
+    manager.disconnect();
+  });
+
+  it("rebuilds the footprint when history arrives after a live candle already opened", () => {
+    const store = createTerminalStore();
+    const manager = new MarketDataManager(store);
+    manager.subscribe("binance-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["binance-futures"]);
+    const apply = (manager as unknown as { applyFootprintHistory: (trades: NormalizedTrade[]) => void }).applyFootprintHistory.bind(manager);
+    const live = (manager as unknown as { onTrade: (trade: NormalizedTrade) => void }).onTrade.bind(manager);
+    (manager as unknown as { finishHistoryLoad: () => void }).finishHistoryLoad();
+    const t0 = 1_700_000_040_000;
+    live({
+      id: "live-1", venue: "binance-futures", symbol: "BTCUSDT", timestamp: t0 + 120_000, localTimestamp: t0 + 120_000,
+      price: 63030, quantity: 1, quoteVolume: 63030, side: "buy", marketType: "perpetual",
+    });
+    apply([
+      print("h1", t0, 63000, 2, "buy"),
+      print("h2", t0 + 60_000, 63020, 3, "buy"),
+      print("h3", t0 + 120_000, 63030, 1, "sell"),
+    ]);
+    manager.flushNow();
+    const state = store.getState();
+    expect(state.candles.map((candle) => candle.openTime)).toEqual([t0, t0 + 60_000]);
+    expect(state.currentCandle?.openTime).toBe(t0 + 120_000);
+    expect(state.session?.startTime).toBe(t0);
     manager.disconnect();
   });
 });

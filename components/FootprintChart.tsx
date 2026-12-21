@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { useUIStore, type FootprintMode, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
-import { formatClock, formatCompact, formatHM, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
+import { formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
 import { Button, Panel, Segmented } from "@/components/ui/Primitives";
 import { showTooltip, hideTooltip } from "./GlobalTooltip";
@@ -579,7 +579,7 @@ export default function FootprintChart() {
         if (!live && ci % timeLabelEvery) continue;
         if (live) {
           ctx.font = monoFont(10, 700);
-          const pillW = ctx.measureText(formatHM(candle.openTime)).width + 14;
+          const pillW = ctx.measureText(formatCandleOpen(candle.openTime, timeframe)).width + 14;
           ctx.fillStyle = p.accent;
           ctx.beginPath();
           ctx.roundRect(x + colW / 2 - pillW / 2, 3, pillW, HEADER_H - 6, 4);
@@ -588,7 +588,7 @@ export default function FootprintChart() {
         ctx.fillStyle = live ? p.onAccent : p.textMuted;
         ctx.font = monoFont(10, live ? 700 : 500);
         ctx.textAlign = "center"; // drawSummary right-aligns
-        ctx.fillText(formatHM(candle.openTime), x + colW / 2, HEADER_H / 2 + 1);
+        ctx.fillText(formatCandleOpen(candle.openTime, timeframe), x + colW / 2, HEADER_H / 2 + 1);
       }
       ctx.restore();
 
@@ -721,16 +721,33 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, timeframe, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
 
-  const requestOlderHistory = useCallback(() => {
+  const requestOlderHistory = useCallback((fromPan = false) => {
     const view = viewRef.current;
-    if (view.followX || allCandles.length === 0) return;
-    if (view.scrollX >= view.maxScrollX - view.colW * 2) marketSession.manager.requestOlderHistory?.();
+    if (allCandles.length === 0) return;
+    const layout = layoutRef.current;
+    const visible = layout ? Math.ceil((layout.plotR - layout.plotL) / view.colW) + 1 : 40;
+    const target = Math.max(40, visible);
+    const canvasNotFull = view.maxScrollX <= view.colW;
+    const nearLeft = view.scrollX >= view.maxScrollX - view.colW * 2;
+    // Every pan asks for another screen of older prints. A canvas that is not
+    // yet full, or fewer than 40 candles, also keeps filling. followX stays
+    // true when the canvas cannot scroll, so that case must still fetch.
+    if (fromPan || !view.followX || nearLeft) {
+      marketSession.manager.requestOlderHistory?.(Math.max(target, allCandles.length + visible));
+    } else if (allCandles.length < target || canvasNotFull) {
+      marketSession.manager.requestOlderHistory?.(target);
+    }
   }, [allCandles.length, marketSession]);
+
+  // Keep filling until the footprint has 40 candles, or enough to cover the plot.
+  useEffect(() => {
+    if (allCandles.length > 0) requestOlderHistory();
+  }, [allCandles.length, requestOlderHistory]);
 
   // Repaint once venue logos finish loading so badges switch from blank to logo.
   useEffect(() => {
@@ -792,7 +809,7 @@ export default function FootprintChart() {
       }
       hideTooltip();
       redraw();
-      if (drag.kind === "pan" || drag.kind === "time") requestOlderHistory();
+      if (drag.kind === "pan" || drag.kind === "time") requestOlderHistory(true);
       return;
     }
     const zone = zoneAt(x, y);
@@ -818,7 +835,7 @@ export default function FootprintChart() {
         .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))
         .map(([v, vol]) => `${VENUE_LABEL[v] ?? v}: ${formatCompact(vol ?? 0)} (${(((vol ?? 0) / candle.volume) * 100).toFixed(0)}%)`);
       showTooltip(
-        `Candle ${formatHM(candle.openTime)}`,
+        `Candle ${formatCandleOpen(candle.openTime, timeframe)}`,
         [
           `Open: ${formatPriceValue(candle.open, decimals)}`,
           `High: ${formatPriceValue(candle.high, decimals)}`,
@@ -908,7 +925,7 @@ export default function FootprintChart() {
     if (!level) return hideTooltip();
     const share = candle.volume ? (level.totalVolume / candle.volume) * 100 : 0;
     showTooltip(
-      `${formatPriceValue(price, decimals)} · ${formatHM(candle.openTime)}`,
+      `${formatPriceValue(price, decimals)} · ${formatCandleOpen(candle.openTime, timeframe)}`,
       [
         `Sell (bid): ${formatCompact(level.bidVolume, 3)}`,
         `Buy (ask): ${formatCompact(level.askVolume, 3)}`,
@@ -960,10 +977,11 @@ export default function FootprintChart() {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    const pan = dragRef.current?.kind === "pan" || dragRef.current?.kind === "time";
     if (dragRef.current?.kind === "pan") containerRef.current!.style.cursor = "";
     dragRef.current = null;
     redraw();
-    requestOlderHistory();
+    requestOlderHistory(pan);
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -1106,8 +1124,12 @@ function drawCandleColumn(
   ind: IndicatorSettings,
   pocColor: string
 ) {
-  const cellX = x + STRIP_W + 3;
-  const cellW = colW - STRIP_W - 8;
+  // Bid × Ask keeps the candlestick between the two sides. Delta and Volume
+  // put it on the left so the single number stays readable.
+  const centered = mode === "bidask";
+  const gutter = centered ? 0 : STRIP_W;
+  const cellX = x + gutter + (centered ? 4 : 3);
+  const cellW = colW - gutter - (centered ? 8 : 8);
   let maxAbsDelta = 0;
   for (const level of candle.levels.values()) maxAbsDelta = Math.max(maxAbsDelta, Math.abs(level.delta));
   const maxVol = candle.maxVolumeAtLevel || 1;
@@ -1166,19 +1188,20 @@ function drawCandleColumn(
     }
   }
 
-  // OHLC strip
+  // Candlestick. Center sits in the gap between bid and ask; Left hugs the column edge.
   if (ind.ohlcStrip && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
     const color = candle.close >= candle.open ? p.buy : p.sell;
-    const cx = x + 2 + STRIP_W / 2;
+    const bodyW = centered ? 3 : STRIP_W;
+    const cx = centered ? x + colW / 2 : x + 2 + bodyW / 2;
     const yHigh = priceY(candle.high);
     const yLow = priceY(candle.low) + rowH;
-    ctx.fillStyle = withAlpha(color, 0.55);
-    ctx.fillRect(cx - 0.5, yHigh, 1, yLow - yHigh);
+    ctx.fillStyle = withAlpha(color, centered ? 0.9 : 0.55);
+    ctx.fillRect(cx - 0.5, yHigh, 1, Math.max(1, yLow - yHigh));
     const yOpen = priceY(candle.open) + rowH / 2;
     const yClose = priceY(candle.close) + rowH / 2;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.roundRect(x + 2, Math.min(yOpen, yClose) - 1, STRIP_W, Math.max(3, Math.abs(yClose - yOpen) + 2), 2);
+    ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(3, Math.abs(yClose - yOpen) + 2), 1);
     ctx.fill();
   }
 }

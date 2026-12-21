@@ -27,10 +27,15 @@ import {
 import { aggregateDerivatives, mergeDerivatives } from "@/lib/engine/derivatives";
 import {
   fetchVenuePrints,
+  HISTORY_CANDLES,
   historyLookbackMs,
+  historyPagesForVenue,
+  historyTargetCandles,
   historyTickSize,
+  MAX_HISTORY_TRADES,
   mergePrints,
   OLDER_HISTORY_PAGES,
+  venuePagesOlderHistory,
 } from "@/lib/engine/history";
 import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
@@ -183,6 +188,9 @@ export class MarketDataManager {
   private historyLoading = false;
   private historyPaging = false;
   private historyExhausted = false;
+  private historyFillRunning = false;
+  private historyRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private historyTarget = HISTORY_CANDLES;
   private historyLiveBuffer: NormalizedTrade[] = [];
   private historyIds = new Set<string>();
   private historyWatermark = new Map<Venue, number>();
@@ -223,6 +231,8 @@ export class MarketDataManager {
       this.currentSymbol === symbol &&
       this.currentTimeframe === timeframe
     ) {
+      this.currentImbalanceThreshold = imbalanceThreshold;
+      if (!this.tickResolved) this.currentTickSize = tickSize;
       return;
     }
 
@@ -236,6 +246,10 @@ export class MarketDataManager {
     this.currentTickSize = tickSize;
     this.tickResolved = false;
     this.currentImbalanceThreshold = imbalanceThreshold;
+    // Buffer live prints before the socket can emit, otherwise the first
+    // trade opens the current candle and the later history batch is dropped
+    // as a late print.
+    this.startHistoryBackfill();
 
     for (const selectedVenue of venues) {
       const adapter = acquireAdapter(selectedVenue, symbol, marketType);
@@ -264,7 +278,6 @@ export class MarketDataManager {
     this.surfaces.setVenues(venues);
     this.subscribedAt = Date.now();
     this.secondTimer = setInterval(() => this.sampleSecond(Date.now()), OI_SAMPLE_MS);
-    this.startHistoryBackfill();
   }
 
   /** Once-a-second work: open interest, depth snapshot, iceberg confirmation, venue stats. */
@@ -456,52 +469,161 @@ export class MarketDataManager {
     this.historyGen += 1;
     this.historyAbort?.abort();
     this.historyAbort = null;
+    if (this.historyRetryTimer) {
+      clearTimeout(this.historyRetryTimer);
+      this.historyRetryTimer = null;
+    }
     this.historyLoading = false;
     this.historyPaging = false;
     this.historyExhausted = false;
+    this.historyFillRunning = false;
+    this.historyTarget = HISTORY_CANDLES;
     this.historyLiveBuffer = [];
     this.historyEdge.clear();
   }
 
-  /** Fetch the next older page of footprint prints. Called when the chart is scrolled left. */
-  requestOlderHistory(): void {
+  private footprintCandleCount(): number {
+    const state = this.store.getState();
+    return state.candles.length + (state.currentCandle || this.currentCandleRef ? 1 : 0);
+  }
+
+  /**
+   * Fetch older footprint prints until the chart has `minCandles` columns.
+   * Called on connect and whenever the user pans toward older candles.
+   */
+  requestOlderHistory(minCandles = HISTORY_CANDLES): void {
     if (this.replaying || this.currentMarketType === "forex" || typeof window === "undefined") return;
-    if (this.historyLoading || this.historyPaging || this.historyExhausted || !this.historyEdge.size) return;
+    const nextTarget = Math.max(this.historyTarget, historyTargetCandles(minCandles));
+    this.historyTarget = nextTarget;
+    // Every pan asks again, even if an earlier fill stopped short of the target.
+    if (this.footprintCandleCount() < this.historyTarget) this.historyExhausted = false;
+    this.seedHistoryEdge();
+    if (this.historyRetryTimer) {
+      clearTimeout(this.historyRetryTimer);
+      this.historyRetryTimer = null;
+    }
+    if (this.historyLoading || this.historyFillRunning || this.historyExhausted || !this.historyEdge.size) return;
+    if (this.footprintCandleCount() >= this.historyTarget) return;
+    if (this.historyIds.size >= MAX_HISTORY_TRADES) return;
+    if (!this.currentSelectedVenues.some(venuePagesOlderHistory)) {
+      this.historyExhausted = true;
+      return;
+    }
+    void this.fillOlderHistory();
+  }
+
+  /** Oldest print already on the chart, or now if history has not landed yet. */
+  private seedHistoryEdge(): void {
+    if (this.historyEdge.size) return;
+    const time = this.session?.startTime || Date.now();
+    for (const venue of this.currentSelectedVenues) {
+      this.historyEdge.set(venue, { time, id: "" });
+    }
+  }
+
+  /** Keep paging older prints until the target candle count is on the chart. */
+  private async fillOlderHistory(): Promise<void> {
+    if (this.historyFillRunning) return;
+    this.historyFillRunning = true;
     const gen = this.historyGen;
-    const abort = new AbortController();
-    this.historyAbort = abort;
     this.historyPaging = true;
     this.store.setState({ historyStatus: "loading" });
-    const timeout = setTimeout(() => abort.abort(), 25_000);
+    try {
+      let misses = 0;
+      while (
+        gen === this.historyGen &&
+        !this.historyExhausted &&
+        this.footprintCandleCount() < this.historyTarget &&
+        this.historyIds.size < MAX_HISTORY_TRADES
+      ) {
+        const before = this.footprintCandleCount();
+        const edgeBefore = this.oldestHistoryEdge();
+        const batch = await this.fetchOlderHistoryBatch(gen);
+        if (gen !== this.historyGen) return;
+        const edgeMoved = this.oldestHistoryEdge() < edgeBefore;
+        if (batch.added || edgeMoved || this.footprintCandleCount() > before) {
+          misses = 0;
+          continue;
+        }
+        misses += 1;
+        // A timeout or rate-limit is not the end of history. Retry, then wait
+        // and let the next pan or timer ask again.
+        if (batch.failed) {
+          if (misses < 6) {
+            await new Promise((resolve) => setTimeout(resolve, 1_200 * misses));
+            continue;
+          }
+          this.scheduleHistoryRetry(gen);
+          break;
+        }
+        if (misses < 3) {
+          await new Promise((resolve) => setTimeout(resolve, 400 * misses));
+          continue;
+        }
+        this.historyExhausted = true;
+        break;
+      }
+      if (gen === this.historyGen) this.store.setState({ historyStatus: "ready" });
+    } catch {
+      if (gen !== this.historyGen) return;
+      this.store.setState({ historyStatus: "error" });
+    } finally {
+      if (gen !== this.historyGen) return;
+      this.historyPaging = false;
+      this.historyFillRunning = false;
+      this.scheduleFlush();
+      // A pan during the last batch may have raised the target.
+      if (
+        !this.historyRetryTimer &&
+        !this.historyExhausted &&
+        this.footprintCandleCount() < this.historyTarget &&
+        this.historyIds.size < MAX_HISTORY_TRADES
+      ) {
+        void this.fillOlderHistory();
+      }
+    }
+  }
+
+  private scheduleHistoryRetry(gen: number): void {
+    if (this.historyRetryTimer) clearTimeout(this.historyRetryTimer);
+    this.historyRetryTimer = setTimeout(() => {
+      this.historyRetryTimer = null;
+      if (gen !== this.historyGen) return;
+      this.requestOlderHistory(this.historyTarget);
+    }, 8_000);
+  }
+
+  private async fetchOlderHistoryBatch(gen: number): Promise<{ added: boolean; failed: boolean }> {
+    const abort = new AbortController();
+    this.historyAbort = abort;
     const venues = [...this.currentSelectedVenues];
     const symbol = this.currentSymbol;
     const marketType = this.currentMarketType;
-    const lookback = historyLookbackMs(this.currentTimeframe);
-    void (async () => {
-      try {
-        const parts = await Promise.all(venues.map((venue) => {
-          const edge = this.historyEdge.get(venue);
-          if (!edge) return Promise.resolve([]);
-          const to = edge.time - 1;
-          return fetchVenuePrints(venue, symbol, marketType, to - lookback, to, abort.signal, {
-            beforeId: edge.id,
-            pages: OLDER_HISTORY_PAGES,
+    const remaining = Math.max(1, this.historyTarget - this.footprintCandleCount() + 1);
+    const lookback = historyLookbackMs(this.currentTimeframe, remaining);
+    try {
+      let failed = false;
+      const parts = await Promise.all(venues.map(async (venue) => {
+        const edge = this.historyEdge.get(venue);
+        if (!edge) return [];
+        const to = edge.time - 1;
+        try {
+          return await fetchVenuePrints(venue, symbol, marketType, to - lookback, to, abort.signal, {
+            beforeId: edge.id || undefined,
+            pages: historyPagesForVenue(venue, OLDER_HISTORY_PAGES * (venue === "okx-futures" || venue === "okx-spot" ? 100 : 1000)),
           });
-        }));
-        if (gen !== this.historyGen) return;
-        const added = this.applyOlderFootprintHistory(mergePrints(parts));
-        if (!added) this.historyExhausted = true;
-        this.store.setState({ historyStatus: "ready" });
-      } catch {
-        if (gen !== this.historyGen) return;
-        this.store.setState({ historyStatus: "error" });
-      } finally {
-        clearTimeout(timeout);
-        if (gen !== this.historyGen) return;
-        this.historyPaging = false;
-        this.scheduleFlush();
-      }
-    })();
+        } catch {
+          failed = true;
+          return [];
+        }
+      }));
+      if (gen !== this.historyGen) return { added: false, failed };
+      const added = this.applyOlderFootprintHistory(mergePrints(parts));
+      if (added) this.flushNow();
+      return { added, failed };
+    } finally {
+      if (this.historyAbort === abort) this.historyAbort = null;
+    }
   }
 
   /** Load recent prints so the footprint is not empty on connect. */
@@ -517,15 +639,23 @@ export class MarketDataManager {
     this.historyLoading = true;
     this.historyLiveBuffer = [];
     this.store.setState({ historyStatus: "loading" });
-    const timeout = setTimeout(() => abort.abort(), 20_000);
     const to = Date.now();
     const from = to - historyLookbackMs(this.currentTimeframe);
     const venues = [...this.currentSelectedVenues];
     const symbol = this.currentSymbol;
     const marketType = this.currentMarketType;
+    const timeout = setTimeout(() => abort.abort(), 12_000);
     void (async () => {
       try {
-        const parts = await Promise.all(venues.map((venue) => fetchVenuePrints(venue, symbol, marketType, from, to, abort.signal)));
+        const parts = await Promise.all(venues.map(async (venue) => {
+          try {
+            return await fetchVenuePrints(venue, symbol, marketType, from, to, abort.signal, {
+              pages: historyPagesForVenue(venue, 24_000),
+            });
+          } catch {
+            return [];
+          }
+        }));
         if (gen !== this.historyGen) return;
         this.applyFootprintHistory(mergePrints(parts));
         this.store.setState({ historyStatus: "ready" });
@@ -536,13 +666,38 @@ export class MarketDataManager {
         clearTimeout(timeout);
         if (gen !== this.historyGen) return;
         this.finishHistoryLoad();
+        this.requestOlderHistory(this.historyTarget);
       }
     })();
+  }
+
+  private oldestHistoryEdge(): number {
+    let oldest = Infinity;
+    for (const edge of this.historyEdge.values()) oldest = Math.min(oldest, edge.time);
+    return oldest;
+  }
+
+  /** Drop any live candle that opened before history landed so older prints can rebuild the footprint. */
+  private resetFootprintCandles(): void {
+    this.currentCandleRef = null;
+    this.previousCandleRef = null;
+    this.allLevels = [];
+    this.cumulativeDelta = 0;
+    this.store.setState({ candles: [], currentCandle: null });
   }
 
   /** Fold historical prints into footprint candles, profile and VWAP only. */
   private applyFootprintHistory(trades: NormalizedTrade[]): void {
     if (!trades.length) return;
+    if (this.currentCandleRef || this.store.getState().candles.length) {
+      this.resetFootprintCandles();
+      this.session = null;
+    }
+    // Live prints may already be on the chart. Rebuild ids from this batch so
+    // those live prints can be folded back in after the history candles exist.
+    this.historyIds.clear();
+    this.historyWatermark.clear();
+    this.historyEdge.clear();
     const store = this.store.getState();
     if (!this.tickResolved) {
       const tick = historyTickSize(trades, this.currentMarketType, this.currentTickSize);
@@ -662,7 +817,15 @@ export class MarketDataManager {
     this.historyLoading = false;
     const buffered = this.historyLiveBuffer;
     this.historyLiveBuffer = [];
-    for (const trade of buffered) this.onTrade(trade);
+    for (const trade of buffered) {
+      if (this.historyIds.has(trade.id)) continue;
+      this.historyIds.add(trade.id);
+      const prev = this.historyWatermark.get(trade.venue) ?? 0;
+      if (trade.timestamp > prev) this.historyWatermark.set(trade.venue, trade.timestamp);
+      this.noteHistoryEdge(trade);
+      this.applyTradeToFootprint(trade);
+    }
+    this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
     this.scheduleFlush();
   }
 
@@ -729,12 +892,15 @@ export class MarketDataManager {
     if (this.paused && !this.replaying) return;
     if (!Number.isFinite(trade.price) || trade.price <= 0) return;
     if (this.historyLoading && !this.replaying) {
+      // Keep the live candle moving while history loads. The buffer is folded
+      // back in after the history batch rebuilds the footprint.
       this.historyLiveBuffer.push(trade);
-      return;
     }
     if (this.historyIds.has(trade.id)) return;
     const watermark = this.historyWatermark.get(trade.venue);
     if (watermark !== undefined && trade.timestamp <= watermark) return;
+    this.historyIds.add(trade.id);
+    this.noteHistoryEdge(trade);
     this.recorder?.trade(trade, this.clock());
     const store = this.store.getState();
     this.lastPrice = trade.price;

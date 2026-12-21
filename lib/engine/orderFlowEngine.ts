@@ -33,12 +33,20 @@ export const TIMEFRAME_MS: Record<Timeframe, number> = {
   "30m": 1_800_000,
   "1h": 3_600_000,
   "4h": 14_400_000,
+  "1d": 86_400_000,
+  "1w": 604_800_000,
 };
 
 // ----------------------------------------------------------
 // Helpers
 // ----------------------------------------------------------
 export function getCandleOpenTime(timestamp: number, timeframe: Timeframe): number {
+  if (timeframe === "1w") {
+    // Crypto weeks open Monday 00:00 UTC, not on the Unix epoch Thursday.
+    const date = new Date(timestamp);
+    const mondayOffset = (date.getUTCDay() + 6) % 7;
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - mondayOffset);
+  }
   const ms = TIMEFRAME_MS[timeframe];
   return Math.floor(timestamp / ms) * ms;
 }

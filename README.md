@@ -131,9 +131,12 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Candles only move forward: when a slower venue's print arrives after its
   candle closed, it is added to that candle instead of reopening it
 - On connect the chart backfills recent public trades so earlier footprint
-  columns of the selected timeframe are already there. Only executed prints
-  are loaded: bid × ask, delta, volume profile and VWAP. Tape, flow bars and
-  the other live panels stay on the stream from connect
+  columns of the selected timeframe are already there. It keeps loading until
+  there are at least 40 candles, or enough columns to fill the visible plot.
+  Dragging to pan requests the next older prints on every timeframe,
+  including 1D and 1W. Only executed prints are loaded: bid × ask, delta,
+  volume profile and VWAP. Tape, flow bars and the other live panels stay on
+  the stream from connect
 - Device-pixel-ratio aware canvas rendering with synchronized crosshair
 
 ### Resting-liquidity heatmap

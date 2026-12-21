@@ -29,7 +29,7 @@ export type MarketType = "spot" | "perpetual" | "forex";
 export type TradeSide = "buy" | "sell";
 export type ConnectionStatus = "connecting" | "live" | "offline" | "error" | "stale";
 
-export type Timeframe = "1m" | "5m" | "15m" | "30m" | "1h" | "4h";
+export type Timeframe = "1m" | "5m" | "15m" | "30m" | "1h" | "4h" | "1d" | "1w";
 
 // ----------------------------------------------------------
 // Normalized Trade (from exchange adapter)

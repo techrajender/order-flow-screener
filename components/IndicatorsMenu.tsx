@@ -115,7 +115,7 @@ export default function IndicatorsMenu() {
             />
           </Row>
           {toggle("candlePoc", "Candle POC", "Outline each candle's busiest level")}
-          {toggle("ohlcStrip", "Candle OHLC strip")}
+          {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta and Volume")}
           {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
           {toggle("lastPrice", "Last price line")}
         </MenuSection>

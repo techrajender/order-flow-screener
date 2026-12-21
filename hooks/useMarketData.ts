@@ -31,5 +31,6 @@ export function useMarketData() {
     return () => {
       // Don't disconnect on every re-render; manager handles de-duplication
     };
-  }, [session, symbol, venue, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
+    // tickSize is resolved from the first print; changing it must not abort history.
+  }, [session, symbol, venue, marketType, timeframe, imbalanceThreshold, selectedVenues]);
 }
