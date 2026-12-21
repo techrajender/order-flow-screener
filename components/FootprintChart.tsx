@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { useUIStore, type ChartTextSize, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
+import { DEFAULT_CANDLE_POC_COLOR, useUIStore, type ChartTextSize, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
@@ -1542,7 +1542,7 @@ function drawCandleColumn(
     }
 
     if (ind.candlePoc && level.totalVolume === candle.maxVolumeAtLevel && level.totalVolume > 0) {
-      ctx.strokeStyle = pocColor;
+      ctx.strokeStyle = ind.candlePocColor ?? DEFAULT_CANDLE_POC_COLOR;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.roundRect(pocX + 0.5, y + 0.5, Math.max(1, pocW - 1), h - 1, Math.min(3, h / 2));

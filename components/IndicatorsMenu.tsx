@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES } from "@/lib/engine/ohlcHistory";
 import {
+  DEFAULT_CANDLE_POC_COLOR,
   DEFAULT_INDICATORS,
   IMBALANCE_RATIO_MAX,
   IMBALANCE_RATIO_MIN,
@@ -17,24 +18,27 @@ import {
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 
-const SWATCHES = [null, "#a68bff", "#4f8cff", "#2fd897", "#ff9f43", "#ff5c74", "#f2f3f5"] as const;
+const SWATCHES = [null, "#1e40af", "#a68bff", "#4f8cff", "#2fd897", "#ff9f43", "#ff5c74", "#f2f3f5"] as const;
 
 function Swatches({
   value,
   onChange,
   label,
   fallback,
+  allowTheme = true,
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
   label: string;
   fallback: string;
+  allowTheme?: boolean;
 }) {
+  const colors = allowTheme ? SWATCHES : SWATCHES.filter((color) => color !== null);
   return (
     <div className="menu-row">
       <span>{label}</span>
       <div className="swatches" role="radiogroup" aria-label={label}>
-        {SWATCHES.map((color) => (
+        {colors.map((color) => (
           <button
             key={color ?? "theme"}
             type="button"
@@ -66,8 +70,13 @@ function formatRatio(value: number): string {
 }
 
 function RatioStepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  const [draft, setDraft] = useState(formatRatio(value));
-  useEffect(() => { setDraft(formatRatio(value)); }, [value]);
+  const formatted = formatRatio(value);
+  const [draft, setDraft] = useState(formatted);
+  const [committed, setCommitted] = useState(formatted);
+  if (formatted !== committed) {
+    setCommitted(formatted);
+    setDraft(formatted);
+  }
 
   const commit = (raw: string) => {
     const parsed = Number(raw.replace(/×/g, "").trim());
@@ -134,6 +143,7 @@ export default function IndicatorsMenu() {
   );
   const changed = (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).filter((key) => {
     if (!ind.scaleTextWithZoom && (key === "textSize" || key === "textMinSize" || key === "textMaxSize")) return false;
+    if (!ind.candlePoc && key === "candlePocColor") return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
   }).length + (historyCandles !== MAX_CHART_CANDLES ? 1 : 0);
 
@@ -198,6 +208,15 @@ export default function IndicatorsMenu() {
             />
           </Row>
           {toggle("candlePoc", "Candle POC", "Outline each candle's busiest level")}
+          {ind.candlePoc && (
+            <Swatches
+              label="Candle POC colour"
+              value={ind.candlePocColor ?? DEFAULT_CANDLE_POC_COLOR}
+              onChange={(v) => set("candlePocColor", v ?? DEFAULT_CANDLE_POC_COLOR)}
+              fallback={DEFAULT_CANDLE_POC_COLOR}
+              allowTheme={false}
+            />
+          )}
           {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
           {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
           {toggle("deltaChange", "Change in delta", "This candle's delta minus the previous candle, at the top-middle of every candle")}

@@ -21,6 +21,7 @@ describe("indicator settings", () => {
       stackedLevels: 5,
       supportResistance: false,
       candlePoc: false,
+      candlePocColor: "#4f8cff",
       ohlcStrip: false,
       summaryRows: false,
       deltaChange: false,
@@ -53,6 +54,7 @@ describe("indicator settings", () => {
       stackedLevels: 5,
       supportResistance: false,
       candlePoc: false,
+      candlePocColor: "#4f8cff",
       ohlcStrip: false,
       summaryRows: false,
       deltaChange: false,
@@ -74,7 +76,9 @@ describe("indicator settings", () => {
   });
 
   it("falls back to defaults for missing or invalid fields", () => {
-    expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: "9", vwapColor: "red", textSize: "huge", textMinSize: 3, textMaxSize: 40 })).toEqual(DEFAULT_INDICATORS);
+    expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: "9", vwapColor: "red", candlePocColor: "blue", textSize: "huge", textMinSize: 3, textMaxSize: 40 })).toEqual(DEFAULT_INDICATORS);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: "#1e40af" }).candlePocColor).toBe("#1e40af");
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: null }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators(null)).toEqual(DEFAULT_INDICATORS);
   });
 

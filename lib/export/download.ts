@@ -2,7 +2,7 @@
 
 // Browser-side file delivery and canvas snapshots for the export menu.
 
-import { readPalette, UI_FONT } from "@/hooks/useCanvas";
+import { readPalette, uiFontFamily } from "@/hooks/useCanvas";
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -46,7 +46,7 @@ export async function workspacePng(root: HTMLElement, caption: string): Promise<
   ctx.fillStyle = p.bgBase;
   ctx.fillRect(0, 0, box.width, box.height + captionH);
   ctx.fillStyle = p.text;
-  ctx.font = `600 13px ${UI_FONT}`;
+  ctx.font = `600 13px ${uiFontFamily()}`;
   ctx.textBaseline = "middle";
   ctx.fillText(caption, 12, captionH / 2);
 
@@ -66,7 +66,7 @@ export async function workspacePng(root: HTMLElement, caption: string): Promise<
     const value = panel.querySelector(".panel-value")?.textContent;
     const title = value ? `${name}   ${value}` : name;
     ctx.fillStyle = p.textSecondary;
-    ctx.font = `600 12px ${UI_FONT}`;
+    ctx.font = `600 12px ${uiFontFamily()}`;
     ctx.fillText(title, x + 12, y + 16);
     for (const canvas of panel.querySelectorAll("canvas")) {
       const c = canvas.getBoundingClientRect();

@@ -58,6 +58,7 @@ export interface IndicatorSettings {
   stackedLevels: number; // 2..5
   supportResistance: boolean; // stacked-imbalance zones drawn until price breaks them
   candlePoc: boolean;
+  candlePocColor: string | null; // null = dark blue default
   ohlcStrip: boolean;
   summaryRows: boolean;
   deltaChange: boolean; // candle delta minus the previous candle, under each column
@@ -92,6 +93,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   stackedLevels: 3,
   supportResistance: true,
   candlePoc: true,
+  candlePocColor: "#1e40af",
   ohlcStrip: true,
   summaryRows: true,
   deltaChange: true,
@@ -124,6 +126,7 @@ export const IMBALANCE_RATIO_MIN = 1.5;
 export const IMBALANCE_RATIO_MAX = 100;
 export const IMBALANCE_RATIO_STEP = 0.1;
 export const IMBALANCE_RATIO_PRESETS = [3, 5, 10, 15] as const;
+export const DEFAULT_CANDLE_POC_COLOR = "#1e40af";
 const STACKED_LEVELS = new Set([2, 3, 4, 5]);
 const BIG_TRADE_RATIOS = new Set([5, 10, 20, 50]);
 const TEXT_SIZES = new Set<ChartTextSize>(["small", "medium", "large"]);
@@ -167,6 +170,8 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   if (vwapColor !== undefined) next.vwapColor = vwapColor;
   const pocColor = sanitizeColor(raw.pocColor);
   if (pocColor !== undefined) next.pocColor = pocColor;
+  const candlePocColor = sanitizeColor(raw.candlePocColor);
+  if (candlePocColor !== undefined) next.candlePocColor = candlePocColor ?? DEFAULT_CANDLE_POC_COLOR;
   return next;
 }
 

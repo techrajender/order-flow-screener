@@ -104,7 +104,8 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Session VWAP, optional ±1σ / ±2σ deviation bands, and VWAP colour
 - Session POC, value area (60 / 70 / 80 %), session high / low, POC colour
 - Imbalance highlighting and ratio (2× – 4×), stacked imbalances and minimum
-  levels (2 – 5), candle POC, OHLC strip, summary rows, change in delta,
+  levels (2 – 5), candle POC and its outline colour (dark blue by default),
+  OHLC strip, summary rows, change in delta,
   last-price line, background grid and history candle limit (500 – 2,048)
 - Big-print bubbles and their minimum size, and liquidation bubbles
   (perpetuals)
@@ -119,7 +120,8 @@ The footprint's **Indicators** menu lets users configure, per browser:
   Indicators → Imbalance ratio offers 3×, 5×, 10× and 15×, plus a custom
   stepper from 1.5× to 100×.
 - Support / resistance rectangles from each stacked imbalance, starting at the origin candle's middle and running right until price breaks the zone
-- Per-candle POC outline and OHLC strip
+- Per-candle POC outline, dark blue by default, with a colour picker in Indicators
+- OHLC strip
 - Optional background grid of small boxes
 - Session VWAP path, session POC, VAH and VAL lines
 - Summary rows: volume, delta, cumulative delta, and trade count

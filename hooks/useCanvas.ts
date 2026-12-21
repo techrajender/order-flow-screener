@@ -72,11 +72,27 @@ export function withAlpha(color: string, alpha: number): string {
   return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha))})`;
 }
 
-export const MONO_FONT = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
-export const UI_FONT = 'Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const MONO_FONT_FALLBACK = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+const UI_FONT_FALLBACK = 'Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+
+function cssFont(variable: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
+}
+
+export function monoFontFamily(): string {
+  return cssFont("--font-mono", MONO_FONT_FALLBACK);
+}
+
+export function uiFontFamily(): string {
+  return cssFont("--font-ui", UI_FONT_FALLBACK);
+}
+
+export const MONO_FONT = MONO_FONT_FALLBACK;
+export const UI_FONT = UI_FONT_FALLBACK;
 
 export function monoFont(size: number, weight = 400): string {
-  return `${weight} ${size}px ${MONO_FONT}`;
+  return `${weight} ${size}px ${monoFontFamily()}`;
 }
 
 // ─── useCanvas ───────────────────────────────────────────────────

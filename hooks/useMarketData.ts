@@ -31,6 +31,7 @@ export function useMarketData() {
     return () => {
       // Don't disconnect on every re-render; manager handles de-duplication
     };
-    // tickSize is resolved from the first print; changing it must not abort history.
-  }, [session, symbol, venue, marketType, timeframe, imbalanceThreshold, selectedVenues]);
+    // subscribe() ignores a tick-size update when the feed is already live, so
+    // resolving tick from the first print does not abort history.
+  }, [session, symbol, venue, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
 }

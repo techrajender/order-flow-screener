@@ -6,16 +6,19 @@ import { MarketSession, type SessionStore } from "./MarketSession";
 
 const SessionContext = createContext<MarketSession | null>(null);
 
+function sessionIsCurrent(session: MarketSession): boolean {
+  return typeof session.manager.reloadChartData === "function" && typeof session.manager.setHistoryCandleLimit === "function";
+}
+
 export function MarketSessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState(() => new MarketSession());
 
-  useEffect(() => {
-    // useState keeps the original MarketSession across Fast Refresh. If the
-    // manager class gained methods, replace the stale instance.
-    if (typeof session.manager.reloadChartData === "function" && typeof session.manager.setHistoryCandleLimit === "function") return;
-    session.dispose();
+  // useState keeps the original MarketSession across Fast Refresh. If the
+  // manager class gained methods, replace the stale instance during render.
+  // The visibility effect below disposes the previous session on cleanup.
+  if (!sessionIsCurrent(session)) {
     setSession(new MarketSession());
-  }, [session]);
+  }
 
   useEffect(() => {
     const onVisibilityChange = () => {
