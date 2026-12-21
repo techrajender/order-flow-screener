@@ -88,14 +88,16 @@ interface View {
 // Dragging the price axis scales rows, the time header / summary scales
 // columns, and anywhere else on the plot pans — as on TradingView.
 type DragState =
-  | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number }
-  | { kind: "price"; y: number; rowH: number; centerRow: number; plotH: number }
-  | { kind: "time"; x: number; colW: number; scrollX: number };
+  | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number; moved: boolean }
+  | { kind: "price"; x: number; y: number; rowH: number; centerRow: number; plotH: number; moved: boolean }
+  | { kind: "time"; x: number; y: number; colW: number; scrollX: number; moved: boolean };
 type Zone = "pan" | "price" | "time";
 
 const ROW_H = { min: 0.5, max: 120, initial: 18 };
 const COL_W = { min: 2, max: 480, initial: 112 };
 const AXIS_DRAG_SCALE = 160; // px of drag for an e-fold change in scale
+const DRAG_THRESHOLD = 4;
+const ZOOM_STEP = 1.2;
 const clampTo = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, value));
 
 interface Layout {
@@ -831,6 +833,36 @@ export default function FootprintChart() {
     redraw();
   }, [redraw]);
 
+  const zoomChart = useCallback((factor: number) => {
+    const view = viewRef.current;
+    const layout = layoutRef.current;
+    const prevColW = view.colW;
+    view.colW = clampTo(view.colW * factor, COL_W);
+    view.scrollX *= view.colW / prevColW;
+    const plotH = layout ? layout.plotB - layout.plotT : 0;
+    const centerPrice = layout && !view.followY ? layout.yPrice(layout.plotT + plotH / 2) : null;
+    view.rowH = clampTo(view.rowH * factor, ROW_H);
+    if (layout && centerPrice != null) {
+      view.scrollY = ((layout.maxPrice - centerPrice) / layout.tick) * view.rowH + view.rowH / 2 - plotH / 2;
+    }
+    redraw();
+    requestOlderHistory(factor < 1);
+  }, [redraw, requestOlderHistory]);
+
+  const resetChart = useCallback(() => {
+    viewRef.current = {
+      ...viewRef.current,
+      rowH: ROW_H.initial,
+      colW: COL_W.initial,
+      followX: true,
+      followY: true,
+      scrollX: 0,
+      scrollY: 0,
+    };
+    redraw();
+    requestOlderHistory();
+  }, [redraw, requestOlderHistory]);
+
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = containerRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -838,6 +870,10 @@ export default function FootprintChart() {
     mouseRef.current = { x, y };
     const drag = dragRef.current;
     if (drag) {
+      if (!drag.moved) {
+        if (Math.hypot(x - drag.x, y - drag.y) < DRAG_THRESHOLD) return;
+        drag.moved = true;
+      }
       const view = viewRef.current;
       if (drag.kind === "price") {
         // Drag down to compress the ladder, up to stretch it; the centre price stays put.
@@ -1003,6 +1039,7 @@ export default function FootprintChart() {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest(".chart-controls")) return;
     const rect = containerRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -1013,18 +1050,18 @@ export default function FootprintChart() {
     e.currentTarget.setPointerCapture(e.pointerId);
     if (zone === "price" && layout) {
       const plotH = layout.plotB - layout.plotT;
-      dragRef.current = { kind: "price", y, rowH: view.rowH, centerRow: (view.scrollY + plotH / 2) / view.rowH, plotH };
+      dragRef.current = { kind: "price", x, y, rowH: view.rowH, centerRow: (view.scrollY + plotH / 2) / view.rowH, plotH, moved: false };
     } else if (zone === "time") {
-      dragRef.current = { kind: "time", x, colW: view.colW, scrollX: view.scrollX };
+      dragRef.current = { kind: "time", x, y, colW: view.colW, scrollX: view.scrollX, moved: false };
     } else {
-      dragRef.current = { kind: "pan", x, y, scrollX: view.scrollX, scrollY: view.scrollY };
+      dragRef.current = { kind: "pan", x, y, scrollX: view.scrollX, scrollY: view.scrollY, moved: false };
       containerRef.current!.style.cursor = "grabbing";
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    const pan = dragRef.current?.kind === "pan" || dragRef.current?.kind === "time";
+    const pan = Boolean(dragRef.current?.moved && (dragRef.current.kind === "pan" || dragRef.current.kind === "time"));
     if (dragRef.current?.kind === "pan") containerRef.current!.style.cursor = "";
     dragRef.current = null;
     redraw();
@@ -1138,6 +1175,28 @@ export default function FootprintChart() {
         )}
         {allCandles.length > 0 && historyStatus === "loading" && (
           <div className="history-chip">Loading earlier prints…</div>
+        )}
+        {allCandles.length > 0 && (
+          <div
+            className="chart-controls"
+            style={{ bottom: ind.summaryRows ? SUMMARY_H + 10 : 10 }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button type="button" className="chart-control" title="Zoom in" aria-label="Zoom in" onClick={() => zoomChart(ZOOM_STEP)}>
+              <Icon.ZoomIn />
+            </button>
+            <button type="button" className="chart-control" title="Zoom out" aria-label="Zoom out" onClick={() => zoomChart(1 / ZOOM_STEP)}>
+              <Icon.ZoomOut />
+            </button>
+            <button type="button" className="chart-control" title="Reset zoom and follow live" aria-label="Reset chart" onClick={resetChart}>
+              <Icon.Restart />
+            </button>
+          </div>
         )}
       </div>
     </Panel>

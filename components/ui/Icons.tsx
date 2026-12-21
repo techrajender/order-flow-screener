@@ -25,6 +25,8 @@ import {
   Pause,
   Play,
   RotateCcw,
+  ZoomIn,
+  ZoomOut,
   X,
   Flame,
   Layers2,
@@ -79,4 +81,6 @@ export const Icon = {
   Chevron: () => <ChevronDown {...base} size={14} />,
   Maximize: () => <Maximize2 {...base} size={14} />,
   Minimize: () => <Minimize2 {...base} size={14} />,
+  ZoomIn: () => <ZoomIn {...base} size={14} />,
+  ZoomOut: () => <ZoomOut {...base} size={14} />,
 };
