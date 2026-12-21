@@ -29,6 +29,8 @@ export const PROFILE_PANELS: Record<ToolProfile, PanelVisibility> = {
 };
 
 export type FootprintMode = "bidask" | "delta" | "volume";
+/** Cluster: equal-width cells. Profile: cell width follows volume, as a histogram inside the candle. */
+export type FootprintView = "cluster" | "profile";
 
 /** Cumulative delta: the selected market alone, or spot and perps split. */
 export type CvdView = "market" | "spotPerp";
@@ -98,6 +100,7 @@ interface UIStore {
   theme: Theme;
   heatmap: HeatmapSettings;
   footprintMode: FootprintMode;
+  footprintView: FootprintView;
   indicators: IndicatorSettings;
   /** The studies dock under the chart starts folded into a single bar. */
   studiesCollapsed: boolean;
@@ -123,6 +126,7 @@ interface UIStore {
   setTheme: (theme: Theme) => void;
   setHeatmapVisible: (mode: keyof HeatmapSettings, visible: boolean) => void;
   setFootprintMode: (mode: FootprintMode) => void;
+  setFootprintView: (view: FootprintView) => void;
   setDefaultExchange: (exchange: DefaultExchange) => void;
 }
 
@@ -134,6 +138,7 @@ export const useUIStore = create<UIStore>()(
       theme: "dark",
       heatmap: { tradedVolume: false, restingLiquidity: false },
       footprintMode: "bidask",
+      footprintView: "cluster",
       indicators: DEFAULT_INDICATORS,
       studiesCollapsed: true,
       view: "terminal",
@@ -171,6 +176,7 @@ export const useUIStore = create<UIStore>()(
           panels: mode === "tradedVolume" ? { ...state.panels, heatmap: visible } : state.panels,
         })),
       setFootprintMode: (footprintMode) => set({ footprintMode }),
+      setFootprintView: (footprintView) => set({ footprintView }),
       setDefaultExchange: (exchange) => {
         const next = sanitizeDefaultExchange(exchange);
         set({ defaultVenue: next.venue, defaultMarketType: next.marketType });
@@ -188,6 +194,7 @@ export const useUIStore = create<UIStore>()(
         theme: state.theme,
         heatmap: state.heatmap,
         footprintMode: state.footprintMode,
+        footprintView: state.footprintView,
         indicators: state.indicators,
         studiesCollapsed: state.studiesCollapsed,
         view: state.view,
@@ -218,6 +225,8 @@ export const useUIStore = create<UIStore>()(
           heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
           cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
           liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
+          footprintMode: saved.footprintMode === "delta" || saved.footprintMode === "volume" ? saved.footprintMode : "bidask",
+          footprintView: saved.footprintView === "profile" ? "profile" : "cluster",
           defaultVenue: defaults.venue,
           defaultMarketType: defaults.marketType,
         };

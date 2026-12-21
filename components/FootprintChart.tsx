@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { useUIStore, type FootprintMode, type IndicatorSettings } from "@/lib/store/uiStore";
+import { useUIStore, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
@@ -157,6 +157,8 @@ export default function FootprintChart() {
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
   const mode = useUIStore((s) => s.footprintMode);
   const setMode = useUIStore((s) => s.setFootprintMode);
+  const cellView = useUIStore((s) => s.footprintView);
+  const setCellView = useUIStore((s) => s.setFootprintView);
   const showProfile = useUIStore((s) => s.panels.volumeProfile);
   const showHeatmap = useUIStore((s) => s.heatmap.tradedVolume);
   const setPanelVisible = useUIStore((s) => s.setPanelVisible);
@@ -310,7 +312,7 @@ export default function FootprintChart() {
           continue;
         }
         if (candle.tradeCount === 0) continue;
-        drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, showText, showHeatmap || showLiquidity, p, ind, pocColor);
+        drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, showHeatmap || showLiquidity, p, ind, pocColor);
 
         // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
         if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
@@ -771,7 +773,7 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, timeframe, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1125,6 +1127,14 @@ export default function FootprintChart() {
           )}
           <span className="candle-countdown" title="Time left in the current candle">{countdown}</span>
           <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
+          <Button
+            className="chip is-active"
+            aria-label={cellView === "cluster" ? "Cluster view. Click for Profile." : "Profile view. Click for Cluster."}
+            title={cellView === "cluster" ? "Cluster view: equal-width cells. Click for Profile." : "Profile view: histogram width follows volume. Click for Cluster."}
+            onClick={() => setCellView(cellView === "cluster" ? "profile" : "cluster")}
+          >
+            {cellView === "cluster" ? "Cluster" : "Profile"}
+          </Button>
           <span className="actions-divider" />
           <IndicatorsMenu />
           <Button
@@ -1132,7 +1142,7 @@ export default function FootprintChart() {
             onClick={() => setPanelVisible("volumeProfile", !showProfile)}
             title="Session volume profile attached to the price ladder"
           >
-            Profile
+            Session
           </Button>
           <Button
             className={`chip ${showHeatmap ? "is-active" : ""}`}
@@ -1248,6 +1258,7 @@ function drawCandleColumn(
   plotT: number,
   plotB: number,
   mode: FootprintMode,
+  view: FootprintView,
   showText: boolean,
   heatmapOn: boolean,
   p: Palette,
@@ -1257,6 +1268,7 @@ function drawCandleColumn(
   // Bid × Ask keeps the candlestick between the two sides. Delta and Volume
   // put it on the left so the single number stays readable.
   const centered = mode === "bidask";
+  const clustered = view === "cluster";
   const gutter = centered ? 0 : Math.min(STRIP_W, Math.max(0, colW - 2));
   const inset = colW >= 16 ? (centered ? 4 : 3) : 0;
   const cellX = x + gutter + inset;
@@ -1271,25 +1283,54 @@ function drawCandleColumn(
     if (y + rowH < plotT || y > plotB) continue;
     const h = Math.max(1, rowH - (rowH >= 8 ? 2 : 1));
     const intensity = level.totalVolume / maxVol;
+    let pocX = cellX;
+    let pocW = cellW;
 
-    if (mode === "bidask" && cellW >= 8) {
-      // Split cell: sell side (left) and buy side (right), each shaded by its own share.
+    if (clustered) {
+      if (mode === "bidask" && cellW >= 8) {
+        // Split cell: sell side (left) and buy side (right), each shaded by its own share.
+        const half = cellW / 2;
+        ctx.fillStyle = withAlpha(p.sell, (0.07 + 0.55 * (level.bidVolume / maxVol)) * bgScale);
+        cell(ctx, cellX, y, half - 1, h);
+        ctx.fillStyle = withAlpha(p.buy, (0.07 + 0.55 * (level.askVolume / maxVol)) * bgScale);
+        cell(ctx, cellX + half + 1, y, half - 1, h);
+      } else if (mode === "bidask") {
+        const buyHeavy = level.askVolume >= level.bidVolume;
+        ctx.fillStyle = withAlpha(buyHeavy ? p.buy : p.sell, (0.12 + 0.55 * intensity) * bgScale);
+        cell(ctx, cellX, y, cellW, h);
+      } else if (mode === "delta") {
+        const t = maxAbsDelta ? Math.abs(level.delta) / maxAbsDelta : 0;
+        ctx.fillStyle = withAlpha(level.delta >= 0 ? p.buy : p.sell, (0.07 + 0.6 * t) * bgScale);
+        cell(ctx, cellX, y, cellW, h);
+      } else {
+        ctx.fillStyle = withAlpha(p.accent, (0.05 + 0.55 * intensity) * bgScale);
+        cell(ctx, cellX, y, cellW, h);
+      }
+    } else if (mode === "bidask" && cellW >= 8) {
+      // Profile: sell bars grow left from the candle, buy bars grow right.
       const half = cellW / 2;
-      ctx.fillStyle = withAlpha(p.sell, (0.07 + 0.55 * (level.bidVolume / maxVol)) * bgScale);
-      cell(ctx, cellX, y, half - 1, h);
-      ctx.fillStyle = withAlpha(p.buy, (0.07 + 0.55 * (level.askVolume / maxVol)) * bgScale);
-      cell(ctx, cellX + half + 1, y, half - 1, h);
-    } else if (mode === "bidask") {
-      const buyHeavy = level.askVolume >= level.bidVolume;
-      ctx.fillStyle = withAlpha(buyHeavy ? p.buy : p.sell, (0.12 + 0.55 * intensity) * bgScale);
-      cell(ctx, cellX, y, cellW, h);
-    } else if (mode === "delta") {
-      const t = maxAbsDelta ? Math.abs(level.delta) / maxAbsDelta : 0;
-      ctx.fillStyle = withAlpha(level.delta >= 0 ? p.buy : p.sell, (0.07 + 0.6 * t) * bgScale);
-      cell(ctx, cellX, y, cellW, h);
+      const bidW = level.bidVolume > 0 ? Math.max(1, (half - 1) * (level.bidVolume / maxVol)) : 0;
+      const askW = level.askVolume > 0 ? Math.max(1, (half - 1) * (level.askVolume / maxVol)) : 0;
+      if (bidW > 0) {
+        ctx.fillStyle = withAlpha(p.sell, (0.12 + 0.55 * (level.bidVolume / maxVol)) * bgScale);
+        cell(ctx, cellX + half - 1 - bidW, y, bidW, h);
+      }
+      if (askW > 0) {
+        ctx.fillStyle = withAlpha(p.buy, (0.12 + 0.55 * (level.askVolume / maxVol)) * bgScale);
+        cell(ctx, cellX + half + 1, y, askW, h);
+      }
+      pocX = cellX + half - 1 - bidW;
+      pocW = bidW + askW + 2;
     } else {
-      ctx.fillStyle = withAlpha(p.accent, (0.05 + 0.55 * intensity) * bgScale);
-      cell(ctx, cellX, y, cellW, h);
+      const t = mode === "delta" ? (maxAbsDelta ? Math.abs(level.delta) / maxAbsDelta : 0) : intensity;
+      const w = t > 0 ? Math.max(1, cellW * t) : 0;
+      if (w > 0) {
+        if (mode === "delta") ctx.fillStyle = withAlpha(level.delta >= 0 ? p.buy : p.sell, (0.12 + 0.6 * t) * bgScale);
+        else if (mode === "bidask") ctx.fillStyle = withAlpha(level.askVolume >= level.bidVolume ? p.buy : p.sell, (0.12 + 0.55 * intensity) * bgScale);
+        else ctx.fillStyle = withAlpha(p.accent, (0.08 + 0.55 * intensity) * bgScale);
+        cell(ctx, cellX, y, w, h);
+      }
+      pocW = Math.max(w, 1);
     }
 
     const imb = ind.imbalances ? imbalanceOf(level, ind.imbalanceRatio) : null;
@@ -1318,7 +1359,7 @@ function drawCandleColumn(
       ctx.strokeStyle = pocColor;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.roundRect(cellX + 0.5, y + 0.5, cellW - 1, h - 1, Math.min(3, h / 2));
+      ctx.roundRect(pocX + 0.5, y + 0.5, Math.max(1, pocW - 1), h - 1, Math.min(3, h / 2));
       ctx.stroke();
     }
   }

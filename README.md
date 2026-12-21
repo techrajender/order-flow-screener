@@ -113,6 +113,7 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Contiguous tick ladder sized automatically from the instrument price
   (≈1 bp for crypto, ≈1 pip for FX)
 - Three cell modes: Bid × Ask, Delta, and Volume
+- Two cell views: Cluster (equal-width cells) and Profile (histogram width follows volume)
 - Per-level imbalance highlighting (≥3× by default) and stacked-imbalance bars
 - Per-candle POC outline and OHLC strip
 - Session VWAP path, session POC, VAH and VAL lines
