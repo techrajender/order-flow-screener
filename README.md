@@ -133,7 +133,9 @@ The footprint's **Indicators** menu lets users configure, per browser:
   compress rows around the centre price, and drag the **time header** (or the
   summary rows) to widen or narrow candles with the live candle pinned to the
   right, as on TradingView. Double-click an axis to reset its scale, or the
-  plot to follow the live candle and last price. ⌘/Ctrl + wheel and Alt +
+  plot to follow the live candle and last price. While Live is on, the price
+  scale keeps the current candle in view and only shifts when price nears the
+  edge, so the chart does not jump on every tick. ⌘/Ctrl + wheel and Alt +
   wheel zoom rows and columns
 - Candles only move forward: when a slower venue's print arrives after its
   candle closed, it is added to that candle instead of reopening it

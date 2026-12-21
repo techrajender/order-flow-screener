@@ -13,6 +13,7 @@ import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
 import { imbalanceOf, stackedRuns, stackedZones } from "@/lib/engine/imbalance";
+import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
 import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } from "@/lib/render/venueBadges";
@@ -98,6 +99,7 @@ interface View {
   followX: boolean;
   followY: boolean;
   maxScrollX: number;
+  ladderMax: number;
 }
 
 // Dragging the price axis scales rows, the time header / summary scales
@@ -216,7 +218,7 @@ export default function FootprintChart() {
     [candles, currentCandle]
   );
 
-  const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true, maxScrollX: 0 });
+  const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true, maxScrollX: 0, ladderMax: Number.NaN });
   const mouseRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const zoneRef = useRef<Zone>("pan");
@@ -233,7 +235,10 @@ export default function FootprintChart() {
       layoutRef.current = null;
       bubblesRef.current = [];
       microRef.current = [];
-      if (allCandles.length === 0) return;
+      if (allCandles.length === 0) {
+        view.ladderMax = Number.NaN;
+        return;
+      }
 
       // ── Price ladder bounds ──
       const tick = tickSize;
@@ -271,13 +276,25 @@ export default function FootprintChart() {
       view.maxScrollX = maxScrollX;
       if (view.followX) view.scrollX = 0;
       view.scrollX = Math.min(Math.max(0, view.scrollX), maxScrollX);
-      const lastPrice = ticker?.price ?? allCandles[allCandles.length - 1].close;
+      const lastCandle = allCandles[allCandles.length - 1];
+      const lastPrice = ticker?.price ?? lastCandle.close;
+      view.scrollY = anchorScrollToMaxPrice(view.scrollY, view.ladderMax, maxPrice, tick, rowH);
+      view.ladderMax = maxPrice;
       if (view.followY) {
-        view.scrollY = totalH <= plotH
-          ? (totalH - plotH) / 2
-          : ((maxPrice - lastPrice) / tick) * rowH + rowH / 2 - plotH / 2;
+        view.scrollY = followPriceScroll({
+          scrollY: view.scrollY,
+          maxPrice,
+          tick,
+          rowH,
+          plotH,
+          totalH,
+          lastPrice,
+          liveHigh: lastCandle.high,
+          liveLow: lastCandle.low,
+        });
+      } else {
+        view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH);
       }
-      view.scrollY = Math.min(Math.max(view.scrollY, -plotH / 2), Math.max(totalH - plotH / 2, -plotH / 2));
 
       const colX = (index: number) => plotR - RIGHT_PAD - (allCandles.length - index) * colW + view.scrollX;
       const priceY = (price: number) => plotT + ((maxPrice - price) / tick) * rowH - view.scrollY;
@@ -1012,7 +1029,7 @@ export default function FootprintChart() {
         view.scrollX = drag.scrollX + (x - drag.x);
         view.scrollY = drag.scrollY - (y - drag.y);
         view.followX = view.scrollX <= 0;
-        view.followY = false;
+        if (Math.abs(y - drag.y) >= DRAG_THRESHOLD) view.followY = false;
       }
       hideTooltip();
       redraw();
