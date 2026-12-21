@@ -80,6 +80,7 @@ interface View {
   colW: number;
   followX: boolean;
   followY: boolean;
+  maxScrollX: number;
 }
 
 // Dragging the price axis scales rows, the time header / summary scales
@@ -136,6 +137,7 @@ export default function FootprintChart() {
   const liquidations = useSessionStore((s) => s.liquidations);
   const bigTrades = useSessionStore((s) => s.bigTrades);
   const selectedVenues = useSessionStore((s) => s.selectedVenues);
+  const historyStatus = useSessionStore((s) => s.historyStatus);
   const microEvents = useSessionStore((s) => s.microEvents);
   const depthVersion = useSessionStore((s) => s.depthVersion);
   const marketSession = useMarketSession();
@@ -157,7 +159,7 @@ export default function FootprintChart() {
     [candles, currentCandle]
   );
 
-  const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true });
+  const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true, maxScrollX: 0 });
   const mouseRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const zoneRef = useRef<Zone>("pan");
@@ -205,6 +207,7 @@ export default function FootprintChart() {
       // ── Scroll state ──
       const contentW = allCandles.length * colW + RIGHT_PAD;
       const maxScrollX = Math.max(0, contentW - plotW + 40);
+      view.maxScrollX = maxScrollX;
       if (view.followX) view.scrollX = 0;
       view.scrollX = Math.min(Math.max(0, view.scrollX), maxScrollX);
       const lastPrice = ticker?.price ?? allCandles[allCandles.length - 1].close;
@@ -723,6 +726,12 @@ export default function FootprintChart() {
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
 
+  const requestOlderHistory = useCallback(() => {
+    const view = viewRef.current;
+    if (view.followX || allCandles.length === 0) return;
+    if (view.scrollX >= view.maxScrollX - view.colW * 2) marketSession.manager.requestOlderHistory?.();
+  }, [allCandles.length, marketSession]);
+
   // Repaint once venue logos finish loading so badges switch from blank to logo.
   useEffect(() => {
     preloadVenueLogos(selectedVenues);
@@ -748,10 +757,11 @@ export default function FootprintChart() {
         view.followY = false;
       }
       redraw();
+      requestOlderHistory();
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [containerRef, redraw]);
+  }, [containerRef, redraw, requestOlderHistory]);
 
   const resetView = useCallback(() => {
     viewRef.current = { ...viewRef.current, followX: true, followY: true, scrollX: 0 };
@@ -782,6 +792,7 @@ export default function FootprintChart() {
       }
       hideTooltip();
       redraw();
+      if (drag.kind === "pan" || drag.kind === "time") requestOlderHistory();
       return;
     }
     const zone = zoneAt(x, y);
@@ -952,6 +963,7 @@ export default function FootprintChart() {
     if (dragRef.current?.kind === "pan") containerRef.current!.style.cursor = "";
     dragRef.current = null;
     redraw();
+    requestOlderHistory();
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -1033,7 +1045,7 @@ export default function FootprintChart() {
           {ind.liquidations && marketType === "perpetual" && (
             <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short</span>
           )}
-          <span className="legend-hint">Drag to pan · Drag price or time axis to scale · ⌘/Ctrl / Alt+wheel zoom · Double-click to reset</span>
+          <span className="legend-hint">Drag to pan · Scroll left for earlier prints · Drag price or time axis to scale · ⌘/Ctrl / Alt+wheel zoom · Double-click to reset</span>
         </div>
       }
     >
@@ -1051,9 +1063,12 @@ export default function FootprintChart() {
         {allCandles.length === 0 && (
           <div className="canvas-overlay">
             <div className="spinner" />
-            <strong>Waiting for trades</strong>
-            <span>Building the footprint from the live stream…</span>
+            <strong>{historyStatus === "loading" ? "Loading history" : "Waiting for trades"}</strong>
+            <span>{historyStatus === "loading" ? "Backfilling recent footprint prints…" : "Building the footprint from the live stream…"}</span>
           </div>
+        )}
+        {allCandles.length > 0 && historyStatus === "loading" && (
+          <div className="history-chip">Loading earlier prints…</div>
         )}
       </div>
     </Panel>

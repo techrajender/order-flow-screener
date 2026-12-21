@@ -77,6 +77,7 @@ export interface MarketDataState {
   venueBuckets: Partial<Record<Venue, VenueBucket[]>>; // per-venue 250 ms buckets
   crosshairTime: number | null;
   crosshairPrice: number | null;
+  historyStatus: "idle" | "loading" | "ready" | "error";
 }
 
 // ----------------------------------------------------------
@@ -96,6 +97,8 @@ export interface TerminalActions {
   finalizeCandle: (candle: FootprintCandle) => void;
   /** Replace the last finalized candle (a late print from a slower venue amended it). */
   amendLastCandle: (candle: FootprintCandle) => void;
+  /** Insert older footprint candles at the left of the chart. */
+  prependCandles: (older: FootprintCandle[]) => void;
   updateConnection: (conn: VenueConnection) => void;
   applyMarketDataBatch: (batch: MarketDataBatch) => void;
   setCrosshair: (time: number | null, price: number | null) => void;
@@ -177,6 +180,7 @@ const INITIAL_MARKET: MarketDataState = {
   venueBuckets: {},
   crosshairTime: null,
   crosshairPrice: null,
+  historyStatus: "idle",
 };
 
 // ----------------------------------------------------------
@@ -266,6 +270,11 @@ export const createTerminalStore = () => {
           if (!last || last.openTime !== candle.openTime) return {};
           return { candles: [...s.candles.slice(0, -1), { ...candle, complete: true }] };
         }),
+
+      prependCandles: (older) =>
+        set((s) => ({
+          candles: [...older.map((candle) => ({ ...candle, complete: true })), ...s.candles].slice(-MAX_CANDLES),
+        })),
 
       updateConnection: (conn) =>
         set((s) => ({ connections: { ...s.connections, [conn.venue]: conn } })),

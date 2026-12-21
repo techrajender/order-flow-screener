@@ -4,6 +4,7 @@
 //
 //   POST /api/kucoin?op=bullet&market=spot|futures  → public WS connection token
 //   GET  /api/kucoin?op=contract&symbol=XBTUSDTM      → contract size, OI, funding
+//   GET  /api/kucoin?op=trades&market=spot|futures&symbol=… → recent prints
 
 import type { NextRequest } from "next/server";
 
@@ -12,6 +13,7 @@ const BULLET: Record<string, string> = {
   futures: "https://api-futures.kucoin.com/api/v1/bullet-public",
 };
 const CONTRACT_SYMBOL = /^[A-Z0-9]{2,20}USDTM$/;
+const SPOT_SYMBOL = /^[A-Z0-9]{2,20}-USDT$/;
 
 async function relay(url: string, init?: RequestInit): Promise<Response> {
   try {
@@ -32,9 +34,19 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
+  const op = searchParams.get("op");
   const symbol = searchParams.get("symbol") ?? "";
-  if (searchParams.get("op") !== "contract" || !CONTRACT_SYMBOL.test(symbol)) {
-    return Response.json({ error: "Unsupported request" }, { status: 400 });
+  if (op === "contract" && CONTRACT_SYMBOL.test(symbol)) {
+    return relay(`https://api-futures.kucoin.com/api/v1/contracts/${symbol}`);
   }
-  return relay(`https://api-futures.kucoin.com/api/v1/contracts/${symbol}`);
+  if (op === "trades") {
+    const market = searchParams.get("market");
+    if (market === "futures" && CONTRACT_SYMBOL.test(symbol)) {
+      return relay(`https://api-futures.kucoin.com/api/v1/trade/history?symbol=${symbol}`);
+    }
+    if (market === "spot" && SPOT_SYMBOL.test(symbol)) {
+      return relay(`https://api.kucoin.com/api/v1/market/histories?symbol=${symbol}`);
+    }
+  }
+  return Response.json({ error: "Unsupported request" }, { status: 400 });
 }

@@ -25,6 +25,13 @@ import {
   resolveTickSize,
 } from "@/lib/engine/analytics";
 import { aggregateDerivatives, mergeDerivatives } from "@/lib/engine/derivatives";
+import {
+  fetchVenuePrints,
+  historyLookbackMs,
+  historyTickSize,
+  mergePrints,
+  OLDER_HISTORY_PAGES,
+} from "@/lib/engine/history";
 import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
 import type {
@@ -170,6 +177,17 @@ export class MarketDataManager {
   /** Wall time when live; the replay's virtual time during a replay. */
   private clock = (): number => (this.replaying ? this.replayClock : Date.now());
 
+  // Footprint history backfill
+  private historyGen = 0;
+  private historyAbort: AbortController | null = null;
+  private historyLoading = false;
+  private historyPaging = false;
+  private historyExhausted = false;
+  private historyLiveBuffer: NormalizedTrade[] = [];
+  private historyIds = new Set<string>();
+  private historyWatermark = new Map<Venue, number>();
+  private historyEdge = new Map<Venue, { time: number; id: string }>();
+
   constructor(store: StoreApi<TerminalStore>) {
     this.store = store;
   }
@@ -246,6 +264,7 @@ export class MarketDataManager {
     this.surfaces.setVenues(venues);
     this.subscribedAt = Date.now();
     this.secondTimer = setInterval(() => this.sampleSecond(Date.now()), OI_SAMPLE_MS);
+    this.startHistoryBackfill();
   }
 
   /** Once-a-second work: open interest, depth snapshot, iceberg confirmation, venue stats. */
@@ -369,6 +388,7 @@ export class MarketDataManager {
   }
 
   disconnect(): void {
+    this.stopHistoryBackfill();
     if (this.flushTimer) clearTimeout(this.flushTimer);
     this.flushTimer = null;
     this.pendingTrades = [];
@@ -426,7 +446,279 @@ export class MarketDataManager {
     this.liveBar = null;
     this.sessionCvd = 0;
     this.session = null;
+    this.historyIds.clear();
+    this.historyWatermark.clear();
+    this.historyEdge.clear();
     this.store.getState().resetMarketData();
+  }
+
+  private stopHistoryBackfill(): void {
+    this.historyGen += 1;
+    this.historyAbort?.abort();
+    this.historyAbort = null;
+    this.historyLoading = false;
+    this.historyPaging = false;
+    this.historyExhausted = false;
+    this.historyLiveBuffer = [];
+    this.historyEdge.clear();
+  }
+
+  /** Fetch the next older page of footprint prints. Called when the chart is scrolled left. */
+  requestOlderHistory(): void {
+    if (this.replaying || this.currentMarketType === "forex" || typeof window === "undefined") return;
+    if (this.historyLoading || this.historyPaging || this.historyExhausted || !this.historyEdge.size) return;
+    const gen = this.historyGen;
+    const abort = new AbortController();
+    this.historyAbort = abort;
+    this.historyPaging = true;
+    this.store.setState({ historyStatus: "loading" });
+    const timeout = setTimeout(() => abort.abort(), 25_000);
+    const venues = [...this.currentSelectedVenues];
+    const symbol = this.currentSymbol;
+    const marketType = this.currentMarketType;
+    const lookback = historyLookbackMs(this.currentTimeframe);
+    void (async () => {
+      try {
+        const parts = await Promise.all(venues.map((venue) => {
+          const edge = this.historyEdge.get(venue);
+          if (!edge) return Promise.resolve([]);
+          const to = edge.time - 1;
+          return fetchVenuePrints(venue, symbol, marketType, to - lookback, to, abort.signal, {
+            beforeId: edge.id,
+            pages: OLDER_HISTORY_PAGES,
+          });
+        }));
+        if (gen !== this.historyGen) return;
+        const added = this.applyOlderFootprintHistory(mergePrints(parts));
+        if (!added) this.historyExhausted = true;
+        this.store.setState({ historyStatus: "ready" });
+      } catch {
+        if (gen !== this.historyGen) return;
+        this.store.setState({ historyStatus: "error" });
+      } finally {
+        clearTimeout(timeout);
+        if (gen !== this.historyGen) return;
+        this.historyPaging = false;
+        this.scheduleFlush();
+      }
+    })();
+  }
+
+  /** Load recent prints so the footprint is not empty on connect. */
+  private startHistoryBackfill(): void {
+    this.stopHistoryBackfill();
+    if (this.replaying || this.currentMarketType === "forex" || typeof window === "undefined") {
+      this.store.setState({ historyStatus: "ready" });
+      return;
+    }
+    const gen = this.historyGen;
+    const abort = new AbortController();
+    this.historyAbort = abort;
+    this.historyLoading = true;
+    this.historyLiveBuffer = [];
+    this.store.setState({ historyStatus: "loading" });
+    const timeout = setTimeout(() => abort.abort(), 20_000);
+    const to = Date.now();
+    const from = to - historyLookbackMs(this.currentTimeframe);
+    const venues = [...this.currentSelectedVenues];
+    const symbol = this.currentSymbol;
+    const marketType = this.currentMarketType;
+    void (async () => {
+      try {
+        const parts = await Promise.all(venues.map((venue) => fetchVenuePrints(venue, symbol, marketType, from, to, abort.signal)));
+        if (gen !== this.historyGen) return;
+        this.applyFootprintHistory(mergePrints(parts));
+        this.store.setState({ historyStatus: "ready" });
+      } catch {
+        if (gen !== this.historyGen) return;
+        this.store.setState({ historyStatus: "error" });
+      } finally {
+        clearTimeout(timeout);
+        if (gen !== this.historyGen) return;
+        this.finishHistoryLoad();
+      }
+    })();
+  }
+
+  /** Fold historical prints into footprint candles, profile and VWAP only. */
+  private applyFootprintHistory(trades: NormalizedTrade[]): void {
+    if (!trades.length) return;
+    const store = this.store.getState();
+    if (!this.tickResolved) {
+      const tick = historyTickSize(trades, this.currentMarketType, this.currentTickSize);
+      this.tickResolved = tick > 0;
+      this.currentTickSize = tick;
+      if (store.tickSize !== tick) store.setTickSize(tick);
+      this.absorption.setTick(tick);
+    }
+    for (const trade of trades) {
+      this.historyIds.add(trade.id);
+      const prev = this.historyWatermark.get(trade.venue) ?? 0;
+      if (trade.timestamp > prev) this.historyWatermark.set(trade.venue, trade.timestamp);
+      this.noteHistoryEdge(trade);
+      this.applyTradeToFootprint(trade);
+    }
+    this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
+    this.profileDirty = true;
+    this.scheduleFlush();
+  }
+
+  private noteHistoryEdge(trade: NormalizedTrade): void {
+    const edge = this.historyEdge.get(trade.venue);
+    if (!edge || trade.timestamp < edge.time || (trade.timestamp === edge.time && trade.id < edge.id)) {
+      this.historyEdge.set(trade.venue, { time: trade.timestamp, id: trade.id });
+    }
+  }
+
+  /**
+   * Fold prints older than the chart's left edge into footprint candles,
+   * the volume profile and session VWAP. Tape, flow bars and surfaces stay live-only.
+   */
+  private applyOlderFootprintHistory(trades: NormalizedTrade[]): boolean {
+    const fresh = trades.filter((trade) => !this.historyIds.has(trade.id));
+    if (!fresh.length) return false;
+    const store = this.store.getState();
+    if (!this.tickResolved) {
+      const tick = historyTickSize(fresh, this.currentMarketType, this.currentTickSize);
+      this.tickResolved = tick > 0;
+      this.currentTickSize = tick;
+      if (store.tickSize !== tick) store.setTickSize(tick);
+      this.absorption.setTick(tick);
+    }
+
+    const existing = store.candles;
+    const byOpen = new Map(existing.map((candle) => [candle.openTime, candle]));
+    const created = new Map<number, FootprintCandle>();
+    const keepLast = this.session?.last;
+    const keepLag = this.session?.lastTradeLagMs ?? 0;
+
+    for (const trade of fresh) {
+      if (!Number.isFinite(trade.price) || trade.price <= 0) continue;
+      this.historyIds.add(trade.id);
+      this.noteHistoryEdge(trade);
+      const openTime = getCandleOpenTime(trade.timestamp, this.currentTimeframe);
+      let candle = this.currentCandleRef?.openTime === openTime
+        ? this.currentCandleRef
+        : byOpen.get(openTime) ?? created.get(openTime);
+      if (!candle) {
+        candle = createEmptyCandle(openTime, this.currentTimeframe);
+        created.set(openTime, candle);
+      }
+      applyTradeToCandle(candle, trade, this.currentTickSize, this.currentImbalanceThreshold);
+      if (!this.session) this.session = createSessionStats(trade.timestamp, trade.price);
+      else if (trade.timestamp < this.session.startTime) {
+        this.session.startTime = trade.timestamp;
+        this.session.open = trade.price;
+      }
+      applyTradeToSession(this.session, trade.price, trade.quantity, trade.side, 0);
+    }
+    if (this.session && keepLast !== undefined) {
+      this.session.last = keepLast;
+      this.session.lastTradeLagMs = keepLag;
+    }
+
+    const older = [...created.values()].sort((a, b) => a.openTime - b.openTime);
+    for (const candle of older) candle.complete = true;
+    const finalized = [...older, ...existing];
+    let cvd = 0;
+    for (const candle of finalized) {
+      cvd += candle.delta;
+      candle.cumulativeDelta = cvd;
+    }
+    this.cumulativeDelta = cvd;
+    if (this.previousCandleRef) {
+      const match = finalized.find((candle) => candle.openTime === this.previousCandleRef!.openTime);
+      if (match) this.previousCandleRef.cumulativeDelta = match.cumulativeDelta;
+    }
+    if (this.currentCandleRef) this.currentCandleRef.cumulativeDelta = cvd + this.currentCandleRef.delta;
+    this.paintFootprintVwap([...finalized, ...(this.currentCandleRef ? [this.currentCandleRef] : [])]);
+
+    store.prependCandles(older);
+    this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
+    this.profileDirty = true;
+    this.scheduleFlush();
+    return true;
+  }
+
+  /** Rebuild the per-candle VWAP path from footprint levels after older prints arrive. */
+  private paintFootprintVwap(candles: FootprintCandle[]): void {
+    let sumPQ = 0;
+    let sumP2Q = 0;
+    let volume = 0;
+    for (const candle of candles) {
+      for (const level of candle.levels.values()) {
+        sumPQ += level.price * level.totalVolume;
+        sumP2Q += level.price * level.price * level.totalVolume;
+        volume += level.totalVolume;
+      }
+      if (!(volume > 0)) continue;
+      candle.vwap = sumPQ / volume;
+      const variance = sumP2Q / volume - candle.vwap * candle.vwap;
+      candle.vwapStd = Math.sqrt(Math.max(0, variance));
+    }
+  }
+
+  private finishHistoryLoad(): void {
+    this.historyLoading = false;
+    const buffered = this.historyLiveBuffer;
+    this.historyLiveBuffer = [];
+    for (const trade of buffered) this.onTrade(trade);
+    this.scheduleFlush();
+  }
+
+  /** Build footprint state from a historical print without touching tape, flow or surfaces. */
+  private applyTradeToFootprint(trade: NormalizedTrade): void {
+    if (!Number.isFinite(trade.price) || trade.price <= 0) return;
+    const store = this.store.getState();
+    this.lastPrice = trade.price;
+    if (!this.tickResolved) {
+      this.tickResolved = true;
+      this.currentTickSize = resolveTickSize(trade.price, this.currentMarketType);
+      if (store.tickSize !== this.currentTickSize) store.setTickSize(this.currentTickSize);
+      this.absorption.setTick(this.currentTickSize);
+    }
+
+    const candleOpenTime = getCandleOpenTime(trade.timestamp, this.currentTimeframe);
+    if (this.currentCandleRef && candleOpenTime < this.currentCandleRef.openTime) {
+      const previous = this.previousCandleRef;
+      if (previous && previous.openTime === candleOpenTime) {
+        applyTradeToCandle(previous, trade, this.currentTickSize, this.currentImbalanceThreshold);
+        const signed = trade.side === "buy" ? trade.quantity : -trade.quantity;
+        this.cumulativeDelta += signed;
+        previous.cumulativeDelta = this.cumulativeDelta;
+        store.amendLastCandle(previous);
+        const current = this.currentCandleRef;
+        current.cumulativeDelta = this.cumulativeDelta + current.delta;
+      }
+    } else {
+      if (!this.currentCandleRef || this.currentCandleRef.openTime !== candleOpenTime) {
+        if (this.currentCandleRef) {
+          const finalized = { ...this.currentCandleRef, complete: true };
+          this.cumulativeDelta += finalized.delta;
+          finalized.cumulativeDelta = this.cumulativeDelta;
+          store.finalizeCandle(finalized);
+          this.previousCandleRef = finalized;
+          for (const level of finalized.levels.values()) this.allLevels.push(level);
+          if (this.allLevels.length > 5000) this.allLevels = this.allLevels.slice(-3000);
+        }
+        this.currentCandleRef = createEmptyCandle(candleOpenTime, this.currentTimeframe);
+      }
+      this.currentCandleRef = applyTradeToCandle(
+        this.currentCandleRef,
+        trade,
+        this.currentTickSize,
+        this.currentImbalanceThreshold
+      );
+      this.currentCandleRef.cumulativeDelta = this.cumulativeDelta + this.currentCandleRef.delta;
+      if (this.allLevels.length > 1) applyZScores(this.currentCandleRef, this.allLevels);
+    }
+
+    if (!this.session) this.session = createSessionStats(trade.timestamp, trade.price);
+    applyTradeToSession(this.session, trade.price, trade.quantity, trade.side, 0);
+    if (this.currentCandleRef) {
+      this.currentCandleRef.vwap = this.session.vwap;
+      this.currentCandleRef.vwapStd = this.session.vwapStd;
+    }
   }
 
   private get primaryVenue(): Venue | undefined {
@@ -436,6 +728,13 @@ export class MarketDataManager {
   private onTrade(trade: NormalizedTrade): void {
     if (this.paused && !this.replaying) return;
     if (!Number.isFinite(trade.price) || trade.price <= 0) return;
+    if (this.historyLoading && !this.replaying) {
+      this.historyLiveBuffer.push(trade);
+      return;
+    }
+    if (this.historyIds.has(trade.id)) return;
+    const watermark = this.historyWatermark.get(trade.venue);
+    if (watermark !== undefined && trade.timestamp <= watermark) return;
     this.recorder?.trade(trade, this.clock());
     const store = this.store.getState();
     this.lastPrice = trade.price;
