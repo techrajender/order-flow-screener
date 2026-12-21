@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { resampleBars, rollingRealizedVolatility, rollingVolumeZScores, secondsPerYear } from "@/lib/engine/analytics";
 import { formatCompact, formatPercent, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
@@ -102,6 +102,26 @@ export default function MarketStatsBar() {
   const px = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? "—" : formatPriceValue(v, decimals));
   const change = session ? last - session.open : 0;
   const changePct = session && session.open ? (change / session.open) * 100 : 0;
+  const instrumentKey = `${marketType}:${venue}:${symbol}`;
+  const [tick, setTick] = useState<{ key: string; price: number; up: boolean | null }>({
+    key: instrumentKey,
+    price: 0,
+    up: null,
+  });
+  let tickState = tick;
+  if (tick.key !== instrumentKey) {
+    tickState = { key: instrumentKey, price: last || 0, up: null };
+    setTick(tickState);
+  } else if (last && last !== tick.price) {
+    tickState = {
+      key: instrumentKey,
+      price: last,
+      up: tick.price ? last > tick.price : tick.up,
+    };
+    setTick(tickState);
+  }
+  const tickUp = tickState.up;
+  const priceUp = tickUp ?? change >= 0;
   const rangeBp = session && session.low ? ((session.high - session.low) / session.low) * 10_000 : 0;
   const vwapDist = session && session.vwap ? ((last - session.vwap) / session.vwap) * 100 : 0;
   const vwapSigma = session && session.vwapStd > 0 ? (last - session.vwap) / session.vwapStd : 0;
@@ -123,7 +143,12 @@ export default function MarketStatsBar() {
             <small>{assetName ?? venueLabel} · {isStock ? "US Perp" : marketType === "perpetual" ? "Perp" : marketType === "spot" ? "Spot" : "FX"}</small>
           </div>
         </div>
-        <span className={`hero-price-value ${change >= 0 ? "is-up" : "is-down"}`}>{px(last || undefined)}</span>
+        <span
+          className={`hero-price-value ${priceUp ? "is-up" : "is-down"}`}
+          title={tickUp === null ? "Last price" : tickUp ? "Up from previous price" : "Down from previous price"}
+        >
+          {px(last || undefined)}
+        </span>
         <span className={`change-pill ${change >= 0 ? "up" : "down"}`}>
           {change >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(changePct), 2, false)}
         </span>
