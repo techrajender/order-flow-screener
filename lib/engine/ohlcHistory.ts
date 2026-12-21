@@ -9,8 +9,26 @@ import type { FootprintCandle, Timeframe } from "@/lib/types/market";
 
 /** Full bid × ask footprint columns kept in memory. */
 export const MAX_FOOTPRINT_CANDLES = 500;
-/** Chart columns including older OHLC-only candles. */
-export const MAX_CHART_CANDLES = 1500;
+/** Hard ceiling for chart columns, including older OHLC-only candles. */
+export const MAX_CHART_CANDLES = 2048;
+export const HISTORY_CANDLE_OPTIONS = [500, 1000, 1500, 2048] as const;
+export type HistoryCandleLimit = (typeof HISTORY_CANDLE_OPTIONS)[number];
+
+const HISTORY_CANDLE_SET = new Set<number>(HISTORY_CANDLE_OPTIONS);
+let chartCandleLimit: HistoryCandleLimit = MAX_CHART_CANDLES;
+
+export function sanitizeHistoryCandles(value: unknown): HistoryCandleLimit {
+  return typeof value === "number" && HISTORY_CANDLE_SET.has(value) ? (value as HistoryCandleLimit) : MAX_CHART_CANDLES;
+}
+
+export function getChartCandleLimit(): HistoryCandleLimit {
+  return chartCandleLimit;
+}
+
+export function setChartCandleLimit(value: unknown): HistoryCandleLimit {
+  chartCandleLimit = sanitizeHistoryCandles(value);
+  return chartCandleLimit;
+}
 
 export interface OhlcBar {
   openTime: number;
@@ -76,11 +94,12 @@ export function candleFromOhlc(bar: OhlcBar, timeframe: Timeframe): FootprintCan
 }
 
 /**
- * Keep at most MAX_CHART_CANDLES columns. Footprint ladders stay on the
+ * Keep at most the configured chart-candle limit. Footprint ladders stay on the
  * newest MAX_FOOTPRINT_CANDLES; older columns collapse to OHLC.
  */
-export function trimChartCandles(candles: FootprintCandle[]): FootprintCandle[] {
-  const sliced = candles.length > MAX_CHART_CANDLES ? candles.slice(-MAX_CHART_CANDLES) : candles;
+export function trimChartCandles(candles: FootprintCandle[], maxChart = getChartCandleLimit()): FootprintCandle[] {
+  const cap = Math.min(MAX_CHART_CANDLES, Math.max(1, Math.floor(maxChart)));
+  const sliced = candles.length > cap ? candles.slice(-cap) : candles;
   let footprint = 0;
   for (const candle of sliced) if (!candle.ohlcOnly) footprint += 1;
   if (footprint <= MAX_FOOTPRINT_CANDLES) return sliced === candles ? candles : sliced;

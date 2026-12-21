@@ -14,7 +14,7 @@ import { krakenSymbol } from "@/lib/adapters/kraken";
 import { isStockSymbol, stockNativeSymbol } from "@/lib/config/stocks";
 import { resolveTickSize } from "@/lib/engine/analytics";
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
-import { MAX_CHART_CANDLES, parseOhlcKlines, type OhlcBar } from "@/lib/engine/ohlcHistory";
+import { getChartCandleLimit, parseOhlcKlines, type OhlcBar } from "@/lib/engine/ohlcHistory";
 import type { MarketType, NormalizedTrade, Timeframe, TradeSide, Venue } from "@/lib/types/market";
 
 export const HISTORY_CANDLES = 40;
@@ -31,8 +31,8 @@ export interface HistoryQuery {
 }
 
 /** Candles to keep on the chart: at least 40, or enough to fill the visible plot. */
-export function historyTargetCandles(visibleCandles = 0): number {
-  return Math.min(MAX_CHART_CANDLES, Math.max(HISTORY_CANDLES, Math.ceil(visibleCandles)));
+export function historyTargetCandles(visibleCandles = 0, maxCandles = getChartCandleLimit()): number {
+  return Math.min(maxCandles, Math.max(HISTORY_CANDLES, Math.ceil(visibleCandles)));
 }
 
 /** Page count for one venue fetch. OKX pages are 100 prints; most others are 1000. */

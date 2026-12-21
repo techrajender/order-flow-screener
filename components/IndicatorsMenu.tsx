@@ -1,5 +1,6 @@
 "use client";
 
+import { HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES } from "@/lib/engine/ohlcHistory";
 import { DEFAULT_INDICATORS, useUIStore, type IndicatorSettings } from "@/lib/store/uiStore";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
@@ -52,12 +53,14 @@ export default function IndicatorsMenu() {
   const ind = useUIStore((s) => s.indicators);
   const set = useUIStore((s) => s.setIndicator);
   const reset = useUIStore((s) => s.resetIndicators);
+  const historyCandles = useUIStore((s) => s.historyCandles);
+  const setHistoryCandles = useUIStore((s) => s.setHistoryCandles);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );
   const changed = (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).filter(
     (key) => ind[key] !== DEFAULT_INDICATORS[key]
-  ).length;
+  ).length + (historyCandles !== MAX_CHART_CANDLES ? 1 : 0);
 
   return (
     <Menu
@@ -116,10 +119,20 @@ export default function IndicatorsMenu() {
             />
           </Row>
           {toggle("candlePoc", "Candle POC", "Outline each candle's busiest level")}
-          {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta and Volume")}
+          {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
           {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
+          {toggle("deltaChange", "Change in delta", "This candle's delta minus the previous candle, at the top-middle of every candle")}
           {toggle("lastPrice", "Last price line")}
           {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
+          <Row label="History candles">
+            <Segmented
+              size="xs"
+              value={historyCandles}
+              onChange={setHistoryCandles}
+              options={HISTORY_CANDLE_OPTIONS.map((n) => ({ value: n, label: n.toLocaleString() }))}
+              ariaLabel="Maximum candles to load"
+            />
+          </Row>
         </MenuSection>
 
         <MenuSection title="Bubbles">

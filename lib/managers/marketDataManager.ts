@@ -38,7 +38,7 @@ import {
   OLDER_HISTORY_PAGES,
   venuePagesOlderHistory,
 } from "@/lib/engine/history";
-import { candleFromOhlc, MAX_CHART_CANDLES, MAX_FOOTPRINT_CANDLES } from "@/lib/engine/ohlcHistory";
+import { candleFromOhlc, getChartCandleLimit, MAX_FOOTPRINT_CANDLES, setChartCandleLimit, trimChartCandles } from "@/lib/engine/ohlcHistory";
 import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
 import type {
@@ -288,6 +288,15 @@ export class MarketDataManager {
    * Tear down the live feed and reconnect so history backfill and the
    * footprint rebuild from scratch. No-ops during a replay.
    */
+  /** Apply the user's chart-candle cap and drop any columns past it. */
+  setHistoryCandleLimit(limit: number): void {
+    const next = setChartCandleLimit(limit);
+    const state = this.store.getState();
+    const trimmed = trimChartCandles(state.candles, next);
+    if (trimmed !== state.candles) this.store.setState({ candles: trimmed });
+    if (this.historyTarget > next) this.historyTarget = next;
+  }
+
   reloadChartData(): void {
     if (this.replaying) return;
     const state = this.store.getState();
@@ -667,12 +676,12 @@ export class MarketDataManager {
         gen === this.historyGen &&
         !this.ohlcExhausted &&
         this.chartCandleCount() < this.historyTarget &&
-        this.chartCandleCount() < MAX_CHART_CANDLES
+        this.chartCandleCount() < getChartCandleLimit()
       ) {
         const state = this.store.getState();
         const oldest = state.candles[0]?.openTime ?? this.currentCandleRef?.openTime ?? Date.now();
         const need = Math.min(
-          MAX_CHART_CANDLES - this.chartCandleCount(),
+          getChartCandleLimit() - this.chartCandleCount(),
           Math.max(1, this.historyTarget - this.chartCandleCount())
         );
         let bars;

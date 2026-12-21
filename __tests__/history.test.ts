@@ -14,7 +14,7 @@ jest.mock("@/lib/session/adapterPool", () => ({
 }));
 
 import { historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
-import { candleFromOhlc, MAX_CHART_CANDLES, MAX_FOOTPRINT_CANDLES, parseOhlcKlines, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
+import { candleFromOhlc, MAX_CHART_CANDLES, MAX_FOOTPRINT_CANDLES, parseOhlcKlines, setChartCandleLimit, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
 import { createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import { createTerminalStore } from "@/lib/store/terminalStore";
 import { MarketDataManager } from "@/lib/managers/marketDataManager";
@@ -42,7 +42,9 @@ describe("footprint history", () => {
     expect(historyLookbackMs("1w")).toBe(40 * 604_800_000);
     expect(historyTargetCandles(12)).toBe(40);
     expect(historyTargetCandles(56)).toBe(56);
-    expect(historyTargetCandles(2_000)).toBe(MAX_CHART_CANDLES);
+    expect(historyTargetCandles(2_000)).toBe(2_000);
+    expect(historyTargetCandles(3_000)).toBe(MAX_CHART_CANDLES);
+    expect(MAX_CHART_CANDLES).toBe(2048);
     expect(historyPagesForVenue("binance-futures", 12_000)).toBe(12);
     expect(historyPagesForVenue("okx-futures", 1_200)).toBe(12);
     expect(venuePagesOlderHistory("binance-futures")).toBe(true);
@@ -213,5 +215,14 @@ describe("footprint history", () => {
     expect(trimmed.filter((item) => item.ohlcOnly)).toHaveLength(3);
     expect(trimmed.filter((item) => !item.ohlcOnly)).toHaveLength(MAX_FOOTPRINT_CANDLES);
     expect(toOhlcOnly(footprint[0]).levels.size).toBe(0);
+  });
+
+  it("caps chart history at the configured candle limit", () => {
+    setChartCandleLimit(500);
+    const candles = Array.from({ length: 520 }, (_, i) => createEmptyCandle(i * 60_000, "1m"));
+    expect(trimChartCandles(candles)).toHaveLength(500);
+    expect(historyTargetCandles(800)).toBe(500);
+    setChartCandleLimit(2048);
+    expect(trimChartCandles(candles)).toHaveLength(520);
   });
 });

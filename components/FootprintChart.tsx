@@ -65,13 +65,28 @@ const AXIS_W = 76;
 const HEADER_H = 20;
 const SUMMARY_ROWS = ["Volume", "Delta", "CVD", "Trades"] as const;
 const SUMMARY_ROW_H = 15;
-const SUMMARY_H = SUMMARY_ROWS.length * SUMMARY_ROW_H;
+
+function summaryLabels(ind: IndicatorSettings): string[] {
+  const rows: string[] = [];
+  if (ind.summaryRows) rows.push(...SUMMARY_ROWS);
+  if (ind.deltaChange) rows.push("Δ Delta");
+  return rows;
+}
+
+function candleDeltaChange(candle: FootprintCandle, prev: FootprintCandle | undefined): number {
+  return candle.delta - (prev?.delta ?? 0);
+}
+
+function levelDeltaChange(level: { price: number; delta: number }, prev: FootprintCandle | undefined): number {
+  return level.delta - (prev?.levels.get(level.price)?.delta ?? 0);
+}
 const RIGHT_PAD = 28;
 const STRIP_W = 7; // OHLC strip at the left of each column
 
 const MODES: { value: FootprintMode; label: string; title: string }[] = [
   { value: "bidask", label: "Bid × Ask", title: "Sell volume (hit bid) × buy volume (lifted ask)" },
   { value: "delta", label: "Delta", title: "Buy minus sell volume per level" },
+  { value: "deltachange", label: "Δ Delta", title: "Change in delta versus the previous candle, per level" },
   { value: "volume", label: "Volume", title: "Total volume per level" },
 ];
 
@@ -165,6 +180,7 @@ export default function FootprintChart() {
   const setPanelVisible = useUIStore((s) => s.setPanelVisible);
   const setHeatmapVisible = useUIStore((s) => s.setHeatmapVisible);
   const maximized = useUIStore((s) => s.maximizedPanel === "Footprint");
+  const historyCandles = useUIStore((s) => s.historyCandles);
 
   const allCandles = useMemo(
     () => (currentCandle ? [...candles, currentCandle] : candles),
@@ -211,7 +227,7 @@ export default function FootprintChart() {
       const plotL = profileW;
       const plotR = W - AXIS_W;
       const plotT = HEADER_H;
-      const summaryH = ind.summaryRows ? SUMMARY_H : 0;
+      const summaryH = summaryLabels(ind).length * SUMMARY_ROW_H;
       const plotB = H - summaryH;
       const vwapColor = ind.vwapColor ?? p.vwap;
       const pocColor = ind.pocColor ?? p.poc;
@@ -333,7 +349,7 @@ export default function FootprintChart() {
           continue;
         }
         if (candle.tradeCount === 0) continue;
-        drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, showHeatmap || showLiquidity, p, ind, pocColor);
+        drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, showHeatmap || showLiquidity, p, ind, pocColor);
 
         // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
         if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
@@ -613,6 +629,32 @@ export default function FootprintChart() {
         ctx.stroke();
         ctx.setLineDash([]);
       }
+
+      // Change in delta sits at the top-middle of every candle.
+      if (ind.deltaChange) {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const labelEvery = Math.max(1, Math.ceil(36 / colW));
+        for (let ci = startIndex; ci < allCandles.length; ci++) {
+          if (ci % labelEvery && ci !== allCandles.length - 1) continue;
+          const candle = allCandles[ci];
+          const x = colX(ci);
+          if (x > plotR) break;
+          if (x + colW < plotL) continue;
+          const change = candleDeltaChange(candle, allCandles[ci - 1]);
+          const text = formatSigned(change);
+          ctx.font = monoFont(Math.max(9, Math.min(11, colW * 0.16)), 600);
+          const tw = ctx.measureText(text).width;
+          const cx = x + colW / 2;
+          const cy = plotT + 9;
+          ctx.fillStyle = withAlpha(p.bgPanel, 0.86);
+          ctx.beginPath();
+          ctx.roundRect(cx - tw / 2 - 4, cy - 7, tw + 8, 14, 3);
+          ctx.fill();
+          ctx.fillStyle = change >= 0 ? p.buy : p.sell;
+          ctx.fillText(text, cx, cy);
+        }
+      }
       ctx.restore();
 
       // ── Time header ──
@@ -638,7 +680,7 @@ export default function FootprintChart() {
         if (x > plotR) break;
         if (x + colW < plotL) continue;
         const live = !candle.complete && ci === allCandles.length - 1;
-        if (ind.summaryRows) drawSummary(ctx, candle, x, colW, plotB, p);
+        if (ind.summaryRows || ind.deltaChange) drawSummary(ctx, candle, allCandles[ci - 1], x, colW, plotB, p, ind);
         // Narrow columns label every nth candle so times never collide; the
         // live candle is always labelled.
         if (!live && ci % timeLabelEvery) continue;
@@ -658,14 +700,14 @@ export default function FootprintChart() {
       ctx.restore();
 
       // ── Summary labels (axis column) ──
-      if (ind.summaryRows) {
+      if (summaryH) {
         ctx.fillStyle = p.bgPanel;
         ctx.fillRect(plotR, plotB, AXIS_W, summaryH);
         ctx.fillStyle = p.borderMuted;
         ctx.fillRect(plotL, plotB, plotW + AXIS_W, 1);
         ctx.font = monoFont(9, 600);
         ctx.textAlign = "left";
-        SUMMARY_ROWS.forEach((label, i) => {
+        summaryLabels(ind).forEach((label, i) => {
           ctx.fillStyle = p.textMuted;
           ctx.fillText(label.toUpperCase(), plotR + 8, plotB + i * SUMMARY_ROW_H + SUMMARY_ROW_H / 2 + 1);
         });
@@ -822,6 +864,10 @@ export default function FootprintChart() {
     if (allCandles.length > 0) requestOlderHistory();
   }, [allCandles.length, requestOlderHistory]);
 
+  useEffect(() => {
+    marketSession.manager.setHistoryCandleLimit?.(historyCandles);
+  }, [historyCandles, marketSession]);
+
   // Repaint once venue logos finish loading so badges switch from blank to logo.
   useEffect(() => {
     preloadVenueLogos(selectedVenues);
@@ -967,6 +1013,7 @@ export default function FootprintChart() {
           `Close: ${formatPriceValue(candle.close, decimals)}`,
           `Volume: ${formatCompact(candle.volume, 2)}`,
           `Delta: ${formatSigned(candle.delta, 2)} (${candle.volume ? ((candle.delta / candle.volume) * 100).toFixed(1) : "0"}%)`,
+          `Δ Delta: ${formatSigned(candleDeltaChange(candle, allCandles[index - 1]), 2)}`,
           `CVD: ${formatSigned(candle.cumulativeDelta, 2)}`,
           `Trades: ${candle.tradeCount.toLocaleString()}`,
           ...(candle.ohlcOnly ? ["OHLC only · no bid × ask ladder"] : []),
@@ -1056,6 +1103,7 @@ export default function FootprintChart() {
         `Buy (ask): ${formatCompact(level.askVolume, 3)}`,
         `Total: ${formatCompact(level.totalVolume, 3)} (${share.toFixed(1)}% of candle)`,
         `Delta: ${formatSigned(level.delta, 3)}`,
+        `Δ Delta: ${formatSigned(levelDeltaChange(level, allCandles[index - 1]), 3)}`,
         `Trades: ${level.buyTrades} buy / ${level.sellTrades} sell`,
         `Largest print: ${formatCompact(level.maxTradeSize, 3)}`,
         ...(showLiquidity
@@ -1276,7 +1324,7 @@ export default function FootprintChart() {
         {allCandles.length > 0 && (
           <div
             className="chart-controls"
-            style={{ bottom: ind.summaryRows ? SUMMARY_H + 10 : 10 }}
+            style={{ bottom: summaryLabels(ind).length ? summaryLabels(ind).length * SUMMARY_ROW_H + 10 : 10 }}
             onPointerDown={(e) => e.stopPropagation()}
             onPointerMove={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
@@ -1318,6 +1366,7 @@ function findLevel(candle: FootprintCandle, price: number, tick: number) {
 function drawCandleColumn(
   ctx: CanvasRenderingContext2D,
   candle: FootprintCandle,
+  prev: FootprintCandle | undefined,
   x: number,
   colW: number,
   rowH: number,
@@ -1332,7 +1381,7 @@ function drawCandleColumn(
   ind: IndicatorSettings,
   pocColor: string
 ) {
-  // Bid × Ask keeps the candlestick between the two sides. Delta and Volume
+  // Bid × Ask keeps the candlestick between the two sides. Delta, Δ Delta and Volume
   // put it on the left so the single number stays readable.
   const centered = mode === "bidask";
   const clustered = view === "cluster";
@@ -1341,7 +1390,10 @@ function drawCandleColumn(
   const cellX = x + gutter + inset;
   const cellW = Math.max(1, colW - gutter - inset * 2);
   let maxAbsDelta = 0;
-  for (const level of candle.levels.values()) maxAbsDelta = Math.max(maxAbsDelta, Math.abs(level.delta));
+  for (const level of candle.levels.values()) {
+    const signed = mode === "deltachange" ? levelDeltaChange(level, prev) : level.delta;
+    maxAbsDelta = Math.max(maxAbsDelta, Math.abs(signed));
+  }
   const maxVol = candle.maxVolumeAtLevel || 1;
   const bgScale = heatmapOn ? 0.55 : 1;
 
@@ -1350,6 +1402,7 @@ function drawCandleColumn(
     if (y + rowH < plotT || y > plotB) continue;
     const h = Math.max(1, rowH - (rowH >= 8 ? 2 : 1));
     const intensity = level.totalVolume / maxVol;
+    const signedDelta = mode === "deltachange" ? levelDeltaChange(level, prev) : level.delta;
     let pocX = cellX;
     let pocW = cellW;
 
@@ -1365,9 +1418,9 @@ function drawCandleColumn(
         const buyHeavy = level.askVolume >= level.bidVolume;
         ctx.fillStyle = withAlpha(buyHeavy ? p.buy : p.sell, (0.12 + 0.55 * intensity) * bgScale);
         cell(ctx, cellX, y, cellW, h);
-      } else if (mode === "delta") {
-        const t = maxAbsDelta ? Math.abs(level.delta) / maxAbsDelta : 0;
-        ctx.fillStyle = withAlpha(level.delta >= 0 ? p.buy : p.sell, (0.07 + 0.6 * t) * bgScale);
+      } else if (mode === "delta" || mode === "deltachange") {
+        const t = maxAbsDelta ? Math.abs(signedDelta) / maxAbsDelta : 0;
+        ctx.fillStyle = withAlpha(signedDelta >= 0 ? p.buy : p.sell, (0.07 + 0.6 * t) * bgScale);
         cell(ctx, cellX, y, cellW, h);
       } else {
         ctx.fillStyle = withAlpha(p.accent, (0.05 + 0.55 * intensity) * bgScale);
@@ -1389,10 +1442,11 @@ function drawCandleColumn(
       pocX = cellX + half - 1 - bidW;
       pocW = bidW + askW + 2;
     } else {
-      const t = mode === "delta" ? (maxAbsDelta ? Math.abs(level.delta) / maxAbsDelta : 0) : intensity;
+      const signedMode = mode === "delta" || mode === "deltachange";
+      const t = signedMode ? (maxAbsDelta ? Math.abs(signedDelta) / maxAbsDelta : 0) : intensity;
       const w = t > 0 ? Math.max(1, cellW * t) : 0;
       if (w > 0) {
-        if (mode === "delta") ctx.fillStyle = withAlpha(level.delta >= 0 ? p.buy : p.sell, (0.12 + 0.6 * t) * bgScale);
+        if (signedMode) ctx.fillStyle = withAlpha(signedDelta >= 0 ? p.buy : p.sell, (0.12 + 0.6 * t) * bgScale);
         else if (mode === "bidask") ctx.fillStyle = withAlpha(level.askVolume >= level.bidVolume ? p.buy : p.sell, (0.12 + 0.55 * intensity) * bgScale);
         else ctx.fillStyle = withAlpha(p.accent, (0.08 + 0.55 * intensity) * bgScale);
         cell(ctx, cellX, y, w, h);
@@ -1414,11 +1468,12 @@ function drawCandleColumn(
         ctx.font = monoFont(Math.max(9, Math.min(11, rowH * 0.6)), imb === "buy" ? 700 : 400);
         ctx.fillText(formatCompact(level.askVolume), mid + 4, ty);
       } else {
-        const value = mode === "delta" ? level.delta : level.totalVolume;
+        const signedMode = mode === "delta" || mode === "deltachange";
+        const value = signedMode ? signedDelta : level.totalVolume;
         ctx.textAlign = "center";
-        ctx.fillStyle = intensity > 0.7 ? p.text : p.textSecondary;
+        ctx.fillStyle = signedMode ? (signedDelta >= 0 ? p.buy : p.sell) : intensity > 0.7 ? p.text : p.textSecondary;
         ctx.font = monoFont(Math.max(9, Math.min(11, rowH * 0.6)), intensity > 0.7 ? 600 : 400);
-        ctx.fillText(mode === "delta" ? formatSigned(value) : formatCompact(value), cellX + cellW / 2, ty);
+        ctx.fillText(signedMode ? formatSigned(value) : formatCompact(value), cellX + cellW / 2, ty);
       }
     }
 
@@ -1477,19 +1532,39 @@ function drawOhlcColumn(
   ctx.fill();
 }
 
-function drawSummary(ctx: CanvasRenderingContext2D, candle: FootprintCandle, x: number, colW: number, top: number, p: Palette) {
+function drawSummary(
+  ctx: CanvasRenderingContext2D,
+  candle: FootprintCandle,
+  prev: FootprintCandle | undefined,
+  x: number,
+  colW: number,
+  top: number,
+  p: Palette,
+  ind: IndicatorSettings
+) {
   const pad = 6;
   const deltaPct = candle.volume ? candle.delta / candle.volume : 0;
-  const rows: { text: string; color: string; bg?: string }[] = [
-    { text: formatCompact(candle.volume), color: p.textSecondary },
-    {
-      text: formatSigned(candle.delta),
-      color: candle.delta >= 0 ? p.buy : p.sell,
-      bg: withAlpha(candle.delta >= 0 ? p.buy : p.sell, 0.08 + Math.min(0.35, Math.abs(deltaPct))),
-    },
-    { text: formatSigned(candle.cumulativeDelta), color: candle.cumulativeDelta >= 0 ? p.buy : p.sell },
-    { text: candle.tradeCount.toLocaleString(), color: p.textMuted },
-  ];
+  const change = candleDeltaChange(candle, prev);
+  const rows: { text: string; color: string; bg?: string }[] = [];
+  if (ind.summaryRows) {
+    rows.push(
+      { text: formatCompact(candle.volume), color: p.textSecondary },
+      {
+        text: formatSigned(candle.delta),
+        color: candle.delta >= 0 ? p.buy : p.sell,
+        bg: withAlpha(candle.delta >= 0 ? p.buy : p.sell, 0.08 + Math.min(0.35, Math.abs(deltaPct))),
+      },
+      { text: formatSigned(candle.cumulativeDelta), color: candle.cumulativeDelta >= 0 ? p.buy : p.sell },
+      { text: candle.tradeCount.toLocaleString(), color: p.textMuted }
+    );
+  }
+  if (ind.deltaChange) {
+    rows.push({
+      text: formatSigned(change),
+      color: change >= 0 ? p.buy : p.sell,
+      bg: withAlpha(change >= 0 ? p.buy : p.sell, 0.08 + Math.min(0.35, Math.abs(change) / Math.max(1, Math.abs(candle.delta) + Math.abs(prev?.delta ?? 0)))),
+    });
+  }
   ctx.font = monoFont(10, 500);
   ctx.textAlign = "right";
   rows.forEach((row, i) => {

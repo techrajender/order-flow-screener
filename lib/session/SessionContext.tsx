@@ -12,7 +12,7 @@ export function MarketSessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // useState keeps the original MarketSession across Fast Refresh. If the
     // manager class gained methods, replace the stale instance.
-    if (typeof session.manager.reloadChartData === "function") return;
+    if (typeof session.manager.reloadChartData === "function" && typeof session.manager.setHistoryCandleLimit === "function") return;
     session.dispose();
     setSession(new MarketSession());
   }, [session]);

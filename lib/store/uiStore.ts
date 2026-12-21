@@ -4,6 +4,7 @@ import { applyTheme, type Theme } from "@/lib/theme";
 import type { HeatmapSettings, MarketType, PanelVisibility, ToolProfile, VenueSelection } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
 import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
+import { MAX_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
 
 /** The terminal workspace, or the full-window 3D surfaces view. */
 export type AppView = "terminal" | "surfaces";
@@ -28,7 +29,7 @@ export const PROFILE_PANELS: Record<ToolProfile, PanelVisibility> = {
   },
 };
 
-export type FootprintMode = "bidask" | "delta" | "volume";
+export type FootprintMode = "bidask" | "delta" | "deltachange" | "volume";
 /** Cluster: equal-width cells. Profile: cell width follows volume, as a histogram inside the candle. */
 export type FootprintView = "cluster" | "profile";
 
@@ -54,6 +55,7 @@ export interface IndicatorSettings {
   candlePoc: boolean;
   ohlcStrip: boolean;
   summaryRows: boolean;
+  deltaChange: boolean; // candle delta minus the previous candle, under each column
   lastPrice: boolean;
   backgroundGrid: boolean; // small boxes behind the footprint
   liquidations: boolean; // liquidation bubbles on the footprint (perpetuals)
@@ -83,6 +85,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   candlePoc: true,
   ohlcStrip: true,
   summaryRows: true,
+  deltaChange: true,
   lastPrice: true,
   backgroundGrid: true,
   liquidations: true,
@@ -99,7 +102,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
 const INDICATOR_BOOL_KEYS = [
   "vwap", "vwapBands", "sessionPoc", "valueArea", "sessionHighLow", "imbalances",
   "stackedImbalances", "supportResistance", "candlePoc", "ohlcStrip", "summaryRows",
-  "lastPrice", "backgroundGrid", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
+  "deltaChange", "lastPrice", "backgroundGrid", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
 
@@ -151,6 +154,8 @@ export interface UIStore {
   /** Exchange the terminal opens on. */
   defaultVenue: VenueSelection;
   defaultMarketType: MarketType;
+  /** Max footprint columns kept in memory, including older OHLC-only candles. */
+  historyCandles: HistoryCandleLimit;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
   setView: (view: AppView) => void;
@@ -166,6 +171,7 @@ export interface UIStore {
   setFootprintMode: (mode: FootprintMode) => void;
   setFootprintView: (view: FootprintView) => void;
   setDefaultExchange: (exchange: DefaultExchange) => void;
+  setHistoryCandles: (limit: HistoryCandleLimit) => void;
 }
 
 const UI_PREFS_KEY = "oft-ui-preferences";
@@ -208,10 +214,14 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
     cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
     liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
-    footprintMode: saved.footprintMode === "delta" || saved.footprintMode === "volume" ? saved.footprintMode : "bidask",
+    footprintMode:
+      saved.footprintMode === "delta" || saved.footprintMode === "deltachange" || saved.footprintMode === "volume"
+        ? saved.footprintMode
+        : "bidask",
     footprintView: saved.footprintView === "profile" ? "profile" : "cluster",
     defaultVenue: defaults.venue,
     defaultMarketType: defaults.marketType,
+    historyCandles: sanitizeHistoryCandles(saved.historyCandles),
   };
 }
 
@@ -233,6 +243,7 @@ export const useUIStore = create<UIStore>()(
       maximizedPanel: null,
       defaultVenue: FACTORY_DEFAULT_EXCHANGE.venue,
       defaultMarketType: FACTORY_DEFAULT_EXCHANGE.marketType,
+      historyCandles: MAX_CHART_CANDLES,
       setCvdView: (cvdView) => set({ cvdView }),
       setLiquidationView: (liquidationView) => set({ liquidationView }),
       setView: (view) => set({ view }),
@@ -240,7 +251,10 @@ export const useUIStore = create<UIStore>()(
       setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
       setStudiesCollapsed: (studiesCollapsed) => set({ studiesCollapsed }),
       setIndicator: (key, value) => set((state) => ({ indicators: { ...state.indicators, [key]: value } })),
-      resetIndicators: () => set({ indicators: DEFAULT_INDICATORS }),
+      resetIndicators: () => {
+        setChartCandleLimit(MAX_CHART_CANDLES);
+        set({ indicators: DEFAULT_INDICATORS, historyCandles: MAX_CHART_CANDLES });
+      },
       setToolProfile: (toolProfile) => {
         const panels = PROFILE_PANELS[toolProfile];
         // The liquidity workspace shows resting depth; the others start without it.
@@ -266,6 +280,10 @@ export const useUIStore = create<UIStore>()(
         const next = sanitizeDefaultExchange(exchange);
         set({ defaultVenue: next.venue, defaultMarketType: next.marketType });
       },
+      setHistoryCandles: (limit) => {
+        const historyCandles = setChartCandleLimit(limit);
+        set({ historyCandles });
+      },
     }),
     {
       name: UI_PREFS_KEY,
@@ -288,6 +306,7 @@ export const useUIStore = create<UIStore>()(
         liquidationView: state.liquidationView,
         defaultVenue: state.defaultVenue,
         defaultMarketType: state.defaultMarketType,
+        historyCandles: state.historyCandles,
       }),
       migrate: migrateUIPreferences,
       merge: mergeUIPreferences,
@@ -306,6 +325,7 @@ export function hydrateUIPreferences(): void {
       const saved = version !== UI_PREFS_VERSION ? migrateUIPreferences(parsed.state, version) : parsed.state;
       useUIStore.setState(mergeUIPreferences(saved, useUIStore.getState()), true);
     }
+    setChartCandleLimit(useUIStore.getState().historyCandles);
   } catch {
     // Keep factory defaults when the saved JSON cannot be read.
   } finally {

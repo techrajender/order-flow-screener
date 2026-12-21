@@ -104,8 +104,8 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Session VWAP, optional ±1σ / ±2σ deviation bands, and VWAP colour
 - Session POC, value area (60 / 70 / 80 %), session high / low, POC colour
 - Imbalance highlighting and ratio (2× – 4×), stacked imbalances and minimum
-  levels (2 – 5), candle POC, OHLC strip, summary rows, last-price line and
-  background grid
+  levels (2 – 5), candle POC, OHLC strip, summary rows, change in delta,
+  last-price line, background grid and history candle limit (500 – 2,048)
 - Big-print bubbles and their minimum size, and liquidation bubbles
   (perpetuals)
 
@@ -113,13 +113,14 @@ The footprint's **Indicators** menu lets users configure, per browser:
 
 - Contiguous tick ladder sized automatically from the instrument price
   (≈1 bp for crypto, ≈1 pip for FX)
-- Three cell modes: Bid × Ask, Delta, and Volume
+- Four cell modes: Bid × Ask, Delta, Δ Delta (change in delta vs the previous candle), and Volume
 - Two cell views: Cluster (equal-width cells) and Profile (histogram width follows volume)
 - Per-level imbalance highlighting (≥3× by default) and stacked-imbalance bars
 - Per-candle POC outline and OHLC strip
 - Optional background grid of small boxes
 - Session VWAP path, session POC, VAH and VAL lines
 - Summary rows: volume, delta, cumulative delta, and trade count
+- Optional change-in-delta label at the top-middle of every candle, with an Indicators toggle
 - Session volume profile attached to the same price ladder
 - Big-print bubbles: trades at least 5× / 10× / 20× / 50× the session's
   average print, at their price and time, sized by notional
@@ -141,7 +142,9 @@ The footprint's **Indicators** menu lets users configure, per browser:
   Dragging to pan requests the next older prints on every timeframe,
   including 1D and 1W. Full bid × ask history stops at 500 candles, or when
   a venue cannot page older prints. Further columns load as OHLC only
-  (open, high, low, close, volume) from public klines, up to 1,500 candles.
+  (open, high, low, close, volume) from public klines, up to 2,048 candles
+  by default. Indicators → History candles sets that cap to 500, 1,000,
+  1,500 or 2,048.
   Tape, flow bars and the other live panels stay on the stream from connect
 - Device-pixel-ratio aware canvas rendering with synchronized crosshair
 
@@ -426,7 +429,7 @@ always time.
 
 ### Alerts
 
-The **Alerts** menu (bell) turns rules on per browser:
+The **Alerts** menu (bell) has three tabs — Rules, Delivery, and Recent. Rules turns alerts on per browser:
 
 | Rule | Fires when |
 | --- | --- |
