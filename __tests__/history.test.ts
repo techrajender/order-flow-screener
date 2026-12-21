@@ -14,6 +14,8 @@ jest.mock("@/lib/session/adapterPool", () => ({
 }));
 
 import { historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
+import { candleFromOhlc, MAX_CHART_CANDLES, MAX_FOOTPRINT_CANDLES, parseOhlcKlines, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
+import { createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import { createTerminalStore } from "@/lib/store/terminalStore";
 import { MarketDataManager } from "@/lib/managers/marketDataManager";
 import type { NormalizedTrade } from "@/lib/types/market";
@@ -40,6 +42,7 @@ describe("footprint history", () => {
     expect(historyLookbackMs("1w")).toBe(40 * 604_800_000);
     expect(historyTargetCandles(12)).toBe(40);
     expect(historyTargetCandles(56)).toBe(56);
+    expect(historyTargetCandles(2_000)).toBe(MAX_CHART_CANDLES);
     expect(historyPagesForVenue("binance-futures", 12_000)).toBe(12);
     expect(historyPagesForVenue("okx-futures", 1_200)).toBe(12);
     expect(venuePagesOlderHistory("binance-futures")).toBe(true);
@@ -149,5 +152,30 @@ describe("footprint history", () => {
     expect(state.currentCandle?.openTime).toBe(t0 + 120_000);
     expect(state.session?.startTime).toBe(t0);
     manager.disconnect();
+  });
+
+  it("builds OHLC-only candles from klines and demotes footprint ladders past the cap", () => {
+    const bars = parseOhlcKlines([
+      [1_700_000_000_000, "100", "110", "90", "105", "12", 1_700_000_059_999, "1200", 8, "7"],
+    ]);
+    expect(bars).toHaveLength(1);
+    const candle = candleFromOhlc(bars[0], "1m");
+    expect(candle.ohlcOnly).toBe(true);
+    expect(candle.high).toBe(110);
+    expect(candle.low).toBe(90);
+    expect(candle.delta).toBe(2);
+    expect(candle.levels.size).toBe(0);
+
+    const footprint = Array.from({ length: MAX_FOOTPRINT_CANDLES + 3 }, (_, i) => {
+      const next = createEmptyCandle(i * 60_000, "1m");
+      next.high = 110;
+      next.low = 90;
+      next.tradeCount = 1;
+      return next;
+    });
+    const trimmed = trimChartCandles(footprint);
+    expect(trimmed.filter((item) => item.ohlcOnly)).toHaveLength(3);
+    expect(trimmed.filter((item) => !item.ohlcOnly)).toHaveLength(MAX_FOOTPRINT_CANDLES);
+    expect(toOhlcOnly(footprint[0]).levels.size).toBe(0);
   });
 });

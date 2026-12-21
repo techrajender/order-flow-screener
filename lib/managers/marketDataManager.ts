@@ -26,6 +26,7 @@ import {
 } from "@/lib/engine/analytics";
 import { aggregateDerivatives, mergeDerivatives } from "@/lib/engine/derivatives";
 import {
+  fetchOhlcKlines,
   fetchVenuePrints,
   HISTORY_CANDLES,
   historyLookbackMs,
@@ -37,6 +38,7 @@ import {
   OLDER_HISTORY_PAGES,
   venuePagesOlderHistory,
 } from "@/lib/engine/history";
+import { candleFromOhlc, MAX_CHART_CANDLES, MAX_FOOTPRINT_CANDLES } from "@/lib/engine/ohlcHistory";
 import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
 import type {
@@ -189,6 +191,8 @@ export class MarketDataManager {
   private historyPaging = false;
   private historyExhausted = false;
   private historyFillRunning = false;
+  private ohlcFillRunning = false;
+  private ohlcExhausted = false;
   private historyRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private historyTarget = HISTORY_CANDLES;
   private historyLiveBuffer: NormalizedTrade[] = [];
@@ -477,6 +481,8 @@ export class MarketDataManager {
     this.historyPaging = false;
     this.historyExhausted = false;
     this.historyFillRunning = false;
+    this.ohlcFillRunning = false;
+    this.ohlcExhausted = false;
     this.historyTarget = HISTORY_CANDLES;
     this.historyLiveBuffer = [];
     this.historyEdge.clear();
@@ -496,20 +502,46 @@ export class MarketDataManager {
     const nextTarget = Math.max(this.historyTarget, historyTargetCandles(minCandles));
     this.historyTarget = nextTarget;
     // Every pan asks again, even if an earlier fill stopped short of the target.
-    if (this.footprintCandleCount() < this.historyTarget) this.historyExhausted = false;
+    if (this.chartCandleCount() < this.historyTarget) {
+      this.historyExhausted = false;
+      this.ohlcExhausted = false;
+    }
     this.seedHistoryEdge();
     if (this.historyRetryTimer) {
       clearTimeout(this.historyRetryTimer);
       this.historyRetryTimer = null;
     }
-    if (this.historyLoading || this.historyFillRunning || this.historyExhausted || !this.historyEdge.size) return;
-    if (this.footprintCandleCount() >= this.historyTarget) return;
-    if (this.historyIds.size >= MAX_HISTORY_TRADES) return;
-    if (!this.currentSelectedVenues.some(venuePagesOlderHistory)) {
-      this.historyExhausted = true;
+    if (this.historyLoading || this.historyFillRunning || this.ohlcFillRunning) return;
+    if (this.chartCandleCount() >= this.historyTarget) return;
+    if (this.canLoadOlderTrades()) {
+      void this.fillOlderHistory();
       return;
     }
-    void this.fillOlderHistory();
+    void this.fillOhlcHistory();
+  }
+
+  /** Trade-level history can still grow the footprint without passing the ladder cap. */
+  private canLoadOlderTrades(): boolean {
+    if (this.historyExhausted || !this.historyEdge.size) return false;
+    if (this.historyIds.size >= MAX_HISTORY_TRADES) return false;
+    if (this.footprintLadderCount() >= MAX_FOOTPRINT_CANDLES) return false;
+    if (!this.currentSelectedVenues.some(venuePagesOlderHistory)) {
+      this.historyExhausted = true;
+      return false;
+    }
+    return true;
+  }
+
+  private chartCandleCount(): number {
+    const state = this.store.getState();
+    return state.candles.length + (state.currentCandle || this.currentCandleRef ? 1 : 0);
+  }
+
+  private footprintLadderCount(): number {
+    const state = this.store.getState();
+    let count = state.currentCandle || this.currentCandleRef ? 1 : 0;
+    for (const candle of state.candles) if (!candle.ohlcOnly) count += 1;
+    return count;
   }
 
   /** Oldest print already on the chart, or now if history has not landed yet. */
@@ -533,7 +565,8 @@ export class MarketDataManager {
       while (
         gen === this.historyGen &&
         !this.historyExhausted &&
-        this.footprintCandleCount() < this.historyTarget &&
+        this.footprintLadderCount() < MAX_FOOTPRINT_CANDLES &&
+        this.chartCandleCount() < this.historyTarget &&
         this.historyIds.size < MAX_HISTORY_TRADES
       ) {
         const before = this.footprintCandleCount();
@@ -576,10 +609,12 @@ export class MarketDataManager {
       if (
         !this.historyRetryTimer &&
         !this.historyExhausted &&
-        this.footprintCandleCount() < this.historyTarget &&
-        this.historyIds.size < MAX_HISTORY_TRADES
+        this.canLoadOlderTrades() &&
+        this.chartCandleCount() < this.historyTarget
       ) {
         void this.fillOlderHistory();
+      } else if (!this.ohlcFillRunning && this.chartCandleCount() < this.historyTarget) {
+        void this.fillOhlcHistory();
       }
     }
   }
@@ -591,6 +626,91 @@ export class MarketDataManager {
       if (gen !== this.historyGen) return;
       this.requestOlderHistory(this.historyTarget);
     }, 8_000);
+  }
+
+  /** Fill older columns with OHLC klines after trade history hits its cap. */
+  private async fillOhlcHistory(): Promise<void> {
+    if (this.ohlcFillRunning || this.ohlcExhausted) return;
+    if (this.currentMarketType === "forex") return;
+    this.ohlcFillRunning = true;
+    const gen = this.historyGen;
+    this.store.setState({ historyStatus: "loading" });
+    const abort = new AbortController();
+    this.historyAbort = abort;
+    try {
+      while (
+        gen === this.historyGen &&
+        !this.ohlcExhausted &&
+        this.chartCandleCount() < this.historyTarget &&
+        this.chartCandleCount() < MAX_CHART_CANDLES
+      ) {
+        const state = this.store.getState();
+        const oldest = state.candles[0]?.openTime ?? this.currentCandleRef?.openTime ?? Date.now();
+        const need = Math.min(
+          MAX_CHART_CANDLES - this.chartCandleCount(),
+          Math.max(1, this.historyTarget - this.chartCandleCount())
+        );
+        let bars;
+        try {
+          bars = await fetchOhlcKlines(
+            this.currentSymbol,
+            this.currentMarketType,
+            this.currentTimeframe,
+            oldest - 1,
+            need,
+            abort.signal
+          );
+        } catch {
+          if (gen !== this.historyGen) return;
+          this.scheduleHistoryRetry(gen);
+          break;
+        }
+        if (gen !== this.historyGen) return;
+        const older = bars.filter((bar) => bar.openTime < oldest);
+        if (!older.length) {
+          this.ohlcExhausted = true;
+          break;
+        }
+        this.applyOhlcHistory(older);
+        if (older.length < need) this.ohlcExhausted = older.length === 0;
+      }
+      if (gen === this.historyGen) this.store.setState({ historyStatus: "ready" });
+    } catch {
+      if (gen !== this.historyGen) return;
+      this.store.setState({ historyStatus: "error" });
+    } finally {
+      if (this.historyAbort === abort) this.historyAbort = null;
+      if (gen !== this.historyGen) return;
+      this.ohlcFillRunning = false;
+      this.scheduleFlush();
+      if (!this.historyRetryTimer && !this.ohlcExhausted && this.chartCandleCount() < this.historyTarget) {
+        void this.fillOhlcHistory();
+      }
+    }
+  }
+
+  /** Prepend OHLC-only columns. Profile, tape and flow stay on trade prints. */
+  private applyOhlcHistory(bars: { openTime: number; open: number; high: number; low: number; close: number; volume: number; tradeCount: number; takerBuyVolume: number }[]): boolean {
+    const store = this.store.getState();
+    const existing = new Set(store.candles.map((candle) => candle.openTime));
+    if (this.currentCandleRef) existing.add(this.currentCandleRef.openTime);
+    const older = bars
+      .filter((bar) => !existing.has(bar.openTime))
+      .map((bar) => candleFromOhlc(bar, this.currentTimeframe))
+      .sort((a, b) => a.openTime - b.openTime);
+    if (!older.length) return false;
+    const finalized = [...older, ...store.candles];
+    let cvd = 0;
+    for (const candle of finalized) {
+      cvd += candle.delta;
+      candle.cumulativeDelta = cvd;
+    }
+    this.cumulativeDelta = cvd;
+    if (this.currentCandleRef) this.currentCandleRef.cumulativeDelta = cvd + this.currentCandleRef.delta;
+    store.prependCandles(older);
+    this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
+    this.scheduleFlush();
+    return true;
   }
 
   private async fetchOlderHistoryBatch(gen: number): Promise<{ added: boolean; failed: boolean }> {

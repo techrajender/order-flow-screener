@@ -87,4 +87,9 @@ describe("stacked imbalance zones", () => {
     const zones = stackedZones([sellStack, hold, brk], 3, 3);
     expect(zones[0]).toMatchObject({ dir: "sell", start: 100, end: 120, fromIndex: 0, toIndex: 2, broken: true });
   });
+
+  test("OHLC-only candles can still break a stacked zone", () => {
+    const ohlc = { ...rangeCandle(300_000, 130, 90), ohlcOnly: true, tradeCount: 0, sortedPrices: [], levels: new Map() };
+    expect(stackedZoneBroken({ dir: "buy", start: 100, end: 120 }, ohlc)).toBe(true);
+  });
 });

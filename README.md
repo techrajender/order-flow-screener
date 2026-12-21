@@ -134,9 +134,10 @@ The footprint's **Indicators** menu lets users configure, per browser:
   columns of the selected timeframe are already there. It keeps loading until
   there are at least 40 candles, or enough columns to fill the visible plot.
   Dragging to pan requests the next older prints on every timeframe,
-  including 1D and 1W. Only executed prints are loaded: bid × ask, delta,
-  volume profile and VWAP. Tape, flow bars and the other live panels stay on
-  the stream from connect
+  including 1D and 1W. Full bid × ask history stops at 500 candles, or when
+  a venue cannot page older prints. Further columns load as OHLC only
+  (open, high, low, close, volume) from public klines, up to 1,500 candles.
+  Tape, flow bars and the other live panels stay on the stream from connect
 - Device-pixel-ratio aware canvas rendering with synchronized crosshair
 
 ### Resting-liquidity heatmap

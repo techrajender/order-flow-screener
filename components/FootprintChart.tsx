@@ -188,9 +188,13 @@ export default function FootprintChart() {
       let minPrice = Infinity;
       for (const candle of allCandles) {
         const prices = candle.sortedPrices;
-        if (!prices.length) continue;
-        if (prices[prices.length - 1] > maxPrice) maxPrice = prices[prices.length - 1];
-        if (prices[0] < minPrice) minPrice = prices[0];
+        if (prices.length) {
+          if (prices[prices.length - 1] > maxPrice) maxPrice = prices[prices.length - 1];
+          if (prices[0] < minPrice) minPrice = prices[0];
+        } else if (Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
+          if (candle.high > maxPrice) maxPrice = candle.high;
+          if (candle.low < minPrice) minPrice = candle.low;
+        }
       }
       if (!Number.isFinite(maxPrice)) return;
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
@@ -295,7 +299,12 @@ export default function FootprintChart() {
         const candle = allCandles[ci];
         const x = colX(ci);
         if (x > plotR) break;
-        if (x + colW < plotL || candle.tradeCount === 0) continue;
+        if (x + colW < plotL) continue;
+        if (candle.ohlcOnly) {
+          drawOhlcColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, p);
+          continue;
+        }
+        if (candle.tradeCount === 0) continue;
         drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, showText, showHeatmap || showLiquidity, p, ind, pocColor);
 
         // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
@@ -882,6 +891,7 @@ export default function FootprintChart() {
           `Delta: ${formatSigned(candle.delta, 2)} (${candle.volume ? ((candle.delta / candle.volume) * 100).toFixed(1) : "0"}%)`,
           `CVD: ${formatSigned(candle.cumulativeDelta, 2)}`,
           `Trades: ${candle.tradeCount.toLocaleString()}`,
+          ...(candle.ohlcOnly ? ["OHLC only · no bid × ask ladder"] : []),
           ...(venues.length > 1 ? ["", ...venues] : []),
         ].join("\n"),
         e
@@ -1103,6 +1113,7 @@ export default function FootprintChart() {
           {ind.liquidations && marketType === "perpetual" && (
             <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short</span>
           )}
+          {allCandles.some((candle) => candle.ohlcOnly) && <span>Older columns: OHLC</span>}
           <span className="legend-hint">Drag to pan · Scroll left for earlier prints · Drag price or time axis to scale · ⌘/Ctrl / Alt+wheel zoom · Double-click to reset</span>
         </div>
       }
@@ -1249,6 +1260,34 @@ function drawCandleColumn(
     ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(3, Math.abs(yClose - yOpen) + 2), 1);
     ctx.fill();
   }
+}
+
+function drawOhlcColumn(
+  ctx: CanvasRenderingContext2D,
+  candle: FootprintCandle,
+  x: number,
+  colW: number,
+  rowH: number,
+  priceY: (price: number) => number,
+  plotT: number,
+  plotB: number,
+  p: Palette
+) {
+  if (!Number.isFinite(candle.high) || !Number.isFinite(candle.low)) return;
+  const color = candle.close >= candle.open ? p.buy : p.sell;
+  const bodyW = Math.max(1, Math.min(colW >= 16 ? Math.max(3, colW * 0.55) : colW - 1, colW - 1));
+  const cx = x + colW / 2;
+  const yHigh = priceY(candle.high);
+  const yLow = priceY(candle.low) + rowH;
+  if (yLow < plotT || yHigh > plotB) return;
+  ctx.fillStyle = withAlpha(color, 0.9);
+  ctx.fillRect(cx - 0.5, yHigh, 1, Math.max(1, yLow - yHigh));
+  const yOpen = priceY(candle.open) + rowH / 2;
+  const yClose = priceY(candle.close) + rowH / 2;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(colW >= 6 ? 3 : 1, Math.abs(yClose - yOpen) + 2), 1);
+  ctx.fill();
 }
 
 function drawSummary(ctx: CanvasRenderingContext2D, candle: FootprintCandle, x: number, colW: number, top: number, p: Palette) {

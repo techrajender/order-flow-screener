@@ -48,6 +48,10 @@ export function stackedZoneBroken(
   zone: { dir: "buy" | "sell"; start: number; end: number },
   candle: FootprintCandle
 ): boolean {
+  if (candle.ohlcOnly) {
+    if (!Number.isFinite(candle.low) || !Number.isFinite(candle.high)) return false;
+    return zone.dir === "buy" ? candle.low < zone.start : candle.high > zone.end;
+  }
   if (candle.tradeCount === 0) return false;
   return zone.dir === "buy" ? candle.low < zone.start : candle.high > zone.end;
 }

@@ -31,6 +31,7 @@ import type { VenueBucket } from "@/lib/engine/venues";
 import type { RecordingStatus, ReplayStatus } from "@/lib/recording/types";
 import { RingBuffer } from "@/lib/session/RingBuffer";
 import { isForexVenue } from "@/lib/config/venues";
+import { trimChartCandles } from "@/lib/engine/ohlcHistory";
 
 export type OrderBookMode = "single" | "aggregated" | "compact";
 
@@ -136,7 +137,6 @@ export interface MarketDataBatch {
 }
 
 export const MAX_FLOW_BARS = 7200; // two hours of 1-second bars
-const MAX_CANDLES = 500;
 const MAX_OBI_POINTS = 600;
 export const MAX_LIQUIDATIONS = 5000;
 export const MAX_OI_POINTS = 7200; // two hours of 1-second samples
@@ -260,7 +260,7 @@ export const createTerminalStore = () => {
 
       finalizeCandle: (candle) =>
         set((s) => ({
-          candles: [...s.candles, { ...candle, complete: true }].slice(-MAX_CANDLES),
+          candles: trimChartCandles([...s.candles, { ...candle, complete: true }]),
           currentCandle: null,
         })),
 
@@ -273,7 +273,7 @@ export const createTerminalStore = () => {
 
       prependCandles: (older) =>
         set((s) => ({
-          candles: [...older.map((candle) => ({ ...candle, complete: true })), ...s.candles].slice(-MAX_CANDLES),
+          candles: trimChartCandles([...older.map((candle) => ({ ...candle, complete: true })), ...s.candles]),
         })),
 
       updateConnection: (conn) =>

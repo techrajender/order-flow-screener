@@ -14,6 +14,7 @@ import { krakenSymbol } from "@/lib/adapters/kraken";
 import { isStockSymbol, stockNativeSymbol } from "@/lib/config/stocks";
 import { resolveTickSize } from "@/lib/engine/analytics";
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
+import { MAX_CHART_CANDLES, parseOhlcKlines, type OhlcBar } from "@/lib/engine/ohlcHistory";
 import type { MarketType, NormalizedTrade, Timeframe, TradeSide, Venue } from "@/lib/types/market";
 
 export const HISTORY_CANDLES = 40;
@@ -31,7 +32,7 @@ export interface HistoryQuery {
 
 /** Candles to keep on the chart: at least 40, or enough to fill the visible plot. */
 export function historyTargetCandles(visibleCandles = 0): number {
-  return Math.max(HISTORY_CANDLES, Math.ceil(visibleCandles));
+  return Math.min(MAX_CHART_CANDLES, Math.max(HISTORY_CANDLES, Math.ceil(visibleCandles)));
 }
 
 /** Page count for one venue fetch. OKX pages are 100 prints; most others are 1000. */
@@ -482,6 +483,31 @@ async function fetchVenueTrades(
     if (aborted(signal, err)) return [];
     throw err;
   }
+}
+
+/**
+ * Public Binance klines for older OHLC-only columns. Used after trade
+ * history hits its cap, or when a venue cannot page older prints.
+ */
+export async function fetchOhlcKlines(
+  symbol: string,
+  marketType: MarketType,
+  timeframe: Timeframe,
+  endTime: number,
+  limit: number,
+  signal: AbortSignal
+): Promise<OhlcBar[]> {
+  if (marketType === "forex" || !(endTime > 0) || !(limit > 0)) return [];
+  const futures = marketType === "perpetual";
+  const venue: Venue = futures ? "binance-futures" : "binance-spot";
+  const native = historyNativeSymbol(venue, symbol);
+  const base = futures ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
+  const page = Math.min(futures ? 1500 : 1000, Math.max(1, Math.ceil(limit)));
+  const rows = (await getJson(
+    `${base}?symbol=${encodeURIComponent(native)}&interval=${encodeURIComponent(timeframe)}&endTime=${Math.floor(endTime)}&limit=${page}`,
+    signal
+  )) as unknown[][];
+  return Array.isArray(rows) ? parseOhlcKlines(rows) : [];
 }
 
 /** True when a venue can walk further back than its latest public page. */
