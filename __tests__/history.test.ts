@@ -14,7 +14,7 @@ jest.mock("@/lib/session/adapterPool", () => ({
 }));
 
 import { footprintHistoryVenue, historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
-import { candleFromOhlc, MAX_CHART_CANDLES, parseOhlcKlines, setChartCandleLimit, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
+import { candleFromOhlc, getFootprintCandleLimit, MAX_CHART_CANDLES, parseOhlcKlines, setChartCandleLimit, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
 import { createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import { createTerminalStore } from "@/lib/store/terminalStore";
 import { MarketDataManager } from "@/lib/managers/marketDataManager";
@@ -46,6 +46,7 @@ describe("footprint history", () => {
     expect(historyTargetCandles(3_000)).toBe(MAX_CHART_CANDLES);
     expect(MAX_CHART_CANDLES).toBe(2048);
     expect(historyPagesForVenue("binance-futures", 12_000)).toBe(12);
+    expect(getFootprintCandleLimit()).toBe(80);
     expect(historyPagesForVenue("okx-futures", 1_200)).toBe(12);
     expect(venuePagesOlderHistory("binance-futures")).toBe(true);
     expect(venuePagesOlderHistory("bybit-futures")).toBe(false);
@@ -205,6 +206,7 @@ describe("footprint history", () => {
     expect(candle.high).toBe(110);
     expect(candle.low).toBe(90);
     expect(candle.delta).toBe(2);
+    expect(candleFromOhlc({ ...bars[0], takerBuyVolume: Number.NaN }, "1m").delta).toBe(0);
     expect(candle.levels.size).toBe(0);
 
     setChartCandleLimit(2048);

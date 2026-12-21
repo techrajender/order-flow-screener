@@ -485,9 +485,57 @@ async function fetchVenueTrades(
   }
 }
 
+const BYBIT_KLINE_INTERVAL: Record<Timeframe, string> = {
+  "1m": "1",
+  "5m": "5",
+  "15m": "15",
+  "30m": "30",
+  "1h": "60",
+  "4h": "240",
+  "1d": "D",
+  "1w": "W",
+};
+
+function klineVenue(venue: Venue | undefined, marketType: MarketType): Venue {
+  if (venue === "bybit-futures" || venue === "bybit-spot") return venue;
+  if (venue === "binance-futures" || venue === "binance-spot") return venue;
+  return marketType === "spot" ? "binance-spot" : "binance-futures";
+}
+
+async function fetchBybitKlines(
+  venue: Venue,
+  symbol: string,
+  timeframe: Timeframe,
+  endTime: number,
+  limit: number,
+  signal: AbortSignal
+): Promise<OhlcBar[]> {
+  const category = venue === "bybit-spot" ? "spot" : "linear";
+  const native = historyNativeSymbol(venue, symbol);
+  const page = Math.min(1000, Math.max(1, Math.ceil(limit)));
+  const body = (await getJson(
+    `https://api.bybit.com/v5/market/kline?category=${category}&symbol=${encodeURIComponent(native)}&interval=${BYBIT_KLINE_INTERVAL[timeframe]}&end=${Math.floor(endTime)}&limit=${page}`,
+    signal
+  )) as { result?: { list?: unknown[][] } };
+  const rows = Array.isArray(body.result?.list) ? body.result.list : [];
+  return rows
+    .map((row) => ({
+      openTime: Number(row[0]),
+      open: Number(row[1]),
+      high: Number(row[2]),
+      low: Number(row[3]),
+      close: Number(row[4]),
+      volume: Number(row[5]),
+      tradeCount: 0,
+      takerBuyVolume: Number.NaN,
+    }))
+    .filter((bar) => Number.isFinite(bar.openTime) && bar.high > 0 && bar.low > 0 && bar.open > 0 && bar.close > 0)
+    .sort((a, b) => a.openTime - b.openTime);
+}
+
 /**
- * Public Binance klines for older OHLC-only columns. Used after trade
- * history hits its cap, or when a venue cannot page older prints.
+ * Public klines for candle OHLC. Older columns use these after the recent
+ * footprint window is filled, and loaded candles are stamped with the same bars.
  */
 export async function fetchOhlcKlines(
   symbol: string,
@@ -495,16 +543,21 @@ export async function fetchOhlcKlines(
   timeframe: Timeframe,
   endTime: number,
   limit: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  venue?: Venue
 ): Promise<OhlcBar[]> {
-  if (marketType === "forex" || !(endTime > 0) || !(limit > 0)) return [];
-  const futures = marketType === "perpetual";
-  const venue: Venue = futures ? "binance-futures" : "binance-spot";
-  const native = historyNativeSymbol(venue, symbol);
+  if (marketType === "forex" || !(limit > 0)) return [];
+  const source = klineVenue(venue, marketType);
+  const end = endTime > 0 ? Math.floor(endTime) : Date.now();
+  if (source === "bybit-futures" || source === "bybit-spot") {
+    return fetchBybitKlines(source, symbol, timeframe, end, limit, signal);
+  }
+  const futures = source === "binance-futures" || marketType === "perpetual";
+  const native = historyNativeSymbol(futures ? "binance-futures" : "binance-spot", symbol);
   const base = futures ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
   const page = Math.min(futures ? 1500 : 1000, Math.max(1, Math.ceil(limit)));
   const rows = (await getJson(
-    `${base}?symbol=${encodeURIComponent(native)}&interval=${encodeURIComponent(timeframe)}&endTime=${Math.floor(endTime)}&limit=${page}`,
+    `${base}?symbol=${encodeURIComponent(native)}&interval=${encodeURIComponent(timeframe)}&endTime=${end}&limit=${page}`,
     signal
   )) as unknown[][];
   return Array.isArray(rows) ? parseOhlcKlines(rows) : [];

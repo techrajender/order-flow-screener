@@ -7,10 +7,10 @@
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
 import type { FootprintCandle, Timeframe } from "@/lib/types/market";
 
-/** Hard ceiling for chart columns and full bid × ask footprint ladders. */
+/** Hard ceiling for chart columns, including older OHLC-only candles. */
 export const MAX_CHART_CANDLES = 2048;
-/** Footprint ladders follow the selected history-candle limit, up to the chart ceiling. */
-export const MAX_FOOTPRINT_CANDLES = MAX_CHART_CANDLES;
+/** Recent columns keep a full bid × ask ladder. Older history is OHLC. */
+export const MAX_FOOTPRINT_CANDLES = 80;
 export const HISTORY_CANDLE_OPTIONS = [500, 1000, 1500, 2048] as const;
 export type HistoryCandleLimit = (typeof HISTORY_CANDLE_OPTIONS)[number];
 
@@ -25,9 +25,9 @@ export function getChartCandleLimit(): HistoryCandleLimit {
   return chartCandleLimit;
 }
 
-/** Full footprint ladders load for the selected history-candle count. */
-export function getFootprintCandleLimit(): HistoryCandleLimit {
-  return chartCandleLimit;
+/** Full footprint ladders stay on the most recent columns. */
+export function getFootprintCandleLimit(): number {
+  return Math.min(chartCandleLimit, MAX_FOOTPRINT_CANDLES);
 }
 
 export function setChartCandleLimit(value: unknown): HistoryCandleLimit {
@@ -76,8 +76,9 @@ export function toOhlcOnly(candle: FootprintCandle): FootprintCandle {
 
 /** Build an OHLC-only chart column from a kline. */
 export function candleFromOhlc(bar: OhlcBar, timeframe: Timeframe): FootprintCandle {
-  const buy = Number.isFinite(bar.takerBuyVolume) ? Math.max(0, Math.min(bar.volume, bar.takerBuyVolume)) : 0;
-  const delta = buy * 2 - bar.volume;
+  const hasTaker = Number.isFinite(bar.takerBuyVolume);
+  const buy = hasTaker ? Math.max(0, Math.min(bar.volume, bar.takerBuyVolume)) : 0;
+  const delta = hasTaker ? buy * 2 - bar.volume : 0;
   return {
     openTime: bar.openTime,
     closeTime: bar.openTime + TIMEFRAME_MS[timeframe] - 1,
