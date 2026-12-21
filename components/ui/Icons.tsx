@@ -30,6 +30,8 @@ import {
   Layers2,
   LayoutGrid,
   ListOrdered,
+  Maximize2,
+  Minimize2,
   PanelsTopLeft,
   ReceiptText,
   Scale,
@@ -75,4 +77,6 @@ export const Icon = {
   Sliders: () => <SlidersHorizontal {...base} />,
   Search: () => <Search {...base} size={14} />,
   Chevron: () => <ChevronDown {...base} size={14} />,
+  Maximize: () => <Maximize2 {...base} size={14} />,
+  Minimize: () => <Minimize2 {...base} size={14} />,
 };

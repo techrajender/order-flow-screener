@@ -218,6 +218,7 @@ export default function LiquidationHeatmapPanel({ viewToggle }: { viewToggle: Re
 
   return (
     <Panel
+      panelId="Liquidations"
       title="Liquidation Heatmap" icon={<Icon.Flame />}
       subtitle={`estimated · Binance OI × ${LEVERAGE_TIERS[0].leverage}–${LEVERAGE_TIERS[LEVERAGE_TIERS.length - 1].leverage}× leverage`}
       value={<span className="tone-warn">{total ? usd(total) : "—"}</span>}

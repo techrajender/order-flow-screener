@@ -169,6 +169,7 @@ function MarketCvdPanel({ viewToggle }: { viewToggle: React.ReactNode }) {
 
   return (
     <Panel
+      panelId="CVD"
       title="Cumulative Delta" icon={<Icon.Delta />}
       subtitle="aggressive buy − sell, session"
       value={<span className={last && last.cvd >= 0 ? "tone-buy" : "tone-sell"}>{last ? formatSigned(last.cvd) : "—"}</span>}

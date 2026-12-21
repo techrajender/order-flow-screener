@@ -90,6 +90,19 @@ export function formatDuration(ms: number): string {
   return `${sec}s`;
 }
 
+/** Time left in the open candle, as MM:SS, HH:MM:SS, or Dd HH:MM:SS. */
+export function formatCandleCountdown(remainingMs: number): string {
+  const total = Math.max(0, Math.ceil(remainingMs / 1000));
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => value.toString().padStart(2, "0");
+  if (days > 0) return `${days}d ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  if (hours > 0) return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  return `${pad(minutes)}:${pad(seconds)}`;
+}
+
 export const VENUE_SHORT: Record<string, string> = {
   "binance-futures": "BIN",
   "binance-spot": "BIN",

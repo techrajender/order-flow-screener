@@ -4,13 +4,15 @@ import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { useUIStore, type FootprintMode, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
-import { formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
+import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
 import { Button, Panel, Segmented } from "@/components/ui/Primitives";
 import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
-import { imbalanceOf, stackedRuns } from "@/lib/engine/imbalance";
+import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
+import { useMarketNow } from "@/hooks/useMarketNow";
+import { imbalanceOf, stackedRuns, stackedZones } from "@/lib/engine/imbalance";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
 import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } from "@/lib/render/venueBadges";
@@ -142,6 +144,8 @@ export default function FootprintChart() {
   const depthVersion = useSessionStore((s) => s.depthVersion);
   const marketSession = useMarketSession();
   const prior = usePriorSessions();
+  const now = useMarketNow(250);
+  const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, timeframe)) : "--:--";
   const showLiquidity = useUIStore((s) => s.heatmap.restingLiquidity);
   const [liquidity] = React.useState(() => new LiquidityHeatmapRenderer(DEPTH_CAPACITY));
   const microRef = useRef<MicroHit[]>([]);
@@ -294,8 +298,8 @@ export default function FootprintChart() {
         if (x + colW < plotL || candle.tradeCount === 0) continue;
         drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, showText, showHeatmap || showLiquidity, p, ind, pocColor);
 
-        // Stacked imbalances — vertical bars at the column edge.
-        if (ind.stackedImbalances) {
+        // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
+        if (ind.stackedImbalances && !ind.supportResistance) {
           for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels)) {
             const yTop = priceY(stack.end);
             const yBot = priceY(stack.start) + rowH;
@@ -304,6 +308,30 @@ export default function FootprintChart() {
             ctx.roundRect(x + colW - 4.5, yTop + 1, 3, yBot - yTop - 2, 1.5);
             ctx.fill();
           }
+        }
+      }
+
+      // Support (buy) and resistance (sell) zones from stacked imbalances.
+      // Each rectangle starts on the right of its origin candle and runs
+      // forward until a later candle trades through it.
+      if (ind.supportResistance) {
+        for (const zone of stackedZones(allCandles, ind.imbalanceRatio, ind.stackedLevels)) {
+          const x0 = colX(zone.fromIndex) + colW;
+          const x1 = zone.broken ? colX(zone.toIndex) + colW : plotR;
+          if (x1 <= plotL || x0 >= plotR) continue;
+          const yTop = priceY(zone.end);
+          const yBot = priceY(zone.start) + rowH;
+          if (yBot < plotT || yTop > plotB) continue;
+          const left = Math.max(plotL, x0);
+          const right = Math.min(plotR, x1);
+          const height = Math.max(1, yBot - yTop);
+          if (right - left < 1) continue;
+          const color = zone.dir === "buy" ? p.buy : p.sell;
+          ctx.fillStyle = withAlpha(color, zone.broken ? 0.1 : 0.16);
+          ctx.fillRect(left, yTop, right - left, height);
+          ctx.strokeStyle = withAlpha(color, zone.broken ? 0.45 : 0.85);
+          ctx.lineWidth = 1;
+          ctx.strokeRect(Math.round(left) + 0.5, Math.round(yTop) + 0.5, Math.max(0, right - left - 1), Math.max(0, height - 1));
         }
       }
 
@@ -700,6 +728,14 @@ export default function FootprintChart() {
       if (ind.sessionPoc && volumeProfile && volumeProfile.levels.length > 2) tag(volumeProfile.poc, withAlpha(pocColor, 0.9), "POC");
       if (ind.vwap && session) tag(session.vwap, withAlpha(vwapColor, 0.9), "VWAP");
       tag(lastPrice, up ? p.buy : p.sell);
+      // Time left in the open candle, under the last-price tag.
+      const countdownY = Math.min(Math.max(lastY + 18, plotT + 12), plotB - 4);
+      ctx.fillStyle = p.bgPanel;
+      ctx.fillRect(plotR, countdownY - 8, AXIS_W, 14);
+      ctx.fillStyle = p.textSecondary;
+      ctx.font = monoFont(countdown.length > 8 ? 8 : 9, 700);
+      ctx.textAlign = "center";
+      ctx.fillText(countdown, plotR + AXIS_W / 2, countdownY);
 
       if (inPlot && mouse) {
         const price = yPrice(mouse.y);
@@ -721,7 +757,7 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, timeframe, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, timeframe, showProfile, showHeatmap, ind, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1016,8 +1052,10 @@ export default function FootprintChart() {
       title="Footprint" icon={<Icon.Footprint />}
       subtitle={`${displaySymbol(symbol)} · ${tf} · ${venueLabel}`}
       className="footprint-panel"
+      panelId="Footprint"
       actions={
         <>
+          <span className="candle-countdown" title="Time left in the current candle">{countdown}</span>
           <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
           <span className="actions-divider" />
           <IndicatorsMenu />
@@ -1051,7 +1089,8 @@ export default function FootprintChart() {
         <div className="footprint-legend">
           {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}
           {(ind.sessionPoc || ind.valueArea) && <span><i className="lg" style={{ background: ind.pocColor ?? "var(--poc)" }} />POC / VA {Math.round(ind.valueAreaPct * 100)}%</span>}
-          {ind.stackedImbalances && <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×</span>}
+          {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×</span>}
+          {ind.supportResistance && <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×</span>}
           {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
           {(ind.absorption || ind.icebergs) && (
             <span>{ind.absorption && <><i className="lg lg-abs" />Absorption </>}{ind.icebergs && <><i className="lg lg-ice" />Iceberg</>}</span>

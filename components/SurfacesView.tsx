@@ -303,6 +303,7 @@ export default function SurfacesView() {
 
       <Panel
         className="surfaces-stage"
+        panelId="Surfaces"
         icon={<Icon.Box />}
         title={meta.title}
         subtitle={`X time · Y ${meta.y.toLowerCase()} · Z ${meta.z.toLowerCase()}`}

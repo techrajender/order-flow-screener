@@ -14,6 +14,8 @@ import {
   type SelectHTMLAttributes,
 } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "@/components/ui/Icons";
+import { useUIStore } from "@/lib/store/uiStore";
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { "data-hint"?: string }>(
   function Button({ className = "", ...props }, ref) {
@@ -77,6 +79,7 @@ export function Panel({
   children,
   className = "",
   bodyClassName = "",
+  panelId,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -87,9 +90,24 @@ export function Panel({
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  /** Stable id for maximize. Defaults to the panel title. */
+  panelId?: string;
 }) {
+  const id = panelId ?? title;
+  const maximized = useUIStore((s) => s.maximizedPanel === id);
+  const setMaximizedPanel = useUIStore((s) => s.setMaximizedPanel);
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMaximizedPanel(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [maximized, setMaximizedPanel]);
+
   return (
-    <section className={`panel ${className}`} aria-label={title}>
+    <section className={`panel ${className}${maximized ? " is-maximized" : ""}`} aria-label={title}>
       <header className="panel-header">
         <div className="panel-heading">
           {icon && <span className="panel-icon">{icon}</span>}
@@ -101,7 +119,18 @@ export function Panel({
             {subtitle && <span className="panel-subtitle">{subtitle}</span>}
           </div>
         </div>
-        {actions && <div className="panel-actions">{actions}</div>}
+        <div className="panel-actions">
+          {actions}
+          <Button
+            className={`chip panel-maximize ${maximized ? "is-active" : ""}`}
+            aria-pressed={maximized}
+            aria-label={maximized ? `Restore ${title}` : `Maximize ${title}`}
+            title={maximized ? "Restore panel (Esc)" : "Maximize panel"}
+            onClick={() => setMaximizedPanel(maximized ? null : id)}
+          >
+            {maximized ? <Icon.Minimize /> : <Icon.Maximize />}
+          </Button>
+        </div>
       </header>
       <div className={`panel-body ${bodyClassName}`}>{children}</div>
       {footer && <footer className="panel-footer">{footer}</footer>}

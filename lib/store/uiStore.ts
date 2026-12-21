@@ -47,6 +47,7 @@ export interface IndicatorSettings {
   imbalanceRatio: number; // 2 | 2.5 | 3 | 4
   stackedImbalances: boolean;
   stackedLevels: number; // 2..5
+  supportResistance: boolean; // stacked-imbalance zones drawn until price breaks them
   candlePoc: boolean;
   ohlcStrip: boolean;
   summaryRows: boolean;
@@ -74,6 +75,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   imbalanceRatio: 3,
   stackedImbalances: true,
   stackedLevels: 3,
+  supportResistance: true,
   candlePoc: true,
   ohlcStrip: true,
   summaryRows: true,
@@ -102,10 +104,13 @@ interface UIStore {
   surface: SurfaceKind;
   cvdView: CvdView;
   liquidationView: LiquidationView;
+  /** Panel title currently filling the workspace, or null when every panel is in its slot. */
+  maximizedPanel: string | null;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
   setView: (view: AppView) => void;
   setSurface: (surface: SurfaceKind) => void;
+  setMaximizedPanel: (panel: string | null) => void;
   setStudiesCollapsed: (collapsed: boolean) => void;
   setIndicator: <K extends keyof IndicatorSettings>(key: K, value: IndicatorSettings[K]) => void;
   resetIndicators: () => void;
@@ -130,10 +135,12 @@ export const useUIStore = create<UIStore>()(
       surface: "liquidity",
       cvdView: "market",
       liquidationView: "timeline",
+      maximizedPanel: null,
       setCvdView: (cvdView) => set({ cvdView }),
       setLiquidationView: (liquidationView) => set({ liquidationView }),
       setView: (view) => set({ view }),
       setSurface: (surface) => set({ surface }),
+      setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
       setStudiesCollapsed: (studiesCollapsed) => set({ studiesCollapsed }),
       setIndicator: (key, value) => set((state) => ({ indicators: { ...state.indicators, [key]: value } })),
       resetIndicators: () => set({ indicators: DEFAULT_INDICATORS }),

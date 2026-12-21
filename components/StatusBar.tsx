@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { formatDuration, VENUE_LABEL } from "@/lib/format";
+import { formatCandleCountdown, formatDuration, VENUE_LABEL } from "@/lib/format";
+import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 
 // ─── Status bar ──────────────────────────────────────────────────
 // Feed health per venue, data lag, session age and a UTC clock.
@@ -24,8 +25,12 @@ export default function StatusBar() {
   const marketType = useSessionStore((s) => s.marketType);
   const session = useSessionStore((s) => s.session);
   const candles = useSessionStore((s) => s.candles.length);
+  const timeframe = useSessionStore((s) => s.timeframe);
   const now = useNow();
   const replay = useSessionStore((s) => s.replay);
+  const replayClock = useSessionStore((s) => (s.replay ? s.replay.position : 0));
+  const clock = replay ? replayClock : now;
+  const countdown = clock ? formatCandleCountdown(candleRemainingMs(clock, timeframe)) : "—";
 
   const venues = marketType === "forex" ? (["finnhub-forex"] as const) : selectedVenues;
   const live = venues.filter((v) => connections[v]?.status === "live").length;
@@ -64,6 +69,7 @@ export default function StatusBar() {
         </span>
         <span>Session <b>{session && now ? formatDuration(now - session.startTime) : "—"}</b></span>
         <span>Candles <b>{candles + (session ? 1 : 0)}</b></span>
+        <span title="Time left in the current candle">Candle <b>{countdown}</b></span>
         <span className="statusbar-clock">
           {now ? new Date(now).toISOString().slice(11, 19) : "--:--:--"} <small>UTC</small>
         </span>

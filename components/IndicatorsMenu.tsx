@@ -105,6 +105,7 @@ export default function IndicatorsMenu() {
             />
           </Row>
           {toggle("stackedImbalances", "Stacked imbalances", "Consecutive imbalanced levels")}
+          {toggle("supportResistance", "Support / resistance", "Stacked-imbalance zones drawn to the right until price breaks them")}
           <Row label="Min stacked levels">
             <Segmented
               size="xs"

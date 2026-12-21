@@ -176,6 +176,7 @@ export default function SpotPerpCvdPanel({ viewToggle }: { viewToggle: ReactNode
 
   return (
     <Panel
+      panelId="CVD"
       title="Spot vs Perp CVD" icon={<Icon.Delta />}
       subtitle={available ? `USD delta · ${spotVenues.length} spot, ${perpVenues.length} perp venues` : "USD delta by market"}
       value={

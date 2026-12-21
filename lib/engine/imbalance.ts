@@ -31,3 +31,44 @@ export function stackedRuns(candle: FootprintCandle, ratio: number, minLevels: n
   flush(prices.length - 1);
   return out;
 }
+
+/** A stacked imbalance drawn as support (buy) or resistance (sell) until price breaks it. */
+export interface StackedZone {
+  dir: "buy" | "sell";
+  start: number;
+  end: number;
+  fromIndex: number;
+  /** Last candle the zone is drawn through: the break candle, or the latest candle. */
+  toIndex: number;
+  broken: boolean;
+}
+
+/** Buy stacks hold as support until a later low trades below them; sell stacks hold as resistance until a later high trades above them. */
+export function stackedZoneBroken(
+  zone: { dir: "buy" | "sell"; start: number; end: number },
+  candle: FootprintCandle
+): boolean {
+  if (candle.tradeCount === 0) return false;
+  return zone.dir === "buy" ? candle.low < zone.start : candle.high > zone.end;
+}
+
+/** Stacked-imbalance zones from each candle, extended right until a later candle breaks them. */
+export function stackedZones(candles: FootprintCandle[], ratio: number, minLevels: number): StackedZone[] {
+  const zones: StackedZone[] = [];
+  for (let i = 0; i < candles.length; i++) {
+    const candle = candles[i];
+    if (candle.tradeCount === 0) continue;
+    for (const stack of stackedRuns(candle, ratio, minLevels)) {
+      let toIndex = candles.length - 1;
+      let broken = false;
+      for (let j = i + 1; j < candles.length; j++) {
+        if (!stackedZoneBroken(stack, candles[j])) continue;
+        toIndex = j;
+        broken = true;
+        break;
+      }
+      zones.push({ ...stack, fromIndex: i, toIndex, broken });
+    }
+  }
+  return zones;
+}

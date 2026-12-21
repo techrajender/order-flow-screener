@@ -51,6 +51,11 @@ export function getCandleOpenTime(timestamp: number, timeframe: Timeframe): numb
   return Math.floor(timestamp / ms) * ms;
 }
 
+/** Milliseconds until the candle that contains `timestamp` closes. */
+export function candleRemainingMs(timestamp: number, timeframe: Timeframe): number {
+  return getCandleOpenTime(timestamp, timeframe) + TIMEFRAME_MS[timeframe] - timestamp;
+}
+
 export function roundToTick(price: number, tickSize: number): number {
   if (!Number.isFinite(price) || tickSize <= 0) return price;
   const index = Math.round(price / tickSize);

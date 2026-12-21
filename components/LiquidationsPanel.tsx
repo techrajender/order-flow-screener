@@ -177,6 +177,7 @@ function LiquidationsTimeline({ viewToggle }: { viewToggle: React.ReactNode }) {
 
   return (
     <Panel
+      panelId="Liquidations"
       title="Liquidations" icon={<Icon.Flame />}
       subtitle={
         feedVenues.length

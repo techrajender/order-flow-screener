@@ -14,7 +14,9 @@ import {
   classifyTrade,
   roundToTick,
   getCandleOpenTime,
+  candleRemainingMs,
 } from "../lib/engine/orderFlowEngine";
+import { formatCandleCountdown } from "../lib/format";
 import type { NormalizedTrade, FootprintCandle } from "../lib/types/market";
 
 // ─── Helper: create a test trade ─────────────────────────────
@@ -95,6 +97,13 @@ describe("getCandleOpenTime", () => {
     expect(getCandleOpenTime(t, "1w")).toBe(
       new Date("2024-01-01T00:00:00Z").getTime()
     );
+  });
+  test("remaining time counts down to the candle close", () => {
+    const t = new Date("2024-01-01T10:07:30Z").getTime();
+    expect(candleRemainingMs(t, "5m")).toBe(150_000);
+    expect(formatCandleCountdown(150_000)).toBe("02:30");
+    expect(formatCandleCountdown(3_661_000)).toBe("01:01:01");
+    expect(formatCandleCountdown((86_400 + 3_661) * 1000)).toBe("1d 01:01:01");
   });
 });
 
