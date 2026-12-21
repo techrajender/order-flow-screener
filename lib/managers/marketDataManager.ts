@@ -572,12 +572,6 @@ export class MarketDataManager {
       this.chartCandleCount() >= this.historyTarget &&
       this.footprintLadderCount() >= Math.min(this.historyTarget, getFootprintCandleLimit())
     ) return;
-    // Paint missing columns from klines first so the chart is not stuck on a
-    // slow trade-page walk. Recent ladders then fill in behind that.
-    if (this.chartCandleCount() < this.historyTarget) {
-      void this.fillOhlcHistory();
-      return;
-    }
     if (this.canLoadOlderTrades()) {
       void this.fillOlderHistory();
     }
@@ -637,7 +631,7 @@ export class MarketDataManager {
     this.historyFillRunning = true;
     const gen = this.historyGen;
     this.historyPaging = true;
-    if (this.chartCandleCount() < HISTORY_CANDLES) this.store.setState({ historyStatus: "loading" });
+    this.store.setState({ historyStatus: "loading" });
     try {
       let misses = 0;
       while (
@@ -691,8 +685,6 @@ export class MarketDataManager {
         this.footprintLadderCount() < getFootprintCandleLimit()
       ) {
         void this.fillOlderHistory();
-      } else if (!this.ohlcFillRunning && this.chartCandleCount() < this.historyTarget) {
-        void this.fillOhlcHistory();
       } else if (gen === this.historyGen) {
         this.store.setState({ historyStatus: "ready" });
       }
@@ -856,7 +848,7 @@ export class MarketDataManager {
     const venues = this.historyFetchVenues();
     const symbol = this.currentSymbol;
     const marketType = this.currentMarketType;
-    const remaining = Math.max(1, getFootprintCandleLimit() - this.footprintLadderCount() + 1);
+    const remaining = Math.max(1, this.historyTarget - this.footprintLadderCount() + 1);
     const lookback = historyLookbackMs(this.currentTimeframe, remaining);
     try {
       let failed = false;
@@ -920,7 +912,6 @@ export class MarketDataManager {
         }));
         if (gen !== this.historyGen) return;
         this.applyFootprintHistory(mergePrints(parts));
-        await this.stampChartOhlc(gen, abort.signal);
         this.store.setState({ historyStatus: "ready" });
       } catch {
         if (gen !== this.historyGen) return;

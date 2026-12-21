@@ -390,12 +390,8 @@ export default function FootprintChart() {
         const x = colX(ci);
         if (x > plotR) break;
         if (x + colW < plotL) continue;
-        if (candle.ohlcOnly) {
-          drawOhlcColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, p);
-          continue;
-        }
-        if (candle.tradeCount === 0) continue;
-        drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, pocColor);
+        if (candle.ohlcOnly || candle.tradeCount === 0) continue;
+        drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, pocColor, false);
 
         // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
         if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
@@ -648,6 +644,19 @@ export default function FootprintChart() {
           }
         }
         microRef.current = hits;
+      }
+
+      // Draw the candlestick after cluster cells and S/R zones so OHLC stays
+      // visible in Cluster the same way it does in Profile.
+      if (ind.ohlcStrip) {
+        for (let ci = startIndex; ci < allCandles.length; ci++) {
+          const candle = allCandles[ci];
+          const x = colX(ci);
+          if (x > plotR) break;
+          if (x + colW < plotL) continue;
+          if (candle.ohlcOnly || candle.tradeCount === 0) continue;
+          drawOhlcStrip(ctx, candle, x, colW, rowH, priceY, mode, p);
+        }
       }
 
       // ── Last price line ──
@@ -1328,7 +1337,6 @@ export default function FootprintChart() {
           {ind.liquidations && marketType === "perpetual" && (
             <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short</span>
           )}
-          {allCandles.some((candle) => candle.ohlcOnly) && <span>Older columns: OHLC</span>}
           <span className="legend-hint">Drag to pan · Scroll left for earlier prints · Drag price or time axis to scale · ⌘/Ctrl / Alt+wheel zoom · Double-click to reset</span>
         </div>
       }
@@ -1434,7 +1442,8 @@ function drawCandleColumn(
   heatmapOn: boolean,
   p: Palette,
   ind: IndicatorSettings,
-  pocColor: string
+  pocColor: string,
+  drawStrip = true
 ) {
   // Bid × Ask keeps the candlestick between the two sides. Delta, Δ Delta and Volume
   // put it on the left so the single number stays readable.
@@ -1550,49 +1559,34 @@ function drawCandleColumn(
     }
   }
 
-  // Candlestick. Center sits in the gap between bid and ask; Left hugs the column edge.
-  if (ind.ohlcStrip && colW >= 6 && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
-    const color = candle.close >= candle.open ? p.buy : p.sell;
-    const bodyW = Math.min(centered ? 3 : STRIP_W, Math.max(1, colW - 1));
-    const cx = centered ? x + colW / 2 : x + 1 + bodyW / 2;
-    const yHigh = priceY(candle.high);
-    const yLow = priceY(candle.low) + rowH;
-    ctx.fillStyle = withAlpha(color, centered ? 0.9 : 0.55);
-    ctx.fillRect(cx - 0.5, yHigh, 1, Math.max(1, yLow - yHigh));
-    const yOpen = priceY(candle.open) + rowH / 2;
-    const yClose = priceY(candle.close) + rowH / 2;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(3, Math.abs(yClose - yOpen) + 2), 1);
-    ctx.fill();
-  }
+  if (drawStrip && ind.ohlcStrip) drawOhlcStrip(ctx, candle, x, colW, rowH, priceY, mode, p);
 }
 
-function drawOhlcColumn(
+/** Candlestick OHLC. Cluster and Profile use the same strip: centred in Bid × Ask, left otherwise. */
+function drawOhlcStrip(
   ctx: CanvasRenderingContext2D,
   candle: FootprintCandle,
   x: number,
   colW: number,
   rowH: number,
   priceY: (price: number) => number,
-  plotT: number,
-  plotB: number,
+  mode: FootprintMode,
   p: Palette
 ) {
-  if (!Number.isFinite(candle.high) || !Number.isFinite(candle.low)) return;
+  if (colW < 6 || !Number.isFinite(candle.high) || !Number.isFinite(candle.low)) return;
+  const centered = mode === "bidask";
   const color = candle.close >= candle.open ? p.buy : p.sell;
-  const bodyW = Math.max(1, Math.min(colW >= 16 ? Math.max(3, colW * 0.55) : colW - 1, colW - 1));
-  const cx = x + colW / 2;
+  const bodyW = Math.min(centered ? 3 : STRIP_W, Math.max(1, colW - 1));
+  const cx = centered ? x + colW / 2 : x + 1 + bodyW / 2;
   const yHigh = priceY(candle.high);
   const yLow = priceY(candle.low) + rowH;
-  if (yLow < plotT || yHigh > plotB) return;
-  ctx.fillStyle = withAlpha(color, 0.9);
+  ctx.fillStyle = withAlpha(color, centered ? 0.9 : 0.55);
   ctx.fillRect(cx - 0.5, yHigh, 1, Math.max(1, yLow - yHigh));
   const yOpen = priceY(candle.open) + rowH / 2;
   const yClose = priceY(candle.close) + rowH / 2;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(colW >= 6 ? 3 : 1, Math.abs(yClose - yOpen) + 2), 1);
+  ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(3, Math.abs(yClose - yOpen) + 2), 1);
   ctx.fill();
 }
 

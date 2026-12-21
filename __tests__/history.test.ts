@@ -46,7 +46,7 @@ describe("footprint history", () => {
     expect(historyTargetCandles(3_000)).toBe(MAX_CHART_CANDLES);
     expect(MAX_CHART_CANDLES).toBe(2048);
     expect(historyPagesForVenue("binance-futures", 12_000)).toBe(12);
-    expect(getFootprintCandleLimit()).toBe(80);
+    expect(getFootprintCandleLimit()).toBe(MAX_CHART_CANDLES);
     expect(historyPagesForVenue("okx-futures", 1_200)).toBe(12);
     expect(venuePagesOlderHistory("binance-futures")).toBe(true);
     expect(venuePagesOlderHistory("bybit-futures")).toBe(false);
