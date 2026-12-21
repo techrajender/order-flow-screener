@@ -34,9 +34,10 @@ export class MarketSession {
 
   resume(): void {
     this.manager.resume();
+    void this.manager.catchUpLiveGap();
   }
 
-  /** Keep processing while the tab is hidden: recording, replaying, or notifying. */
+  /** Kept for recording/replay/alerts; the live feed now stays up in a hidden tab. */
   keepAliveWhenHidden(): boolean {
     return this.recorder !== null || this.player !== null || alertsNeedBackground();
   }

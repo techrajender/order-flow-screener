@@ -21,12 +21,17 @@ export function MarketSessionProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
+    let hidden = document.hidden;
     const onVisibilityChange = () => {
-      // A hidden tab normally pauses the feed; recording, replay and browser
-      // notifications need it to keep running.
+      // Keep ingesting trades while the tab is in the background. Pausing
+      // dropped prints, so the footprint came back with holes after a tab switch.
       if (document.hidden) {
-        if (!session.keepAliveWhenHidden()) session.pause();
-      } else session.resume();
+        hidden = true;
+        return;
+      }
+      if (!hidden) return;
+      hidden = false;
+      session.resume();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
