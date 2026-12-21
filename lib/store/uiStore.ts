@@ -94,7 +94,43 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   nakedPocs: false,
 };
 
-interface UIStore {
+const INDICATOR_BOOL_KEYS = [
+  "vwap", "vwapBands", "sessionPoc", "valueArea", "sessionHighLow", "imbalances",
+  "stackedImbalances", "supportResistance", "candlePoc", "ohlcStrip", "summaryRows",
+  "lastPrice", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
+  "priorDay", "nakedPocs",
+] as const satisfies readonly (keyof IndicatorSettings)[];
+
+const VALUE_AREA_PCTS = new Set([0.6, 0.7, 0.8]);
+const IMBALANCE_RATIOS = new Set([2, 2.5, 3, 4]);
+const STACKED_LEVELS = new Set([2, 3, 4, 5]);
+const BIG_TRADE_RATIOS = new Set([5, 10, 20, 50]);
+
+function sanitizeColor(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  if (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value)) return value;
+  return undefined;
+}
+
+/** Keep every saved indicator the user chose; drop unknown or mistyped values. */
+export function sanitizeIndicators(saved: unknown): IndicatorSettings {
+  const raw = (saved ?? {}) as Partial<Record<keyof IndicatorSettings, unknown>>;
+  const next: IndicatorSettings = { ...DEFAULT_INDICATORS };
+  for (const key of INDICATOR_BOOL_KEYS) {
+    if (typeof raw[key] === "boolean") next[key] = raw[key];
+  }
+  if (typeof raw.valueAreaPct === "number" && VALUE_AREA_PCTS.has(raw.valueAreaPct)) next.valueAreaPct = raw.valueAreaPct;
+  if (typeof raw.imbalanceRatio === "number" && IMBALANCE_RATIOS.has(raw.imbalanceRatio)) next.imbalanceRatio = raw.imbalanceRatio;
+  if (typeof raw.stackedLevels === "number" && STACKED_LEVELS.has(raw.stackedLevels)) next.stackedLevels = raw.stackedLevels;
+  if (typeof raw.bigTradeRatio === "number" && BIG_TRADE_RATIOS.has(raw.bigTradeRatio)) next.bigTradeRatio = raw.bigTradeRatio;
+  const vwapColor = sanitizeColor(raw.vwapColor);
+  if (vwapColor !== undefined) next.vwapColor = vwapColor;
+  const pocColor = sanitizeColor(raw.pocColor);
+  if (pocColor !== undefined) next.pocColor = pocColor;
+  return next;
+}
+
+export interface UIStore {
   toolProfile: ToolProfile;
   panels: PanelVisibility;
   theme: Theme;
@@ -128,6 +164,53 @@ interface UIStore {
   setFootprintMode: (mode: FootprintMode) => void;
   setFootprintView: (view: FootprintView) => void;
   setDefaultExchange: (exchange: DefaultExchange) => void;
+}
+
+const UI_PREFS_KEY = "oft-ui-preferences";
+const UI_PREFS_VERSION = 3;
+let uiPersistWrites = false;
+
+const jsonUIStorage = createJSONStorage(() => localStorage);
+
+const uiPersistStorage = {
+  getItem: (name: string) => jsonUIStorage?.getItem(name) ?? null,
+  setItem: (name: string, value: { state: unknown; version?: number }) => {
+    // Factory defaults must not overwrite the saved indicators before rehydrate.
+    if (!uiPersistWrites) return;
+    jsonUIStorage?.setItem(name, value);
+  },
+  removeItem: (name: string) => jsonUIStorage?.removeItem(name),
+};
+
+function migrateUIPreferences(persisted: unknown, version: number): Partial<UIStore> {
+  const saved = (persisted ?? {}) as Partial<UIStore>;
+  if (version < 2) return {};
+  return {
+    ...saved,
+    indicators: {
+      ...sanitizeIndicators(saved.indicators),
+      // v3 (glass redesign): fold away prior-day levels that earlier versions switched on by default.
+      ...(version < 3 ? { priorDay: false, nakedPocs: false } : {}),
+    },
+  };
+}
+
+function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
+  const saved = (persisted ?? {}) as Partial<UIStore>;
+  const defaults = sanitizeDefaultExchange({ venue: saved.defaultVenue, marketType: saved.defaultMarketType });
+  return {
+    ...current,
+    ...saved,
+    panels: { ...current.panels, ...(saved.panels ?? {}) },
+    indicators: sanitizeIndicators(saved.indicators),
+    heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
+    cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
+    liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
+    footprintMode: saved.footprintMode === "delta" || saved.footprintMode === "volume" ? saved.footprintMode : "bidask",
+    footprintView: saved.footprintView === "profile" ? "profile" : "cluster",
+    defaultVenue: defaults.venue,
+    defaultMarketType: defaults.marketType,
+  };
 }
 
 export const useUIStore = create<UIStore>()(
@@ -183,9 +266,9 @@ export const useUIStore = create<UIStore>()(
       },
     }),
     {
-      name: "oft-ui-preferences",
-      version: 3,
-      storage: createJSONStorage(() => localStorage),
+      name: UI_PREFS_KEY,
+      version: UI_PREFS_VERSION,
+      storage: uiPersistStorage,
       // Hydrated manually after mount to keep SSR markup stable.
       skipHydration: true,
       partialize: (state) => ({
@@ -204,33 +287,26 @@ export const useUIStore = create<UIStore>()(
         defaultVenue: state.defaultVenue,
         defaultMarketType: state.defaultMarketType,
       }),
-      // v3 (glass redesign): keep everything, but fold away the prior-day
-      // levels that earlier versions switched on by default.
-      migrate: (persisted, version) => {
-        const saved = (persisted ?? {}) as Partial<UIStore>;
-        if (version < 2) return {} as UIStore;
-        return {
-          ...saved,
-          indicators: { ...DEFAULT_INDICATORS, ...(saved.indicators ?? {}), priorDay: false, nakedPocs: false },
-        } as UIStore;
-      },
-      merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<UIStore>;
-        const defaults = sanitizeDefaultExchange({ venue: saved.defaultVenue, marketType: saved.defaultMarketType });
-        return {
-          ...current,
-          ...saved,
-          panels: { ...current.panels, ...(saved.panels ?? {}) },
-          indicators: { ...DEFAULT_INDICATORS, ...(saved.indicators ?? {}) },
-          heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
-          cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
-          liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
-          footprintMode: saved.footprintMode === "delta" || saved.footprintMode === "volume" ? saved.footprintMode : "bidask",
-          footprintView: saved.footprintView === "profile" ? "profile" : "cluster",
-          defaultVenue: defaults.venue,
-          defaultMarketType: defaults.marketType,
-        };
-      },
+      migrate: migrateUIPreferences,
+      merge: mergeUIPreferences,
     }
   )
 );
+
+/** Apply saved UI prefs, including every indicator, before the first paint. */
+export function hydrateUIPreferences(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(UI_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { state?: unknown; version?: number };
+      const version = typeof parsed.version === "number" ? parsed.version : UI_PREFS_VERSION;
+      const saved = version !== UI_PREFS_VERSION ? migrateUIPreferences(parsed.state, version) : parsed.state;
+      useUIStore.setState(mergeUIPreferences(saved, useUIStore.getState()), true);
+    }
+  } catch {
+    // Keep factory defaults when the saved JSON cannot be read.
+  } finally {
+    uiPersistWrites = true;
+  }
+}

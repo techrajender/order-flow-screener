@@ -8,7 +8,7 @@ import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
 import { MarketSessionProvider, useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
 import { applyDefaultExchange } from "@/lib/config/defaultExchange";
-import { useUIStore } from "@/lib/store/uiStore";
+import { hydrateUIPreferences, useUIStore } from "@/lib/store/uiStore";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import GridWorkspace from "@/components/GridWorkspace";
 import SurfacesView from "@/components/SurfacesView";
@@ -75,7 +75,9 @@ function SessionTerminal() {
   const sidebarRef = React.useRef<HTMLElement>(null);
 
   const session = useMarketSession();
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Restore saved indicators and the rest of the UI prefs before the browser paints.
+    hydrateUIPreferences();
     let cancelled = false;
     void Promise.all([
       useUIStore.persist.rehydrate(),
