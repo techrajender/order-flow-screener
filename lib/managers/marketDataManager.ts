@@ -284,6 +284,31 @@ export class MarketDataManager {
     this.secondTimer = setInterval(() => this.sampleSecond(Date.now()), OI_SAMPLE_MS);
   }
 
+  /**
+   * Tear down the live feed and reconnect so history backfill and the
+   * footprint rebuild from scratch. No-ops during a replay.
+   */
+  reloadChartData(): void {
+    if (this.replaying) return;
+    const state = this.store.getState();
+    const venue = this.currentVenue ?? state.venue;
+    const symbol = this.currentSymbol || state.symbol;
+    if (!venue || !symbol) return;
+    const marketType = this.currentVenue ? this.currentMarketType : state.marketType;
+    const timeframe = this.currentVenue ? this.currentTimeframe : state.timeframe;
+    const tickSize = this.currentTickSize || state.tickSize;
+    const imbalanceThreshold = this.currentImbalanceThreshold;
+    const selectedVenues = this.currentSelectedVenues.length
+      ? [...this.currentSelectedVenues]
+      : [...state.selectedVenues];
+    // Keep an in-progress recording attached; disconnect() would close it.
+    const recorder = this.recorder;
+    this.recorder = null;
+    this.disconnect();
+    this.subscribe(venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues);
+    if (recorder) this.setRecorder(recorder);
+  }
+
   /** Once-a-second work: open interest, depth snapshot, iceberg confirmation, venue stats. */
   private sampleSecond(now: number): void {
     if (this.paused && !this.replaying) return;

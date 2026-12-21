@@ -143,6 +143,7 @@ export default function FootprintChart() {
   const liquidations = useSessionStore((s) => s.liquidations);
   const bigTrades = useSessionStore((s) => s.bigTrades);
   const selectedVenues = useSessionStore((s) => s.selectedVenues);
+  const imbalanceThreshold = useSessionStore((s) => s.imbalanceThreshold);
   const historyStatus = useSessionStore((s) => s.historyStatus);
   const microEvents = useSessionStore((s) => s.microEvents);
   const depthVersion = useSessionStore((s) => s.depthVersion);
@@ -838,6 +839,22 @@ export default function FootprintChart() {
     redraw();
   }, [redraw]);
 
+  const reloadChartData = useCallback(() => {
+    if (replaying) return;
+    const manager = marketSession.manager;
+    // Fast Refresh can keep a MarketSession created before reloadChartData existed.
+    if (typeof manager.reloadChartData === "function") {
+      manager.reloadChartData();
+    } else {
+      manager.disconnect();
+      manager.subscribe(venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues);
+    }
+    resetView();
+  }, [marketSession, replaying, resetView, venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
+
+  const chartLoading = historyStatus === "loading";
+  const refreshTitle = replaying ? "Exit the replay to reload chart data" : "Reload chart data";
+
   const zoomChart = useCallback((factor: number) => {
     const view = viewRef.current;
     const layout = layoutRef.current;
@@ -1044,7 +1061,7 @@ export default function FootprintChart() {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest(".chart-controls")) return;
+    if ((e.target as HTMLElement).closest(".chart-controls, .canvas-overlay")) return;
     const rect = containerRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -1161,6 +1178,15 @@ export default function FootprintChart() {
           <Button className="chip" onClick={resetView} title="Follow the live candle and last price (double-click chart)">
             ⟲ Live
           </Button>
+          <Button
+            className={`chip icon-only ${chartLoading ? "is-refreshing" : ""}`}
+            onClick={reloadChartData}
+            disabled={replaying}
+            aria-label="Reload chart data"
+            title={refreshTitle}
+          >
+            <Icon.Refresh />
+          </Button>
         </>
       }
       footer={
@@ -1199,8 +1225,29 @@ export default function FootprintChart() {
         {allCandles.length === 0 && (
           <div className="canvas-overlay">
             <div className="spinner" />
-            <strong>{historyStatus === "loading" ? "Loading history" : "Waiting for trades"}</strong>
-            <span>{historyStatus === "loading" ? "Backfilling recent footprint prints…" : "Building the footprint from the live stream…"}</span>
+            <strong>
+              {historyStatus === "loading"
+                ? "Loading history"
+                : historyStatus === "error"
+                  ? "Couldn't load history"
+                  : "Waiting for trades"}
+            </strong>
+            <span>
+              {historyStatus === "loading"
+                ? "Backfilling recent footprint prints…"
+                : historyStatus === "error"
+                  ? "Reload to fetch recent prints again."
+                  : "Building the footprint from the live stream…"}
+            </span>
+            <Button
+              className={`chip overlay-reload ${chartLoading ? "is-refreshing" : ""}`}
+              onClick={reloadChartData}
+              disabled={replaying}
+              aria-label="Reload chart data"
+              title={refreshTitle}
+            >
+              <Icon.Refresh /> Reload
+            </Button>
           </div>
         )}
         {allCandles.length > 0 && historyStatus === "loading" && (

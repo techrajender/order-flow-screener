@@ -154,6 +154,42 @@ describe("footprint history", () => {
     manager.disconnect();
   });
 
+  it("reloads chart data by clearing candles and resubscribing", () => {
+    const store = createTerminalStore();
+    const manager = new MarketDataManager(store);
+    manager.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
+    const apply = (manager as unknown as { applyFootprintHistory: (trades: NormalizedTrade[]) => void }).applyFootprintHistory.bind(manager);
+    const t0 = 1_700_000_040_000;
+    apply([
+      print("h1", t0, 63000, 2, "buy"),
+      print("h2", t0 + 60_000, 63020, 3, "buy"),
+    ]);
+    manager.flushNow();
+    expect(store.getState().candles).toHaveLength(1);
+    manager.reloadChartData();
+    expect(store.getState().candles).toHaveLength(0);
+    expect(store.getState().currentCandle).toBeNull();
+    expect(store.getState().historyStatus).toBe("ready");
+    manager.disconnect();
+  });
+
+  it("does not reload chart data during a replay", () => {
+    const store = createTerminalStore();
+    const manager = new MarketDataManager(store);
+    manager.beginReplay({
+      venue: "bybit-futures",
+      symbol: "BTCUSDT",
+      marketType: "perpetual",
+      timeframe: "1m",
+      imbalanceThreshold: 3,
+      selectedVenues: ["bybit-futures"],
+    }, 1_700_000_040_000);
+    manager.reloadChartData();
+    expect(manager.isReplaying).toBe(true);
+    expect(store.getState().historyStatus).toBe("idle");
+    manager.endReplay();
+  });
+
   it("builds OHLC-only candles from klines and demotes footprint ladders past the cap", () => {
     const bars = parseOhlcKlines([
       [1_700_000_000_000, "100", "110", "90", "105", "12", 1_700_000_059_999, "1200", 8, "7"],

@@ -29,12 +29,21 @@ export interface SieblyClient extends SieblyEmitter {
   getWsStore(): { getKeys(): unknown[] };
 }
 
+/** Browser WebSocket failures arrive as Event objects with no message. */
+export function formatSdkLogArg(value: unknown): unknown {
+  if (typeof Event !== "undefined" && value instanceof Event) {
+    const socket = value.target as { url?: string } | null;
+    return socket?.url ? `${value.type} ${socket.url}` : value.type;
+  }
+  return value;
+}
+
 /** Keep SDK chatter out of the console; surface only its errors. */
 export function quietLogger(tag: string) {
   return {
     trace: () => {},
     info: () => {},
-    error: (...params: unknown[]) => console.warn(`[${tag}]`, ...params),
+    error: (...params: unknown[]) => console.warn(`[${tag}]`, ...params.map(formatSdkLogArg)),
   };
 }
 
@@ -44,9 +53,9 @@ export function quietLogger(tag: string) {
  * The Siebly WS base only honours close() on a settled connection: closing
  * while a socket is still opening (or from a "reconnected" listener) is
  * overwritten to CONNECTED by its onWsOpen, leaving an orphan socket or a
- * reconnect loop (seen with bybit-api 4.8.5). So close whatever is connected
- * now, and keep checking until the SDK has dropped every connection key (an
- * intentional close deletes the key).
+ * reconnect loop (seen with bybit-api 4.8.5). Close every tracked key,
+ * including sockets that are still connecting, and keep checking until the
+ * SDK has dropped every connection key (an intentional close deletes the key).
  */
 export function disposeSieblyClient(client: SieblyClient): void {
   client.removeAllListeners();
@@ -55,7 +64,7 @@ export function disposeSieblyClient(client: SieblyClient): void {
   let checks = 0;
   const sweep = () => {
     const keys = store.getKeys() as never[];
-    for (const key of keys) if (client.isConnected(key)) client.close(key, true);
+    for (const key of keys) client.close(key, true);
     if (keys.length === 0 || ++checks > 120) clearInterval(timer);
   };
   const timer = setInterval(sweep, 250);

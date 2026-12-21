@@ -131,6 +131,8 @@ The footprint's **Indicators** menu lets users configure, per browser:
   wheel zoom rows and columns
 - Candles only move forward: when a slower venue's print arrives after its
   candle closed, it is added to that candle instead of reopening it
+- The refresh icon in the footprint header (and on the empty chart) reloads
+  recent prints and reconnects the live feed. It is unavailable during replay.
 - On connect the chart backfills recent public trades so earlier footprint
   columns of the selected timeframe are already there. It keeps loading until
   there are at least 40 candles, or enough columns to fill the visible plot.

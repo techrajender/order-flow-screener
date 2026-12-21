@@ -158,6 +158,9 @@ button, select, input { font: inherit; color: inherit; }
 }
 
 .ui-button:hover { color: var(--text-primary); background: var(--glass-fill-hover); border-color: var(--glass-line-strong); }
+.ui-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.ui-button:disabled:hover { color: inherit; background: var(--glass-fill); border-color: var(--glass-line); }
+.ui-button.chip:disabled:hover { background: transparent; border-color: transparent; }
 .ui-button:active { transform: scale(0.98); }
 .ui-button.is-active { color: var(--text-primary); background: var(--glass-raised); border-color: var(--glass-line-strong); }
 .ui-button.is-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4) inset, 0 6px 18px -8px var(--shadow); }
@@ -470,6 +473,8 @@ button, select, input { font: inherit; color: inherit; }
 .canvas-host { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; cursor: crosshair; }
 .canvas-host canvas { position: absolute; inset: 0; display: block; }
 .canvas-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-muted); font-size: 13px; pointer-events: none; }
+.canvas-overlay .overlay-reload { pointer-events: auto; margin-top: 8px; }
+.ui-button.is-refreshing svg { animation: spin 0.8s linear infinite; }
 .history-chip { position: absolute; left: 10px; top: 8px; z-index: 2; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb, var(--bg-panel) 82%, transparent); color: var(--text-secondary); font-size: 11px; pointer-events: none; }
 .chart-controls {
   position: absolute;

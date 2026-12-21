@@ -7,7 +7,15 @@ import { MarketSession, type SessionStore } from "./MarketSession";
 const SessionContext = createContext<MarketSession | null>(null);
 
 export function MarketSessionProvider({ children }: { children: ReactNode }) {
-  const [session] = useState(() => new MarketSession());
+  const [session, setSession] = useState(() => new MarketSession());
+
+  useEffect(() => {
+    // useState keeps the original MarketSession across Fast Refresh. If the
+    // manager class gained methods, replace the stale instance.
+    if (typeof session.manager.reloadChartData === "function") return;
+    session.dispose();
+    setSession(new MarketSession());
+  }, [session]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
