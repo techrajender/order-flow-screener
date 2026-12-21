@@ -104,7 +104,8 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Session VWAP, optional ±1σ / ±2σ deviation bands, and VWAP colour
 - Session POC, value area (60 / 70 / 80 %), session high / low, POC colour
 - Imbalance highlighting and ratio (2× – 4×), stacked imbalances and minimum
-  levels (2 – 5), candle POC, OHLC strip, summary rows and last-price line
+  levels (2 – 5), candle POC, OHLC strip, summary rows, last-price line and
+  background grid
 - Big-print bubbles and their minimum size, and liquidation bubbles
   (perpetuals)
 
@@ -116,6 +117,7 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Two cell views: Cluster (equal-width cells) and Profile (histogram width follows volume)
 - Per-level imbalance highlighting (≥3× by default) and stacked-imbalance bars
 - Per-candle POC outline and OHLC strip
+- Optional background grid of small boxes
 - Session VWAP path, session POC, VAH and VAL lines
 - Summary rows: volume, delta, cumulative delta, and trade count
 - Session volume profile attached to the same price ladder

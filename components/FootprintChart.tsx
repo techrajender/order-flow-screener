@@ -283,18 +283,38 @@ export default function FootprintChart() {
         ctx.fillRect(plotL, yTop, plotW, yBot - yTop);
       }
 
-      // ── Grid ──
-      const gridEvery = rowH >= 12 ? 1 : Math.ceil(12 / rowH);
-      ctx.strokeStyle = p.grid;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let r = firstRow; r <= lastRow + 1; r++) {
-        if (r % gridEvery) continue;
-        const y = Math.round(plotT + r * rowH - view.scrollY) + 0.5;
-        ctx.moveTo(plotL, y);
-        ctx.lineTo(plotR, y);
+      // ── Grid: small boxes aligned to the price ladder ──
+      if (ind.backgroundGrid) {
+        const box = rowH >= 8 ? rowH : Math.max(8, rowH * Math.ceil(8 / Math.max(rowH, 0.5)));
+        ctx.strokeStyle = p.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        if (rowH >= 8) {
+          for (let r = firstRow; r <= lastRow + 1; r++) {
+            const y = Math.round(plotT + r * rowH - view.scrollY) + 0.5;
+            if (y < plotT - 1 || y > plotB + 1) continue;
+            ctx.moveTo(plotL, y);
+            ctx.lineTo(plotR, y);
+          }
+        } else {
+          const yOff = ((view.scrollY % box) + box) % box;
+          for (let y = plotT - yOff; y <= plotB + 1; y += box) {
+            const yy = Math.round(y) + 0.5;
+            if (yy < plotT - 1 || yy > plotB + 1) continue;
+            ctx.moveTo(plotL, yy);
+            ctx.lineTo(plotR, yy);
+          }
+        }
+        const originX = colX(allCandles.length);
+        const firstX = originX - Math.ceil((originX - plotL) / box) * box;
+        for (let x = firstX; x <= plotR + 1; x += box) {
+          if (x < plotL - 1) continue;
+          const xx = Math.round(x) + 0.5;
+          ctx.moveTo(xx, plotT);
+          ctx.lineTo(xx, plotB);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
 
       // ── Candle columns ──
       const startIndex = Math.max(0, Math.floor((plotL - colX(0)) / colW) - 1);

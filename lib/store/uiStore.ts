@@ -55,6 +55,7 @@ export interface IndicatorSettings {
   ohlcStrip: boolean;
   summaryRows: boolean;
   lastPrice: boolean;
+  backgroundGrid: boolean; // small boxes behind the footprint
   liquidations: boolean; // liquidation bubbles on the footprint (perpetuals)
   bigTrades: boolean; // big-print bubbles on the footprint
   bigTradeRatio: number; // 5 | 10 | 20 | 50 × the session average print
@@ -83,6 +84,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   ohlcStrip: true,
   summaryRows: true,
   lastPrice: true,
+  backgroundGrid: true,
   liquidations: true,
   bigTrades: true,
   bigTradeRatio: 10,
@@ -97,7 +99,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
 const INDICATOR_BOOL_KEYS = [
   "vwap", "vwapBands", "sessionPoc", "valueArea", "sessionHighLow", "imbalances",
   "stackedImbalances", "supportResistance", "candlePoc", "ohlcStrip", "summaryRows",
-  "lastPrice", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
+  "lastPrice", "backgroundGrid", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
 

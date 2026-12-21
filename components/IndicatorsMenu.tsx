@@ -119,6 +119,7 @@ export default function IndicatorsMenu() {
           {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta and Volume")}
           {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
           {toggle("lastPrice", "Last price line")}
+          {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
         </MenuSection>
 
         <MenuSection title="Bubbles">
