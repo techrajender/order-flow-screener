@@ -93,8 +93,8 @@ type DragState =
   | { kind: "time"; x: number; colW: number; scrollX: number };
 type Zone = "pan" | "price" | "time";
 
-const ROW_H = { min: 3, max: 48, initial: 18 };
-const COL_W = { min: 32, max: 260, initial: 112 };
+const ROW_H = { min: 0.5, max: 120, initial: 18 };
+const COL_W = { min: 2, max: 480, initial: 112 };
 const AXIS_DRAG_SCALE = 160; // px of drag for an e-fold change in scale
 const clampTo = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, value));
 
@@ -299,13 +299,13 @@ export default function FootprintChart() {
         drawCandleColumn(ctx, candle, x, colW, rowH, priceY, plotT, plotB, mode, showText, showHeatmap || showLiquidity, p, ind, pocColor);
 
         // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
-        if (ind.stackedImbalances && !ind.supportResistance) {
+        if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
           for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels)) {
             const yTop = priceY(stack.end);
             const yBot = priceY(stack.start) + rowH;
             ctx.fillStyle = stack.dir === "buy" ? p.buy : p.sell;
             ctx.beginPath();
-            ctx.roundRect(x + colW - 4.5, yTop + 1, 3, yBot - yTop - 2, 1.5);
+            ctx.roundRect(x + colW - 4.5, yTop + 1, 3, Math.max(1, yBot - yTop - 2), 1.5);
             ctx.fill();
           }
         }
@@ -802,6 +802,7 @@ export default function FootprintChart() {
         view.rowH = clampTo(view.rowH * (e.deltaY > 0 ? 0.9 : 1.1), ROW_H);
       } else if (e.altKey) {
         view.colW = clampTo(view.colW * (e.deltaY > 0 ? 0.9 : 1.1), COL_W);
+        requestOlderHistory(true);
       } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         view.scrollX += e.shiftKey ? e.deltaY : -e.deltaX;
         view.followX = view.scrollX <= 0;
@@ -1166,9 +1167,10 @@ function drawCandleColumn(
   // Bid × Ask keeps the candlestick between the two sides. Delta and Volume
   // put it on the left so the single number stays readable.
   const centered = mode === "bidask";
-  const gutter = centered ? 0 : STRIP_W;
-  const cellX = x + gutter + (centered ? 4 : 3);
-  const cellW = colW - gutter - (centered ? 8 : 8);
+  const gutter = centered ? 0 : Math.min(STRIP_W, Math.max(0, colW - 2));
+  const inset = colW >= 16 ? (centered ? 4 : 3) : 0;
+  const cellX = x + gutter + inset;
+  const cellW = Math.max(1, colW - gutter - inset * 2);
   let maxAbsDelta = 0;
   for (const level of candle.levels.values()) maxAbsDelta = Math.max(maxAbsDelta, Math.abs(level.delta));
   const maxVol = candle.maxVolumeAtLevel || 1;
@@ -1180,13 +1182,17 @@ function drawCandleColumn(
     const h = Math.max(1, rowH - (rowH >= 8 ? 2 : 1));
     const intensity = level.totalVolume / maxVol;
 
-    if (mode === "bidask") {
+    if (mode === "bidask" && cellW >= 8) {
       // Split cell: sell side (left) and buy side (right), each shaded by its own share.
       const half = cellW / 2;
       ctx.fillStyle = withAlpha(p.sell, (0.07 + 0.55 * (level.bidVolume / maxVol)) * bgScale);
       cell(ctx, cellX, y, half - 1, h);
       ctx.fillStyle = withAlpha(p.buy, (0.07 + 0.55 * (level.askVolume / maxVol)) * bgScale);
       cell(ctx, cellX + half + 1, y, half - 1, h);
+    } else if (mode === "bidask") {
+      const buyHeavy = level.askVolume >= level.bidVolume;
+      ctx.fillStyle = withAlpha(buyHeavy ? p.buy : p.sell, (0.12 + 0.55 * intensity) * bgScale);
+      cell(ctx, cellX, y, cellW, h);
     } else if (mode === "delta") {
       const t = maxAbsDelta ? Math.abs(level.delta) / maxAbsDelta : 0;
       ctx.fillStyle = withAlpha(level.delta >= 0 ? p.buy : p.sell, (0.07 + 0.6 * t) * bgScale);
@@ -1228,10 +1234,10 @@ function drawCandleColumn(
   }
 
   // Candlestick. Center sits in the gap between bid and ask; Left hugs the column edge.
-  if (ind.ohlcStrip && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
+  if (ind.ohlcStrip && colW >= 6 && Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
     const color = candle.close >= candle.open ? p.buy : p.sell;
-    const bodyW = centered ? 3 : STRIP_W;
-    const cx = centered ? x + colW / 2 : x + 2 + bodyW / 2;
+    const bodyW = Math.min(centered ? 3 : STRIP_W, Math.max(1, colW - 1));
+    const cx = centered ? x + colW / 2 : x + 1 + bodyW / 2;
     const yHigh = priceY(candle.high);
     const yLow = priceY(candle.low) + rowH;
     ctx.fillStyle = withAlpha(color, centered ? 0.9 : 0.55);
@@ -1262,7 +1268,7 @@ function drawSummary(ctx: CanvasRenderingContext2D, candle: FootprintCandle, x: 
   ctx.textAlign = "right";
   rows.forEach((row, i) => {
     const y = top + 1 + i * SUMMARY_ROW_H;
-    if (row.bg) {
+    if (row.bg && colW > 6) {
       ctx.fillStyle = row.bg;
       cell(ctx, x + 3, y + 1, colW - 6, SUMMARY_ROW_H - 2);
     }
