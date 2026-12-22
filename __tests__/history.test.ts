@@ -119,6 +119,32 @@ describe("footprint history", () => {
     manager.disconnect();
   });
 
+  it("keeps candlestick OHLC when footprint prints fill an existing kline column", () => {
+    const store = createTerminalStore();
+    const manager = new MarketDataManager(store);
+    manager.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
+    const t0 = 1_700_000_040_000;
+    const seeded = candleFromOhlc({
+      openTime: t0, open: 62990, high: 63040, low: 62980, close: 63020,
+      volume: 12, tradeCount: 8, takerBuyVolume: 7,
+    }, "1m");
+    store.setState({ candles: [seeded] });
+    const applyOlder = (manager as unknown as { applyOlderFootprintHistory: (trades: NormalizedTrade[]) => boolean }).applyOlderFootprintHistory.bind(manager);
+    expect(applyOlder([
+      print("h1", t0, 63000, 2, "buy"),
+      print("h2", t0 + 1_000, 63010, 1, "sell"),
+    ])).toBe(true);
+    manager.flushNow();
+    const candle = store.getState().candles[0];
+    expect(candle.open).toBe(62990);
+    expect(candle.high).toBe(63040);
+    expect(candle.low).toBe(62980);
+    expect(candle.close).toBe(63020);
+    expect(candle.ohlcOnly).toBe(false);
+    expect(candle.levels.get(63000)?.askVolume).toBe(2);
+    manager.disconnect();
+  });
+
   it("keeps painting live candles while history is still loading", () => {
     const store = createTerminalStore();
     const manager = new MarketDataManager(store);

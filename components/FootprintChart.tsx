@@ -654,7 +654,8 @@ export default function FootprintChart() {
           const x = colX(ci);
           if (x > plotR) break;
           if (x + colW < plotL) continue;
-          if (candle.ohlcOnly || candle.tradeCount === 0) continue;
+          if (!candle.ohlcOnly && candle.tradeCount === 0) continue;
+          if (candle.ohlcOnly && !(candle.open > 0)) continue;
           drawOhlcStrip(ctx, candle, x, colW, rowH, priceY, mode, p);
         }
       }
@@ -1364,7 +1365,7 @@ export default function FootprintChart() {
             </strong>
             <span>
               {historyStatus === "loading"
-                ? "Backfilling recent footprint prints…"
+                ? "Loading candlesticks, then footprint…"
                 : historyStatus === "error"
                   ? "Reload to fetch recent prints again."
                   : "Building the footprint from the live stream…"}
@@ -1381,7 +1382,7 @@ export default function FootprintChart() {
           </div>
         )}
         {allCandles.length > 0 && historyStatus === "loading" && (
-          <div className="history-chip">Loading earlier prints…</div>
+          <div className="history-chip">Loading candlesticks, then footprint…</div>
         )}
         {allCandles.length > 0 && (
           <div

@@ -39,7 +39,7 @@ import {
   OLDER_HISTORY_PAGES,
   venuePagesOlderHistory,
 } from "@/lib/engine/history";
-import { candleFromOhlc, getChartCandleLimit, getFootprintCandleLimit, setChartCandleLimit, trimChartCandles } from "@/lib/engine/ohlcHistory";
+import { candleFromOhlc, getChartCandleLimit, getFootprintCandleLimit, setChartCandleLimit, trimChartCandles, type OhlcBar } from "@/lib/engine/ohlcHistory";
 import type { MarketDataBatch, TerminalStore } from "@/lib/store/terminalStore";
 import type { StoreApi } from "zustand";
 import type {
@@ -205,6 +205,7 @@ export class MarketDataManager {
   private historyWatermark = new Map<Venue, number>();
   private lastLivePrint = new Map<Venue, number>();
   private historyEdge = new Map<Venue, { time: number; id: string }>();
+  private klineOhlc = new Map<number, { open: number; high: number; low: number; close: number }>();
 
   constructor(store: StoreApi<TerminalStore>) {
     this.store = store;
@@ -541,6 +542,7 @@ export class MarketDataManager {
     this.historyTarget = HISTORY_CANDLES;
     this.historyLiveBuffer = [];
     this.historyEdge.clear();
+    this.klineOhlc.clear();
   }
 
   private footprintCandleCount(): number {
@@ -572,6 +574,16 @@ export class MarketDataManager {
       this.chartCandleCount() >= this.historyTarget &&
       this.footprintLadderCount() >= Math.min(this.historyTarget, getFootprintCandleLimit())
     ) return;
+    // Candlesticks land first. Footprint prints fill those same columns after
+    // the OHLC chart is on screen, and they leave the kline prices unchanged.
+    if (
+      !this.ohlcExhausted &&
+      this.chartCandleCount() < this.historyTarget &&
+      this.chartCandleCount() < getChartCandleLimit()
+    ) {
+      void this.fillOhlcHistory();
+      return;
+    }
     if (this.canLoadOlderTrades()) {
       void this.fillOlderHistory();
     }
@@ -789,6 +801,7 @@ export class MarketDataManager {
         this.klineSourceVenue()
       );
       if (gen !== this.historyGen || !bars.length) return;
+      this.rememberKlines(bars);
       this.applyKlineOhlc(bars);
     } catch {
       // Footprint OHLC from trades stays in place if klines are unavailable.
@@ -822,6 +835,7 @@ export class MarketDataManager {
     const store = this.store.getState();
     const existing = new Set(store.candles.map((candle) => candle.openTime));
     if (this.currentCandleRef) existing.add(this.currentCandleRef.openTime);
+    this.rememberKlines(bars);
     const older = bars
       .filter((bar) => !existing.has(bar.openTime))
       .map((bar) => candleFromOhlc(bar, this.currentTimeframe))
@@ -880,7 +894,7 @@ export class MarketDataManager {
     }
   }
 
-  /** Load recent prints so the footprint is not empty on connect. */
+  /** Load the candlestick chart first, then footprint prints for those candles. */
   private startHistoryBackfill(): void {
     this.stopHistoryBackfill();
     if (this.replaying || this.currentMarketType === "forex" || typeof window === "undefined") {
@@ -892,6 +906,7 @@ export class MarketDataManager {
     this.historyAbort = abort;
     this.historyLoading = true;
     this.historyLiveBuffer = [];
+    this.historyTarget = Math.max(this.historyTarget, getChartCandleLimit());
     this.store.setState({ historyStatus: "loading" });
     const to = Date.now();
     const from = to - historyLookbackMs(this.currentTimeframe);
@@ -901,6 +916,13 @@ export class MarketDataManager {
     const timeout = setTimeout(() => abort.abort(), 12_000);
     void (async () => {
       try {
+        try {
+          await this.seedChartOhlc(abort.signal);
+        } catch {
+          // Footprint history can still load when klines are unavailable.
+        }
+        if (gen !== this.historyGen) return;
+        this.flushNow();
         const parts = await Promise.all(venues.map(async (venue) => {
           try {
             return await fetchVenuePrints(venue, symbol, marketType, from, to, abort.signal, {
@@ -925,6 +947,162 @@ export class MarketDataManager {
     })();
   }
 
+  /** Paint exchange candlesticks before any footprint ladder is rebuilt. */
+  private async seedChartOhlc(signal: AbortSignal): Promise<void> {
+    const limit = Math.min(getChartCandleLimit(), Math.max(this.historyTarget, HISTORY_CANDLES));
+    const bars: OhlcBar[] = [];
+    let end = Date.now();
+    while (bars.length < limit) {
+      const page = await fetchOhlcKlines(
+        this.currentSymbol,
+        this.currentMarketType,
+        this.currentTimeframe,
+        end,
+        limit - bars.length,
+        signal,
+        this.klineSourceVenue()
+      );
+      const older = page
+        .filter((bar) => !bars.length || bar.openTime < bars[0].openTime)
+        .sort((a, b) => a.openTime - b.openTime);
+      if (!older.length) break;
+      bars.unshift(...older);
+      end = older[0].openTime - 1;
+      if (page.length < Math.min(limit - (bars.length - older.length), 1000)) break;
+    }
+    if (bars.length) {
+      this.rememberKlines(bars);
+      this.applyChartKlines(bars.slice(-limit));
+    }
+  }
+
+  private rememberKlines(bars: { openTime: number; open: number; high: number; low: number; close: number }[]): void {
+    for (const bar of bars) {
+      this.klineOhlc.set(bar.openTime, { open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+    }
+  }
+
+  /** Put the exchange candlestick prices back on a closed candle. */
+  private restoreKlineOhlc(candle: FootprintCandle): void {
+    if (!candle.complete) return;
+    const bar = this.klineOhlc.get(candle.openTime);
+    if (!bar) return;
+    candle.open = bar.open;
+    candle.high = bar.high;
+    candle.low = bar.low;
+    candle.close = bar.close;
+  }
+
+  /** Refresh the closed candle from the exchange so its OHLC stays the kline. */
+  private refreshClosedKline(openTime: number): void {
+    const gen = this.historyGen;
+    const signal = new AbortController().signal;
+    void fetchOhlcKlines(
+      this.currentSymbol,
+      this.currentMarketType,
+      this.currentTimeframe,
+      openTime + 1,
+      2,
+      signal,
+      this.klineSourceVenue()
+    ).then((bars) => {
+      if (gen !== this.historyGen) return;
+      this.rememberKlines(bars);
+      const candles = this.store.getState().candles.map((candle) => {
+        if (candle.openTime !== openTime) return candle;
+        const next = { ...candle, complete: true };
+        this.restoreKlineOhlc(next);
+        return next;
+      });
+      if (this.previousCandleRef?.openTime === openTime) this.restoreKlineOhlc(this.previousCandleRef);
+      this.store.setState({ candles });
+    }).catch(() => undefined);
+  }
+
+  /** Place kline candles on the chart and keep any footprint already built for the live bar. */
+  private applyChartKlines(bars: OhlcBar[]): void {
+    const liveOpen = getCandleOpenTime(Date.now(), this.currentTimeframe);
+    const completed: FootprintCandle[] = [];
+    let liveBar: OhlcBar | null = null;
+    for (const bar of bars) {
+      if (bar.openTime >= liveOpen) liveBar = bar;
+      else completed.push(candleFromOhlc(bar, this.currentTimeframe));
+    }
+    let cvd = 0;
+    for (const candle of completed) {
+      cvd += candle.delta;
+      candle.cumulativeDelta = cvd;
+    }
+    this.cumulativeDelta = cvd;
+    if (liveBar) {
+      const current = this.currentCandleRef?.openTime === liveBar.openTime
+        ? this.currentCandleRef
+        : candleFromOhlc(liveBar, this.currentTimeframe);
+      current.open = liveBar.open;
+      current.high = liveBar.high;
+      current.low = liveBar.low;
+      current.close = this.currentCandleRef?.tradeCount ? this.currentCandleRef.close : liveBar.close;
+      current.complete = false;
+      current.ohlcOnly = current.levels.size === 0;
+      current.cumulativeDelta = cvd + current.delta;
+      this.currentCandleRef = current;
+    }
+    if (!this.tickResolved && bars.length) {
+      const tick = resolveTickSize(bars[bars.length - 1].close, this.currentMarketType);
+      if (tick > 0) {
+        this.tickResolved = true;
+        this.currentTickSize = tick;
+        this.store.getState().setTickSize(tick);
+        this.absorption.setTick(tick);
+      }
+    }
+    this.store.setState({
+      candles: trimChartCandles(completed),
+      currentCandle: this.currentCandleRef ? { ...this.currentCandleRef } : null,
+    });
+    this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
+  }
+
+  /** Clear the ladder on an OHLC column and keep its candlestick prices. */
+  private upgradeOhlcOnly(candle: FootprintCandle): void {
+    if (!candle.ohlcOnly) return;
+    candle.ohlcOnly = false;
+    candle.volume = 0;
+    candle.delta = 0;
+    candle.tradeCount = 0;
+    candle.levels = new Map();
+    candle.sortedPrices = [];
+    candle.maxVolumeAtLevel = 0;
+    candle.venueVolumes = {};
+  }
+
+  /**
+   * Footprint prints add levels and volume. A candle that already has exchange
+   * OHLC keeps that open, high, low and close.
+   */
+  private applyTradeKeepingOhlc(candle: FootprintCandle, trade: NormalizedTrade): void {
+    this.upgradeOhlcOnly(candle);
+    const locked = candle.complete && candle.open > 0;
+    const open = candle.open;
+    const high = candle.high;
+    const low = candle.low;
+    const close = candle.close;
+    applyTradeToCandle(candle, trade, this.currentTickSize, this.currentImbalanceThreshold);
+    if (locked) {
+      candle.open = open;
+      candle.high = high;
+      candle.low = low;
+      candle.close = close;
+      this.restoreKlineOhlc(candle);
+      return;
+    }
+    if (open > 0) {
+      candle.open = open;
+      if (Number.isFinite(high)) candle.high = Math.max(high, candle.high);
+      if (Number.isFinite(low)) candle.low = Math.min(low, candle.low);
+    }
+  }
+
   private oldestHistoryEdge(): number {
     let oldest = Infinity;
     for (const edge of this.historyEdge.values()) oldest = Math.min(oldest, edge.time);
@@ -943,7 +1121,13 @@ export class MarketDataManager {
   /** Fold historical prints into footprint candles, profile and VWAP only. */
   private applyFootprintHistory(trades: NormalizedTrade[]): void {
     if (!trades.length) return;
-    if (this.currentCandleRef || this.store.getState().candles.length) {
+    const chart = this.store.getState().candles;
+    const seeded = chart.some((candle) => candle.ohlcOnly || candle.open > 0) || !!this.currentCandleRef?.open;
+    if (seeded) {
+      this.mergeFootprintHistory(trades);
+      return;
+    }
+    if (this.currentCandleRef || chart.length) {
       this.resetFootprintCandles();
       this.session = null;
     }
@@ -972,6 +1156,88 @@ export class MarketDataManager {
     this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
     this.profileDirty = true;
     this.scheduleFlush();
+  }
+
+  /** Fill footprint ladders onto candlesticks that are already on the chart. */
+  private mergeFootprintHistory(trades: NormalizedTrade[]): void {
+    this.historyIds.clear();
+    this.historyWatermark.clear();
+    this.lastLivePrint.clear();
+    this.historyEdge.clear();
+    const store = this.store.getState();
+    if (!this.tickResolved) {
+      const tick = historyTickSize(trades, this.currentMarketType, this.currentTickSize);
+      this.tickResolved = tick > 0;
+      this.currentTickSize = tick;
+      if (store.tickSize !== tick) store.setTickSize(tick);
+      this.absorption.setTick(tick);
+    }
+
+    const candles = store.candles.map((candle) => this.candleReadyForFootprint(candle));
+    if (this.currentCandleRef) this.currentCandleRef = this.candleReadyForFootprint(this.currentCandleRef);
+    const byOpen = new Map(candles.map((candle) => [candle.openTime, candle]));
+
+    for (const trade of trades) {
+      if (!Number.isFinite(trade.price) || trade.price <= 0) continue;
+      this.historyIds.add(trade.id);
+      const prev = this.historyWatermark.get(trade.venue) ?? 0;
+      if (trade.timestamp > prev) this.historyWatermark.set(trade.venue, trade.timestamp);
+      this.noteLivePrint(trade);
+      this.noteHistoryEdge(trade);
+      const openTime = getCandleOpenTime(trade.timestamp, this.currentTimeframe);
+      let candle = this.currentCandleRef?.openTime === openTime
+        ? this.currentCandleRef
+        : byOpen.get(openTime);
+      if (!candle) {
+        candle = createEmptyCandle(openTime, this.currentTimeframe);
+        candle.complete = true;
+        candles.push(candle);
+        candles.sort((a, b) => a.openTime - b.openTime);
+        byOpen.set(openTime, candle);
+      }
+      this.applyTradeKeepingOhlc(candle, trade);
+      if (!this.session) this.session = createSessionStats(trade.timestamp, trade.price);
+      else if (trade.timestamp < this.session.startTime) {
+        this.session.startTime = trade.timestamp;
+        this.session.open = trade.price;
+      }
+      applyTradeToSession(this.session, trade.price, trade.quantity, trade.side, 0);
+    }
+
+    let cvd = 0;
+    for (const candle of candles) {
+      candle.complete = true;
+      this.restoreKlineOhlc(candle);
+      cvd += candle.delta;
+      candle.cumulativeDelta = cvd;
+    }
+    this.cumulativeDelta = cvd;
+    if (this.currentCandleRef) this.currentCandleRef.cumulativeDelta = cvd + this.currentCandleRef.delta;
+    this.previousCandleRef = candles.length ? candles[candles.length - 1] : null;
+    this.paintFootprintVwap([...candles, ...(this.currentCandleRef ? [this.currentCandleRef] : [])]);
+    this.store.setState({
+      candles: trimChartCandles(candles),
+      currentCandle: this.currentCandleRef ? { ...this.currentCandleRef } : null,
+    });
+    this.pendingCandle = this.currentCandleRef ? { ...this.currentCandleRef } : null;
+    this.profileDirty = true;
+    this.scheduleFlush();
+  }
+
+  /** Drop any earlier ladder so history prints rebuild footprint on the same OHLC. */
+  private candleReadyForFootprint(candle: FootprintCandle): FootprintCandle {
+    if (!(candle.open > 0)) return { ...candle, levels: new Map(candle.levels) };
+    return {
+      ...candle,
+      ohlcOnly: true,
+      volume: 0,
+      delta: 0,
+      tradeCount: 0,
+      levels: new Map(),
+      sortedPrices: [],
+      maxVolumeAtLevel: 0,
+      venueVolumes: {},
+    };
   }
 
   private noteLivePrint(trade: NormalizedTrade): void {
@@ -1028,20 +1294,11 @@ export class MarketDataManager {
       let candle = this.currentCandleRef?.openTime === openTime
         ? this.currentCandleRef
         : byOpen.get(openTime) ?? created.get(openTime);
-      if (candle?.ohlcOnly) {
-        candle.ohlcOnly = false;
-        candle.volume = 0;
-        candle.delta = 0;
-        candle.tradeCount = 0;
-        candle.levels = new Map();
-        candle.sortedPrices = [];
-        candle.maxVolumeAtLevel = 0;
-      }
       if (!candle) {
         candle = createEmptyCandle(openTime, this.currentTimeframe);
         created.set(openTime, candle);
       }
-      applyTradeToCandle(candle, trade, this.currentTickSize, this.currentImbalanceThreshold);
+      this.applyTradeKeepingOhlc(candle, trade);
       if (!this.session) this.session = createSessionStats(trade.timestamp, trade.price);
       else if (trade.timestamp < this.session.startTime) {
         this.session.startTime = trade.timestamp;
@@ -1055,7 +1312,12 @@ export class MarketDataManager {
     }
 
     const older = [...created.values()].sort((a, b) => a.openTime - b.openTime);
-    for (const candle of older) candle.complete = true;
+    for (const candle of older) {
+      candle.complete = true;
+      this.restoreKlineOhlc(candle);
+    }
+    for (const candle of existing) this.restoreKlineOhlc(candle);
+    if (this.currentCandleRef) this.restoreKlineOhlc(this.currentCandleRef);
     const finalized = [...older, ...existing];
     let cvd = 0;
     for (const candle of finalized) {
@@ -1128,7 +1390,7 @@ export class MarketDataManager {
     if (this.currentCandleRef && candleOpenTime < this.currentCandleRef.openTime) {
       const previous = this.previousCandleRef;
       if (previous && previous.openTime === candleOpenTime) {
-        applyTradeToCandle(previous, trade, this.currentTickSize, this.currentImbalanceThreshold);
+        this.applyTradeKeepingOhlc(previous, trade);
         const signed = trade.side === "buy" ? trade.quantity : -trade.quantity;
         this.cumulativeDelta += signed;
         previous.cumulativeDelta = this.cumulativeDelta;
@@ -1140,21 +1402,18 @@ export class MarketDataManager {
       if (!this.currentCandleRef || this.currentCandleRef.openTime !== candleOpenTime) {
         if (this.currentCandleRef) {
           const finalized = { ...this.currentCandleRef, complete: true };
+          this.restoreKlineOhlc(finalized);
           this.cumulativeDelta += finalized.delta;
           finalized.cumulativeDelta = this.cumulativeDelta;
           store.finalizeCandle(finalized);
           this.previousCandleRef = finalized;
+          this.refreshClosedKline(finalized.openTime);
           for (const level of finalized.levels.values()) this.allLevels.push(level);
           if (this.allLevels.length > 5000) this.allLevels = this.allLevels.slice(-3000);
         }
         this.currentCandleRef = createEmptyCandle(candleOpenTime, this.currentTimeframe);
       }
-      this.currentCandleRef = applyTradeToCandle(
-        this.currentCandleRef,
-        trade,
-        this.currentTickSize,
-        this.currentImbalanceThreshold
-      );
+      this.applyTradeKeepingOhlc(this.currentCandleRef, trade);
       this.currentCandleRef.cumulativeDelta = this.cumulativeDelta + this.currentCandleRef.delta;
       if (this.allLevels.length > 1) applyZScores(this.currentCandleRef, this.allLevels);
     }
@@ -1220,10 +1479,12 @@ export class MarketDataManager {
     if (!this.currentCandleRef || this.currentCandleRef.openTime !== candleOpenTime) {
       if (this.currentCandleRef) {
         const finalized = { ...this.currentCandleRef, complete: true };
+        this.restoreKlineOhlc(finalized);
         this.cumulativeDelta += finalized.delta;
         finalized.cumulativeDelta = this.cumulativeDelta;
         store.finalizeCandle(finalized);
         this.previousCandleRef = finalized;
+        this.refreshClosedKline(finalized.openTime);
 
         for (const level of finalized.levels.values()) this.allLevels.push(level);
         if (this.allLevels.length > 5000) this.allLevels = this.allLevels.slice(-3000);
@@ -1231,12 +1492,7 @@ export class MarketDataManager {
       this.currentCandleRef = createEmptyCandle(candleOpenTime, this.currentTimeframe);
     }
 
-    this.currentCandleRef = applyTradeToCandle(
-      this.currentCandleRef,
-      trade,
-      this.currentTickSize,
-      this.currentImbalanceThreshold
-    );
+    this.applyTradeKeepingOhlc(this.currentCandleRef, trade);
     this.currentCandleRef.cumulativeDelta = this.cumulativeDelta + this.currentCandleRef.delta;
 
     if (this.allLevels.length > 1) applyZScores(this.currentCandleRef, this.allLevels);
@@ -1295,7 +1551,7 @@ export class MarketDataManager {
     const store = this.store.getState();
     const previous = this.previousCandleRef;
     if (previous && previous.openTime === candleOpenTime) {
-      applyTradeToCandle(previous, trade, this.currentTickSize, this.currentImbalanceThreshold);
+      this.applyTradeKeepingOhlc(previous, trade);
       const signed = trade.side === "buy" ? trade.quantity : -trade.quantity;
       this.cumulativeDelta += signed;
       previous.cumulativeDelta = this.cumulativeDelta;
@@ -1517,19 +1773,16 @@ export class MarketDataManager {
     if (!this.currentCandleRef || openTime > this.currentCandleRef.openTime) {
       if (this.currentCandleRef) {
         const finalized = { ...this.currentCandleRef, complete: true };
+        this.restoreKlineOhlc(finalized);
         store.finalizeCandle(finalized);
         this.previousCandleRef = finalized;
+        this.refreshClosedKline(finalized.openTime);
       }
       this.currentCandleRef = createEmptyCandle(openTime, this.currentTimeframe);
     }
 
     if (this.currentCandleRef.openTime === openTime) {
-      this.currentCandleRef = applyTradeToCandle(
-        this.currentCandleRef,
-        trade,
-        this.currentTickSize,
-        this.currentImbalanceThreshold
-      );
+      this.applyTradeKeepingOhlc(this.currentCandleRef, trade);
     } else {
       const candles = [...this.store.getState().candles];
       let index = candles.findIndex((candle) => candle.openTime === openTime);
@@ -1542,16 +1795,7 @@ export class MarketDataManager {
         index = insertAt < 0 ? candles.length - 1 : insertAt;
       }
       const candle = candles[index];
-      if (candle.ohlcOnly) {
-        candle.ohlcOnly = false;
-        candle.volume = 0;
-        candle.delta = 0;
-        candle.tradeCount = 0;
-        candle.levels = new Map();
-        candle.sortedPrices = [];
-        candle.maxVolumeAtLevel = 0;
-      }
-      applyTradeToCandle(candle, trade, this.currentTickSize, this.currentImbalanceThreshold);
+      this.applyTradeKeepingOhlc(candle, trade);
       this.store.setState({ candles: trimChartCandles(candles) });
       const last = candles[candles.length - 1];
       if (last) this.previousCandleRef = last;

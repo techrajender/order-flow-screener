@@ -534,8 +534,8 @@ async function fetchBybitKlines(
 }
 
 /**
- * Public klines for candle OHLC. Older columns use these after the recent
- * footprint window is filled, and loaded candles are stamped with the same bars.
+ * Public klines for candle OHLC. History loads these candlesticks first, then
+ * footprint prints fill the same columns without replacing the kline prices.
  */
 export async function fetchOhlcKlines(
   symbol: string,
