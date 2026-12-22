@@ -71,7 +71,7 @@ export function historyNativeSymbol(venue: Venue, symbol: string): string {
 }
 
 export function historyLookbackMs(timeframe: Timeframe, candles = HISTORY_CANDLES): number {
-  return Math.max(HISTORY_CANDLES, candles) * TIMEFRAME_MS[timeframe];
+  return Math.max(1, candles) * TIMEFRAME_MS[timeframe];
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -578,6 +578,11 @@ export function venuePagesOlderHistory(venue: Venue): boolean {
 export function footprintHistoryVenue(venue: Venue, marketType: MarketType): Venue {
   if (venuePagesOlderHistory(venue) || marketType === "forex") return venue;
   return marketType === "spot" ? "binance-spot" : "binance-futures";
+}
+
+/** Public tape used when the Binance history fallback is rate-limited. */
+export function footprintHistoryFallbackVenue(marketType: MarketType): Venue {
+  return marketType === "spot" ? "bitget-spot" : "bitget-futures";
 }
 
 export async function fetchVenuePrints(

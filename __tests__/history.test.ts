@@ -13,7 +13,7 @@ jest.mock("@/lib/session/adapterPool", () => ({
   releaseAdapter: () => undefined,
 }));
 
-import { footprintHistoryVenue, historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
+import { footprintHistoryFallbackVenue, footprintHistoryVenue, historyLookbackMs, historyNativeSymbol, historyPagesForVenue, historyTargetCandles, mergePrints, venuePagesOlderHistory } from "@/lib/engine/history";
 import { candleFromOhlc, getFootprintCandleLimit, MAX_CHART_CANDLES, parseOhlcKlines, setChartCandleLimit, toOhlcOnly, trimChartCandles } from "@/lib/engine/ohlcHistory";
 import { createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import { createTerminalStore } from "@/lib/store/terminalStore";
@@ -37,6 +37,7 @@ describe("footprint history", () => {
 
   it("looks back far enough to fill the footprint window", () => {
     expect(historyLookbackMs("5m")).toBe(40 * 300_000);
+    expect(historyLookbackMs("5m", 9)).toBe(9 * 300_000);
     expect(historyLookbackMs("1m")).toBe(40 * 60_000);
     expect(historyLookbackMs("1d")).toBe(40 * 86_400_000);
     expect(historyLookbackMs("1w")).toBe(40 * 604_800_000);
@@ -52,6 +53,8 @@ describe("footprint history", () => {
     expect(venuePagesOlderHistory("bybit-futures")).toBe(false);
     expect(footprintHistoryVenue("bybit-futures", "perpetual")).toBe("binance-futures");
     expect(footprintHistoryVenue("bybit-spot", "spot")).toBe("binance-spot");
+    expect(footprintHistoryFallbackVenue("perpetual")).toBe("bitget-futures");
+    expect(footprintHistoryFallbackVenue("spot")).toBe("bitget-spot");
     expect(footprintHistoryVenue("okx-futures", "perpetual")).toBe("okx-futures");
   });
 
@@ -87,7 +90,7 @@ describe("footprint history", () => {
     manager.disconnect();
   });
 
-  it("prepends older footprint candles when the chart asks for earlier prints", () => {
+  it("fills footprint onto an older candlestick after that column is loaded", () => {
     const store = createTerminalStore();
     const manager = new MarketDataManager(store);
     manager.subscribe("bybit-futures", "BTCUSDT", "perpetual", "1m", 10, 3, ["bybit-futures"]);
@@ -99,23 +102,21 @@ describe("footprint history", () => {
       print("h3", t0 + 120_000, 63030, 1, "sell"),
     ]);
     manager.flushNow();
-    const lastBefore = store.getState().session?.last;
-    expect(applyOlder([
-      print("h1", t0, 63000, 2, "buy"),
-      print("h2", t0 + 60_000, 63020, 3, "buy"),
-    ])).toBe(true);
+    expect(applyOlder([print("h1", t0, 63000, 2, "buy")])).toBe(false);
+    expect(store.getState().candles.map((candle) => candle.openTime)).toEqual([t0 + 60_000]);
+    store.getState().prependCandles([candleFromOhlc({
+      openTime: t0, open: 62990, high: 63010, low: 62980, close: 63000,
+      volume: 2, tradeCount: 1, takerBuyVolume: 2,
+    }, "1m")]);
+    expect(applyOlder([print("h1b", t0, 63000, 2, "buy")])).toBe(true);
     manager.flushNow();
     const state = store.getState();
     expect(state.candles.map((candle) => candle.openTime)).toEqual([t0, t0 + 60_000]);
+    expect(state.candles[0].open).toBe(62990);
     expect(state.candles[0].levels.get(63000)?.askVolume).toBe(2);
-    expect(state.candles[1].cumulativeDelta).toBe(5);
-    expect(state.currentCandle?.cumulativeDelta).toBe(4);
-    expect(state.session?.last).toBe(lastBefore);
-    expect(state.session?.startTime).toBe(t0);
-    expect(state.volumeProfile?.totalVolume).toBe(6);
     expect(state.recentTrades).toHaveLength(0);
     expect(manager.tapeLogSize).toBe(0);
-    expect(applyOlder([print("h1", t0, 63000, 2, "buy")])).toBe(false);
+    expect(applyOlder([print("h1b", t0, 63000, 2, "buy")])).toBe(false);
     manager.disconnect();
   });
 

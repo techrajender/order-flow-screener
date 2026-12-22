@@ -219,6 +219,7 @@ export default function FootprintChart() {
   );
 
   const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true, maxScrollX: 0, ladderMax: Number.NaN });
+  const historyAnchorRef = useRef<number | null>(null);
   const mouseRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const zoneRef = useRef<Zone>("pan");
@@ -905,28 +906,59 @@ export default function FootprintChart() {
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
 
+  const visibleCandleCount = useCallback(() => {
+    const view = viewRef.current;
+    const layout = layoutRef.current;
+    const width = layout ? layout.plotR - layout.plotL : (containerRef.current?.clientWidth ?? 0);
+    if (!(width > 0) || !(view.colW > 0)) return 12;
+    return Math.max(1, Math.ceil(width / view.colW) + 1);
+  }, [containerRef]);
+
   const requestOlderHistory = useCallback((fromPan = false) => {
     const view = viewRef.current;
+    const visible = visibleCandleCount();
+    const screen = Math.min(historyCandles, visible);
+    marketSession.manager.setVisibleHistory?.(screen);
     if (allCandles.length === 0) return;
-    const layout = layoutRef.current;
-    const visible = layout ? Math.ceil((layout.plotR - layout.plotL) / view.colW) + 1 : 40;
-    const target = Math.max(historyCandles, visible, 40);
-    const canvasNotFull = view.maxScrollX <= view.colW;
-    const nearLeft = view.scrollX >= view.maxScrollX - view.colW * 2;
-    // Every pan asks for another screen of older prints. A canvas that is not
-    // yet full, or fewer than 40 candles, also keeps filling. followX stays
-    // true when the canvas cannot scroll, so that case must still fetch.
-    if (fromPan || !view.followX || nearLeft) {
-      marketSession.manager.requestOlderHistory?.(Math.max(target, allCandles.length + visible));
-    } else if (allCandles.length < target || canvasNotFull) {
-      marketSession.manager.requestOlderHistory?.(target);
+    if (allCandles.length < screen) {
+      marketSession.manager.requestOlderHistory?.(screen);
+      return;
     }
-  }, [allCandles.length, historyCandles, marketSession]);
+    if (!fromPan) return;
+    const canvasFull = view.maxScrollX > view.colW;
+    const nearLeft = canvasFull && view.scrollX >= view.maxScrollX - view.colW * 2;
+    // Older candles load when the user pans toward the left edge.
+    if (nearLeft) {
+      const next = Math.min(historyCandles, allCandles.length + screen);
+      if (allCandles.length < next) marketSession.manager.requestOlderHistory?.(next);
+    }
+  }, [allCandles.length, historyCandles, marketSession, visibleCandleCount]);
 
-  // Keep filling until the footprint covers the selected history-candle count.
+  // Keep the same candles on screen when an older lazy-load page is prepended.
   useEffect(() => {
-    if (allCandles.length > 0) requestOlderHistory();
+    const view = viewRef.current;
+    const oldest = allCandles[0]?.openTime ?? null;
+    const previous = historyAnchorRef.current;
+    if (previous != null && oldest != null && oldest < previous && !view.followX) {
+      const added = allCandles.findIndex((candle) => candle.openTime === previous);
+      if (added > 0) {
+        view.scrollX += added * view.colW;
+        view.maxScrollX += added * view.colW;
+      }
+    }
+    historyAnchorRef.current = oldest;
+  }, [allCandles]);
+
+  // Fill the visible chart first. Older screens wait until the user pans.
+  useEffect(() => {
+    requestOlderHistory();
   }, [allCandles.length, requestOlderHistory]);
+
+  useEffect(() => {
+    const onResize = () => requestOlderHistory();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [requestOlderHistory]);
 
   useEffect(() => {
     marketSession.manager.setHistoryCandleLimit?.(historyCandles);
@@ -949,10 +981,13 @@ export default function FootprintChart() {
         view.rowH = clampTo(view.rowH * (e.deltaY > 0 ? 0.9 : 1.1), ROW_H);
       } else if (e.altKey) {
         view.colW = clampTo(view.colW * (e.deltaY > 0 ? 0.9 : 1.1), COL_W);
-        requestOlderHistory(true);
+        requestOlderHistory();
       } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         view.scrollX += e.shiftKey ? e.deltaY : -e.deltaX;
         view.followX = view.scrollX <= 0;
+        redraw();
+        requestOlderHistory(true);
+        return;
       } else {
         view.scrollY += e.deltaY;
         view.followY = false;
@@ -998,7 +1033,7 @@ export default function FootprintChart() {
       view.scrollY = ((layout.maxPrice - centerPrice) / layout.tick) * view.rowH + view.rowH / 2 - plotH / 2;
     }
     redraw();
-    requestOlderHistory(factor < 1);
+    requestOlderHistory(false);
   }, [redraw, requestOlderHistory]);
 
   const resetChart = useCallback(() => {
@@ -1382,7 +1417,7 @@ export default function FootprintChart() {
           </div>
         )}
         {allCandles.length > 0 && historyStatus === "loading" && (
-          <div className="history-chip">Loading candlesticks, then footprint…</div>
+          <div className="history-chip">Loading footprint…</div>
         )}
         {allCandles.length > 0 && (
           <div
