@@ -76,4 +76,11 @@ describe("price follow", () => {
     expect(anchorScrollToMaxPrice(90, 140, 145, tick, rowH)).toBe(90 + 5 * rowH);
     expect(anchorScrollToMaxPrice(90, Number.NaN, 145, tick, rowH)).toBe(90);
   });
+
+  it("lets a manual pan move into empty levels above the high and below the low", () => {
+    const totalH = 40 * rowH;
+    expect(clampPriceScroll(-80, totalH, plotH, 140)).toBe(-80);
+    expect(clampPriceScroll(totalH - plotH + 90, totalH, plotH, 140)).toBe(totalH - plotH + 90);
+    expect(clampPriceScroll(-200, totalH, plotH, 140)).toBe(-140);
+  });
 });

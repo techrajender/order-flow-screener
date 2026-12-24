@@ -127,7 +127,7 @@ button, select, input { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; padding-right: 8px; color: inherit; text-decoration: none; }
 .wordmark { display: inline-flex; align-items: center; gap: 9px; }
 .wordmark svg { flex: none; transition: transform 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
-.brand:hover .wordmark svg { transform: rotate(180deg); }
+.brand:hover .wordmark svg { transform: scale(1.06); }
 .wordmark-text { font-size: 16px; font-weight: 600; letter-spacing: -0.04em; color: var(--text-primary); }
 .wordmark-dot { color: var(--text-muted); }
 

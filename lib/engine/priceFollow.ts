@@ -16,11 +16,17 @@ export function anchorScrollToMaxPrice(
   return scrollY + ((maxPrice - prevMaxPrice) / tick) * rowH;
 }
 
-/** Keep the ladder filling the plot. A short ladder stays centred. */
-export function clampPriceScroll(scrollY: number, totalH: number, plotH: number): number {
+/** Keep the ladder filling the plot. A short ladder stays centred.
+ *  `emptyPad` lets a manual pan move into blank levels above the high or below the low. */
+export function clampPriceScroll(scrollY: number, totalH: number, plotH: number, emptyPad = 0): number {
   if (!(plotH > 0) || !Number.isFinite(scrollY)) return 0;
-  if (!(totalH > 0) || totalH <= plotH) return (Math.max(totalH, 0) - plotH) / 2;
-  return Math.min(Math.max(scrollY, 0), totalH - plotH);
+  const pad = Math.max(0, emptyPad);
+  if (!(totalH > 0) || totalH <= plotH) {
+    const centred = (Math.max(totalH, 0) - plotH) / 2;
+    if (!(pad > 0)) return centred;
+    return Math.min(Math.max(scrollY, centred - pad), centred + pad);
+  }
+  return Math.min(Math.max(scrollY, pad > 0 ? -pad : 0), totalH - plotH + pad);
 }
 
 export interface FollowPriceScroll {

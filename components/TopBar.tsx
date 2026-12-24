@@ -246,7 +246,7 @@ export default function TopBar() {
 
   return (
     <header className="topbar" ref={topbarRef}>
-      <Link className="brand" href="/" aria-label="orderflow home">
+      <Link className="brand" href="/" aria-label="rapoflow home">
         <Wordmark size={28} />
       </Link>
 

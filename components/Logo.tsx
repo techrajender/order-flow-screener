@@ -1,17 +1,22 @@
-// orderflow mark — a "split orb". The solid half is resting liquidity on one
-// side of the book; the bars on the other half are a volume profile stepping
-// out from the mid. Drawn on a 32-unit grid so it stays crisp from 16px up.
+// rapoflow mark — a bold R with a flow cut through the bowl, drawn on a
+// 32-unit grid so it stays crisp from 16px up.
 
 export function LogoMark({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (
     <svg viewBox="0 0 32 32" width={size} height={size} className={className} aria-hidden>
-      <circle cx="16" cy="16" r="15" fill="var(--accent, #d7f75b)" />
-      <path d="M16 4.5a11.5 11.5 0 0 0 0 23z" fill="var(--on-accent, #0a0b0d)" />
-      <g fill="var(--on-accent, #0a0b0d)">
-        <rect x="18.5" y="9" width="6" height="3.6" rx="1.8" />
-        <rect x="18.5" y="14.2" width="8" height="3.6" rx="1.8" />
-        <rect x="18.5" y="19.4" width="4" height="3.6" rx="1.8" />
-      </g>
+      <circle cx="16" cy="16" r="15" fill="var(--accent, #f5f5f7)" />
+      <path
+        d="M9.2 7.4h8.1c3.7 0 6.1 2.2 6.1 5.4 0 2.5-1.4 4.4-3.8 5.2l4.6 6.6h-4.3l-4.1-6.1h-2.4v6.1H9.2V7.4zm4.2 3.3v4.7h3.6c1.7 0 2.7-.9 2.7-2.35S18.7 10.7 17 10.7h-3.6z"
+        fill="var(--on-accent, #0a0a0b)"
+        fillRule="evenodd"
+      />
+      <path
+        d="M8.4 25.2c2.4-1.5 4.7-1.5 7.1 0s4.7 1.5 7.1 0"
+        fill="none"
+        stroke="var(--on-accent, #0a0a0b)"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -21,7 +26,7 @@ export function Wordmark({ size = 28 }: { size?: number }) {
     <span className="wordmark">
       <LogoMark size={size} />
       <span className="wordmark-text">
-        orderflow<span className="wordmark-dot">.</span>
+        rapoflow<span className="wordmark-dot">.</span>
       </span>
     </span>
   );

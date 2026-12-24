@@ -82,6 +82,7 @@ function levelDeltaChange(level: { price: number; delta: number }, prev: Footpri
   return level.delta - (prev?.levels.get(level.price)?.delta ?? 0);
 }
 const RIGHT_PAD = 28;
+const nearLiveEdge = (scrollX: number) => scrollX >= -0.5 && scrollX <= 0.5;
 const STRIP_W = 7; // OHLC strip at the left of each column
 
 const MODES: { value: FootprintMode; label: string; title: string }[] = [
@@ -117,6 +118,8 @@ const DRAG_THRESHOLD = 4;
 const ZOOM_STEP = 1.2;
 const clampTo = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, value));
 const clampNum = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+/** TradingView-style wheel zoom: scroll up zooms in, scroll down zooms out. */
+const wheelZoomFactor = (deltaY: number) => Math.exp(-clampNum(deltaY, -120, 120) * 0.0022);
 
 function textScale(size: ChartTextSize): number {
   return size === "small" ? 0.85 : size === "large" ? 1.2 : 1;
@@ -274,9 +277,11 @@ export default function FootprintChart() {
       // ── Scroll state ──
       const contentW = allCandles.length * colW + RIGHT_PAD;
       const maxScrollX = Math.max(0, contentW - plotW + 40);
+      // Leave room on the right so the live candle can move left into empty space.
+      const minScrollX = -Math.max(plotW * 0.45, colW * 6);
       view.maxScrollX = maxScrollX;
       if (view.followX) view.scrollX = 0;
-      view.scrollX = Math.min(Math.max(0, view.scrollX), maxScrollX);
+      view.scrollX = Math.min(Math.max(minScrollX, view.scrollX), maxScrollX);
       const lastCandle = allCandles[allCandles.length - 1];
       const lastPrice = ticker?.price ?? lastCandle.close;
       view.scrollY = anchorScrollToMaxPrice(view.scrollY, view.ladderMax, maxPrice, tick, rowH);
@@ -294,7 +299,7 @@ export default function FootprintChart() {
           liveLow: lastCandle.low,
         });
       } else {
-        view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH);
+        view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH, plotH * 0.5);
       }
 
       const colX = (index: number) => plotR - RIGHT_PAD - (allCandles.length - index) * colW + view.scrollX;
@@ -795,7 +800,9 @@ export default function FootprintChart() {
       ctx.font = monoFont(axisFont);
       ctx.textAlign = "right";
       ctx.fillStyle = p.textMuted;
-      for (let r = firstRow; r <= lastRow; r++) {
+      const axisFirst = Math.floor(view.scrollY / rowH);
+      const axisLast = Math.ceil((view.scrollY + plotH) / rowH);
+      for (let r = axisFirst; r <= axisLast; r++) {
         const price = maxPrice - r * tick;
         const index = Math.round(price / tick);
         if (index % labelEvery) continue;
@@ -970,34 +977,95 @@ export default function FootprintChart() {
     return onVenueLogosReady(redraw);
   }, [selectedVenues, redraw]);
 
-  // Wheel: scroll / zoom. Attached natively so preventDefault works.
+  const zoomTimeAt = useCallback((factor: number, anchorX: number | null) => {
+    const view = viewRef.current;
+    const layout = layoutRef.current;
+    const prev = view.colW;
+    const next = clampTo(prev * factor, COL_W);
+    if (next === prev) return;
+    if (!layout || view.followX || anchorX == null) {
+      view.scrollX *= next / prev;
+      view.colW = next;
+      return;
+    }
+    // Keep the candle under the cursor in place, as on TradingView.
+    const right = layout.plotR - RIGHT_PAD;
+    const anchor = right + view.scrollX - anchorX;
+    view.colW = next;
+    view.scrollX = anchorX - right + anchor * (next / prev);
+    view.followX = nearLiveEdge(view.scrollX);
+  }, []);
+
+  const zoomPriceAt = useCallback((factor: number, anchorY: number | null) => {
+    const view = viewRef.current;
+    const layout = layoutRef.current;
+    const prev = view.rowH;
+    const next = clampTo(prev * factor, ROW_H);
+    if (next === prev) return;
+    if (!layout || view.followY || anchorY == null) {
+      view.rowH = next;
+      return;
+    }
+    const row = (anchorY - layout.plotT + view.scrollY) / prev;
+    view.rowH = next;
+    view.scrollY = row * next - (anchorY - layout.plotT);
+  }, []);
+
+  // Wheel zooms like TradingView: plot wheel scales time around the cursor,
+  // price-axis wheel scales rows, and Shift+wheel still pans through history.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const view = viewRef.current;
-      if (e.ctrlKey || e.metaKey) {
-        view.rowH = clampTo(view.rowH * (e.deltaY > 0 ? 0.9 : 1.1), ROW_H);
-      } else if (e.altKey) {
-        view.colW = clampTo(view.colW * (e.deltaY > 0 ? 0.9 : 1.1), COL_W);
-        requestOlderHistory();
-      } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const layout = layoutRef.current;
+      const rect = el.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
         view.scrollX += e.shiftKey ? e.deltaY : -e.deltaX;
-        view.followX = view.scrollX <= 0;
+        view.followX = nearLiveEdge(view.scrollX);
         redraw();
         requestOlderHistory(true);
         return;
+      }
+      const factor = wheelZoomFactor(e.deltaY);
+      const zone = layout
+        ? (x > layout.plotR && y <= layout.plotB ? "price" : x >= layout.plotL && x <= layout.plotR && (y < layout.plotT || y > layout.plotB) ? "time" : "pan")
+        : "pan";
+      if (zone === "price" || e.altKey) {
+        zoomPriceAt(factor, y);
+      } else if (e.ctrlKey || e.metaKey) {
+        zoomTimeAt(factor, x);
+        zoomPriceAt(factor, y);
       } else {
-        view.scrollY += e.deltaY;
-        view.followY = false;
+        zoomTimeAt(factor, zone === "time" ? null : x);
       }
       redraw();
       requestOlderHistory();
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [containerRef, redraw, requestOlderHistory]);
+  }, [containerRef, redraw, requestOlderHistory, zoomPriceAt, zoomTimeAt]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]")) return;
+      if (e.key !== "+" && e.key !== "=" && e.key !== "-" && e.key !== "_") return;
+      e.preventDefault();
+      const layout = layoutRef.current;
+      const factor = e.key === "-" || e.key === "_" ? 1 / ZOOM_STEP : ZOOM_STEP;
+      const anchorX = layout ? (layout.plotL + layout.plotR) / 2 : null;
+      zoomTimeAt(factor, viewRef.current.followX ? null : anchorX);
+      redraw();
+      requestOlderHistory();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [containerRef, redraw, requestOlderHistory, zoomTimeAt]);
 
   const resetView = useCallback(() => {
     viewRef.current = { ...viewRef.current, followX: true, followY: true, scrollX: 0 };
@@ -1021,20 +1089,14 @@ export default function FootprintChart() {
   const refreshTitle = replaying ? "Exit the replay to reload chart data" : "Reload chart data";
 
   const zoomChart = useCallback((factor: number) => {
-    const view = viewRef.current;
     const layout = layoutRef.current;
-    const prevColW = view.colW;
-    view.colW = clampTo(view.colW * factor, COL_W);
-    view.scrollX *= view.colW / prevColW;
-    const plotH = layout ? layout.plotB - layout.plotT : 0;
-    const centerPrice = layout && !view.followY ? layout.yPrice(layout.plotT + plotH / 2) : null;
-    view.rowH = clampTo(view.rowH * factor, ROW_H);
-    if (layout && centerPrice != null) {
-      view.scrollY = ((layout.maxPrice - centerPrice) / layout.tick) * view.rowH + view.rowH / 2 - plotH / 2;
-    }
+    const anchorX = layout ? (layout.plotL + layout.plotR) / 2 : null;
+    const anchorY = layout ? (layout.plotT + layout.plotB) / 2 : null;
+    zoomTimeAt(factor, viewRef.current.followX ? null : anchorX);
+    zoomPriceAt(factor, anchorY);
     redraw();
     requestOlderHistory(false);
-  }, [redraw, requestOlderHistory]);
+  }, [redraw, requestOlderHistory, zoomPriceAt, zoomTimeAt]);
 
   const resetChart = useCallback(() => {
     viewRef.current = {
@@ -1073,7 +1135,7 @@ export default function FootprintChart() {
       } else {
         view.scrollX = drag.scrollX + (x - drag.x);
         view.scrollY = drag.scrollY - (y - drag.y);
-        view.followX = view.scrollX <= 0;
+        view.followX = nearLiveEdge(view.scrollX);
         if (Math.abs(y - drag.y) >= DRAG_THRESHOLD) view.followY = false;
       }
       hideTooltip();
@@ -1373,7 +1435,7 @@ export default function FootprintChart() {
           {ind.liquidations && marketType === "perpetual" && (
             <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short</span>
           )}
-          <span className="legend-hint">Drag to pan · Scroll left for earlier prints · Drag price or time axis to scale · ⌘/Ctrl / Alt+wheel zoom · Double-click to reset</span>
+          <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
         </div>
       }
     >

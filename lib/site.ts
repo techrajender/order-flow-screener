@@ -10,9 +10,9 @@ function resolveSiteUrl(): string {
 }
 
 export const SITE = {
-  name: "orderflow.",
-  title: "orderflow. — Real-time order flow terminal",
-  shortName: "orderflow",
+  name: "rapoflow.",
+  title: "rapoflow. — Real-time order flow terminal",
+  shortName: "rapoflow",
   description:
     "Open-source order flow terminal for crypto and FX: live footprint charts, VWAP, CVD, order book, depth, volume z-score and realized volatility.",
   url: resolveSiteUrl(),
