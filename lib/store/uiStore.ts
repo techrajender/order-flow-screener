@@ -99,7 +99,9 @@ export interface IndicatorSettings {
   textMinSize: ChartTextMinSize;
   textMaxSize: ChartTextMaxSize;
   liquidations: boolean; // liquidation bubbles on the footprint (perpetuals)
-  liquidationMaxAgeSec: number; // seconds before liquidation bubbles disappear (0 = always show)
+  liquidationMaxAgeSec: number; // legacy shared liquidation hide timer (0 = always show)
+  longLiquidationMaxAgeSec: number; // seconds before long liquidation bubbles disappear (0 = always show)
+  shortLiquidationMaxAgeSec: number; // seconds before short liquidation bubbles disappear (0 = always show)
   bigTrades: boolean; // big-print bubbles on the footprint
   bigTradeRatio: number; // 5 | 10 | 20 | 50 × the session average print
   bigTradeMaxAgeSec: number; // seconds before big-print bubbles disappear (0 = always show)
@@ -138,6 +140,8 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   textMaxSize: 22,
   liquidations: true,
   liquidationMaxAgeSec: 0,
+  longLiquidationMaxAgeSec: 0,
+  shortLiquidationMaxAgeSec: 0,
   bigTrades: true,
   bigTradeRatio: 10,
   bigTradeMaxAgeSec: 0,
@@ -154,7 +158,7 @@ export const ORDER_FLOW_INDICATOR_KEYS = [
   "sessionPoc", "valueArea", "valueAreaPct", "sessionHighLow", "pocColor",
   "imbalances", "imbalanceRatio", "stackedImbalances", "stackedLevels", "supportResistance",
   "candlePoc", "candlePocColor", "deltaChange",
-  "liquidations", "liquidationMaxAgeSec", "bigTrades", "bigTradeRatio", "bigTradeMaxAgeSec", "venueBadges",
+  "liquidations", "liquidationMaxAgeSec", "longLiquidationMaxAgeSec", "shortLiquidationMaxAgeSec", "bigTrades", "bigTradeRatio", "bigTradeMaxAgeSec", "venueBadges",
   "absorption", "icebergs",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
@@ -179,9 +183,16 @@ export const IMBALANCE_RATIO_PRESETS = [3, 5, 10, 15] as const;
 export const DEFAULT_CANDLE_POC_COLOR = "#1e40af";
 const STACKED_LEVELS = new Set([2, 3, 4, 5]);
 const BIG_TRADE_RATIOS = new Set([5, 10, 20, 50]);
-export const BIG_TRADE_AGE_PRESETS = [0, 5, 10, 30] as const; // seconds (0 = always show)
+export const BIG_TRADE_AGE_PRESETS = [0, 5, 10, 30, 60, 300] as const; // seconds (0 = always show)
 export const BIG_TRADE_AGE_MIN = 0;
-export const BIG_TRADE_AGE_MAX = 300;
+export const BIG_TRADE_AGE_MAX = 3600;
+
+export function formatBubbleAge(seconds: number): string {
+  if (seconds <= 0) return "Off";
+  if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600}h`;
+  if (seconds >= 60 && seconds % 60 === 0) return `${seconds / 60}m`;
+  return `${seconds}s`;
+}
 const TEXT_SIZES = new Set<ChartTextSize>(["small", "medium", "large"]);
 const TEXT_MIN_SET = new Set<number>(TEXT_MIN_SIZES);
 const TEXT_MAX_SET = new Set<number>(TEXT_MAX_SIZES);
@@ -199,7 +210,7 @@ export function clampImbalanceRatio(value: number): number {
   return Math.min(IMBALANCE_RATIO_MAX, Math.max(IMBALANCE_RATIO_MIN, rounded));
 }
 
-/** Keep big-print bubble auto-hide duration inside 0..300 whole seconds (0 = never hide). */
+/** Keep bubble auto-hide duration inside 0..3600 whole seconds (0 = never hide). */
 export function clampBigTradeMaxAgeSec(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_INDICATORS.bigTradeMaxAgeSec;
   return Math.min(BIG_TRADE_AGE_MAX, Math.max(BIG_TRADE_AGE_MIN, Math.round(value)));
@@ -224,6 +235,14 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   if (typeof raw.liquidationMaxAgeSec === "number" && Number.isFinite(raw.liquidationMaxAgeSec)) {
     next.liquidationMaxAgeSec = clampBigTradeMaxAgeSec(raw.liquidationMaxAgeSec);
   }
+  const hasLongAge = typeof raw.longLiquidationMaxAgeSec === "number" && Number.isFinite(raw.longLiquidationMaxAgeSec);
+  const hasShortAge = typeof raw.shortLiquidationMaxAgeSec === "number" && Number.isFinite(raw.shortLiquidationMaxAgeSec);
+  next.longLiquidationMaxAgeSec = hasLongAge
+    ? clampBigTradeMaxAgeSec(raw.longLiquidationMaxAgeSec as number)
+    : next.liquidationMaxAgeSec;
+  next.shortLiquidationMaxAgeSec = hasShortAge
+    ? clampBigTradeMaxAgeSec(raw.shortLiquidationMaxAgeSec as number)
+    : next.liquidationMaxAgeSec;
   if (typeof raw.textSize === "string" && TEXT_SIZES.has(raw.textSize as ChartTextSize)) next.textSize = raw.textSize as ChartTextSize;
   if (typeof raw.textMinSize === "number" && TEXT_MIN_SET.has(raw.textMinSize)) next.textMinSize = raw.textMinSize as ChartTextMinSize;
   if (typeof raw.textMaxSize === "number" && TEXT_MAX_SET.has(raw.textMaxSize)) next.textMaxSize = raw.textMaxSize as ChartTextMaxSize;
@@ -598,7 +617,11 @@ export const useUIStore = create<UIStore>()(
                 [key]:
                   key === "imbalanceRatio" && typeof value === "number"
                     ? clampImbalanceRatio(value)
-                    : (key === "bigTradeMaxAgeSec" || key === "liquidationMaxAgeSec") && typeof value === "number"
+                    : (key === "bigTradeMaxAgeSec" ||
+                        key === "liquidationMaxAgeSec" ||
+                        key === "longLiquidationMaxAgeSec" ||
+                        key === "shortLiquidationMaxAgeSec") &&
+                      typeof value === "number"
                       ? clampBigTradeMaxAgeSec(value)
                       : value,
               },

@@ -37,6 +37,8 @@ describe("indicator settings", () => {
       textMaxSize: 28,
       liquidations: false,
       liquidationMaxAgeSec: 15,
+      longLiquidationMaxAgeSec: 10,
+      shortLiquidationMaxAgeSec: 60,
       bigTrades: false,
       bigTradeRatio: 20,
       bigTradeMaxAgeSec: 10,
@@ -73,6 +75,8 @@ describe("indicator settings", () => {
       textMaxSize: 28,
       liquidations: false,
       liquidationMaxAgeSec: 15,
+      longLiquidationMaxAgeSec: 10,
+      shortLiquidationMaxAgeSec: 60,
       bigTrades: false,
       bigTradeRatio: 20,
       bigTradeMaxAgeSec: 10,
@@ -87,11 +91,15 @@ describe("indicator settings", () => {
   it("falls back to defaults for missing or invalid fields", () => {
     expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: "9", bigTradeMaxAgeSec: "10", liquidationMaxAgeSec: "10", vwapColor: "red", candlePocColor: "blue", textSize: "huge", textMinSize: 3, textMaxSize: 40 })).toEqual(DEFAULT_INDICATORS);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: -5 }).bigTradeMaxAgeSec).toBe(0);
-    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: 999 }).bigTradeMaxAgeSec).toBe(300);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: 9999 }).bigTradeMaxAgeSec).toBe(3600);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: 12.6 }).bigTradeMaxAgeSec).toBe(13);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: -5 }).liquidationMaxAgeSec).toBe(0);
-    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: 999 }).liquidationMaxAgeSec).toBe(300);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: 9999 }).liquidationMaxAgeSec).toBe(3600);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: 9.4 }).liquidationMaxAgeSec).toBe(9);
+    // Legacy shared liquidation timer seeds both long and short when new keys are absent.
+    const seeded = sanitizeIndicators({ liquidationMaxAgeSec: 30 });
+    expect(seeded.longLiquidationMaxAgeSec).toBe(30);
+    expect(seeded.shortLiquidationMaxAgeSec).toBe(30);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: "#1e40af" }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: null }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators(null)).toEqual(DEFAULT_INDICATORS);

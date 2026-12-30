@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { DEFAULT_CANDLE_POC_COLOR, useUIStore, type ChartTextSize, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
+import { DEFAULT_CANDLE_POC_COLOR, formatBubbleAge, useUIStore, type ChartTextSize, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
@@ -220,7 +220,7 @@ export default function FootprintChart() {
   const ind = useUIStore((s) => s.indicators);
   const bubbleNow =
     (ind.bigTrades && ind.bigTradeMaxAgeSec > 0) ||
-    (ind.liquidations && ind.liquidationMaxAgeSec > 0)
+    (ind.liquidations && (ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0))
       ? now
       : 0;
   const absorption = useUIStore((s) => s.absorption);
@@ -639,18 +639,20 @@ export default function FootprintChart() {
       }
 
       if (ind.liquidations && marketType === "perpetual" && liquidations.length) {
-        const maxAgeMs = ind.liquidationMaxAgeSec > 0 ? ind.liquidationMaxAgeSec * 1000 : 0;
-        const { visible, max } = collect(
-          liquidations,
-          (l) => !maxAgeMs || !bubbleNow || bubbleNow - l.timestamp <= maxAgeMs
-        );
+        const longMaxAgeMs = ind.longLiquidationMaxAgeSec > 0 ? ind.longLiquidationMaxAgeSec * 1000 : 0;
+        const shortMaxAgeMs = ind.shortLiquidationMaxAgeSec > 0 ? ind.shortLiquidationMaxAgeSec * 1000 : 0;
+        const maxAgeOf = (side: "long" | "short") => (side === "long" ? longMaxAgeMs : shortMaxAgeMs);
+        const { visible, max } = collect(liquidations, (l) => {
+          const maxAgeMs = maxAgeOf(l.side);
+          return !maxAgeMs || !bubbleNow || bubbleNow - l.timestamp <= maxAgeMs;
+        });
         for (const { item: liq, ci } of visible) {
           const { x, y } = place(liq.timestamp, liq.price, ci);
           if (!onScreen(x, y)) continue;
           const r = 3 + 11 * Math.sqrt(liq.quoteVolume / max);
           const color = liq.side === "long" ? p.sell : p.buy;
           ctx.save();
-          ctx.globalAlpha = bubbleFade(liq.timestamp, maxAgeMs);
+          ctx.globalAlpha = bubbleFade(liq.timestamp, maxAgeOf(liq.side));
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = withAlpha(color, r > 8 ? 0.42 : 0.3);
@@ -1567,10 +1569,18 @@ export default function FootprintChart() {
           )}
           {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
           {ind.bigTrades && (
-            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${ind.bigTradeMaxAgeSec}s` : ""}</span>
+            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.bigTradeMaxAgeSec)}` : ""}</span>
           )}
           {ind.liquidations && marketType === "perpetual" && (
-            <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short{ind.liquidationMaxAgeSec > 0 ? ` · ${ind.liquidationMaxAgeSec}s` : ""}</span>
+            <span>
+              <i className="lg lg-liq" style={{ background: "var(--sell)" }} />
+              <i className="lg lg-liq" style={{ background: "var(--buy)" }} />
+              Liquidations long / short
+              {(ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0) &&
+                (ind.longLiquidationMaxAgeSec === ind.shortLiquidationMaxAgeSec
+                  ? ` · ${formatBubbleAge(ind.longLiquidationMaxAgeSec)}`
+                  : ` · L:${formatBubbleAge(ind.longLiquidationMaxAgeSec)} S:${formatBubbleAge(ind.shortLiquidationMaxAgeSec)}`)}
+            </span>
           )}
           <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
         </div>
