@@ -1824,9 +1824,9 @@ function drawCandleColumn(
 
     const imb = ind.imbalances ? imbalanceForLevel(candle, level, ind.imbalanceRatio, imbOpt, tickSize) : null;
     if (showText) {
-      const ty = y + rowH / 2 + 0.5;
+      const ty = Math.round(y + rowH / 2);
       if (mode === "bidask") {
-        const mid = cellX + cellW / 2;
+        const mid = Math.round(cellX + cellW / 2);
         const bidText = formatCompact(level.bidVolume);
         const askText = formatCompact(level.askVolume);
         ctx.font = monoFont(fontSize, 400);
@@ -1849,7 +1849,7 @@ function drawCandleColumn(
         if (ctx.measureText(text).width <= cellW - 4) {
           ctx.textAlign = "center";
           ctx.fillStyle = signedMode ? (signedDelta >= 0 ? p.buy : p.sell) : intensity > 0.7 ? p.text : p.textSecondary;
-          ctx.fillText(text, cellX + cellW / 2, ty);
+          ctx.fillText(text, Math.round(cellX + cellW / 2), ty);
         }
       }
     }

@@ -267,6 +267,18 @@ describe("indicator settings", () => {
     expect(useUIStore.getState().supportResistanceStyle.completedBorderStyle).toBe("dotted");
   });
 
+  it("allows custom history candle limits clamped to 50..5116", () => {
+    useUIStore.getState().setActiveScript("BTCUSDT");
+    useUIStore.getState().setHistoryCandles(750);
+    expect(useUIStore.getState().historyCandles).toBe(750);
+    useUIStore.getState().setHistoryCandles(10);
+    expect(useUIStore.getState().historyCandles).toBe(50);
+    useUIStore.getState().setHistoryCandles(9999);
+    expect(useUIStore.getState().historyCandles).toBe(5116);
+    useUIStore.getState().resetChartIndicators();
+    expect(useUIStore.getState().historyCandles).toBe(2048);
+  });
+
   it("persists order flow, chart, and absorption settings across reloads and module reloads", async () => {
     const map = new Map<string, string>();
     const storage = {

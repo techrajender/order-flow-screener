@@ -4,7 +4,7 @@ import { applyTheme, type Theme } from "@/lib/theme";
 import type { HeatmapSettings, MarketType, PanelVisibility, ToolProfile, VenueSelection } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
 import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
-import { MAX_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
+import { DEFAULT_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
 import {
   DEFAULT_ABSORPTION,
   clampAbsorptionField,
@@ -306,7 +306,7 @@ function defaultScriptSettings(): ScriptSettings {
     imbalance: { ...DEFAULT_IMBALANCE },
     supportResistanceStyle: { ...DEFAULT_SR_STYLE },
     candleValueArea: { ...DEFAULT_CANDLE_VA },
-    historyCandles: MAX_CHART_CANDLES,
+    historyCandles: DEFAULT_CHART_CANDLES,
   };
 }
 
@@ -602,7 +602,7 @@ export const useUIStore = create<UIStore>()(
         maximizedPanel: null,
         defaultVenue: FACTORY_DEFAULT_EXCHANGE.venue,
         defaultMarketType: FACTORY_DEFAULT_EXCHANGE.marketType,
-        historyCandles: MAX_CHART_CANDLES,
+        historyCandles: DEFAULT_CHART_CANDLES,
         absorption: DEFAULT_ABSORPTION,
         imbalance: DEFAULT_IMBALANCE,
         supportResistanceStyle: DEFAULT_SR_STYLE,
@@ -666,7 +666,7 @@ export const useUIStore = create<UIStore>()(
             })
           ),
         resetIndicators: () => {
-          setChartCandleLimit(MAX_CHART_CANDLES);
+          setChartCandleLimit(DEFAULT_CHART_CANDLES);
           persistSet((state) => withScriptSnapshot(state, defaultScriptSettings(), false));
         },
         resetOrderFlowIndicators: () =>
@@ -688,7 +688,7 @@ export const useUIStore = create<UIStore>()(
             );
           }),
         resetChartIndicators: () => {
-          setChartCandleLimit(MAX_CHART_CANDLES);
+          setChartCandleLimit(DEFAULT_CHART_CANDLES);
           persistSet((state) => {
             const next: IndicatorSettings = { ...state.indicators };
             for (const key of CHART_INDICATOR_KEYS) {
@@ -698,7 +698,7 @@ export const useUIStore = create<UIStore>()(
               state,
               {
                 indicators: next,
-                historyCandles: MAX_CHART_CANDLES,
+                historyCandles: DEFAULT_CHART_CANDLES,
               },
               false
             );

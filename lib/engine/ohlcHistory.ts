@@ -7,18 +7,22 @@
 import { TIMEFRAME_MS } from "@/lib/engine/orderFlowEngine";
 import type { FootprintCandle, Timeframe } from "@/lib/types/market";
 
+/** Minimum user-configurable chart-candle history limit. */
+export const MIN_CHART_CANDLES = 50;
+/** Default chart-candle history limit on first load / reset. */
+export const DEFAULT_CHART_CANDLES = 2048;
 /** Hard ceiling for chart columns and full bid × ask footprint ladders. */
-export const MAX_CHART_CANDLES = 2048;
+export const MAX_CHART_CANDLES = 5116;
 /** Footprint ladders follow the selected history-candle limit, up to the chart ceiling. */
 export const MAX_FOOTPRINT_CANDLES = MAX_CHART_CANDLES;
-export const HISTORY_CANDLE_OPTIONS = [500, 1000, 1500, 2048] as const;
-export type HistoryCandleLimit = (typeof HISTORY_CANDLE_OPTIONS)[number];
+export const HISTORY_CANDLE_OPTIONS = [500, 1000, 2048, 5116] as const;
+export type HistoryCandleLimit = number;
 
-const HISTORY_CANDLE_SET = new Set<number>(HISTORY_CANDLE_OPTIONS);
-let chartCandleLimit: HistoryCandleLimit = MAX_CHART_CANDLES;
+let chartCandleLimit: HistoryCandleLimit = DEFAULT_CHART_CANDLES;
 
 export function sanitizeHistoryCandles(value: unknown): HistoryCandleLimit {
-  return typeof value === "number" && HISTORY_CANDLE_SET.has(value) ? (value as HistoryCandleLimit) : MAX_CHART_CANDLES;
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_CHART_CANDLES;
+  return Math.min(MAX_CHART_CANDLES, Math.max(MIN_CHART_CANDLES, Math.round(value)));
 }
 
 export function getChartCandleLimit(): HistoryCandleLimit {

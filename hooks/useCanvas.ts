@@ -75,24 +75,32 @@ export function withAlpha(color: string, alpha: number): string {
 const MONO_FONT_FALLBACK = '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 const UI_FONT_FALLBACK = 'Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 
+let cachedMonoFont: string | null = null;
+let cachedUiFont: string | null = null;
+
 function cssFont(variable: string, fallback: string): string {
   if (typeof document === "undefined") return fallback;
   return getComputedStyle(document.documentElement).getPropertyValue(variable).trim() || fallback;
 }
 
 export function monoFontFamily(): string {
-  return cssFont("--font-mono", MONO_FONT_FALLBACK);
+  if (typeof document === "undefined") return MONO_FONT_FALLBACK;
+  if (!cachedMonoFont) cachedMonoFont = cssFont("--font-mono", MONO_FONT_FALLBACK);
+  return cachedMonoFont;
 }
 
 export function uiFontFamily(): string {
-  return cssFont("--font-ui", UI_FONT_FALLBACK);
+  if (typeof document === "undefined") return UI_FONT_FALLBACK;
+  if (!cachedUiFont) cachedUiFont = cssFont("--font-ui", UI_FONT_FALLBACK);
+  return cachedUiFont;
 }
 
 export const MONO_FONT = MONO_FONT_FALLBACK;
 export const UI_FONT = UI_FONT_FALLBACK;
 
 export function monoFont(size: number, weight = 400): string {
-  return `${weight} ${size}px ${monoFontFamily()}`;
+  const px = size >= 7 ? Math.round(size) : Math.round(size * 2) / 2;
+  return `${weight} ${px}px ${monoFontFamily()}`;
 }
 
 // ─── useCanvas ───────────────────────────────────────────────────
@@ -117,8 +125,8 @@ export function useCanvas(draw: DrawFn) {
     if (!canvas || width <= 0 || height <= 0) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Use the exact backing-store ratio so fractional DPI scaling (125%, 150%) stays razor-sharp.
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
     drawRef.current(ctx, width, height, readPalette());
   }, []);

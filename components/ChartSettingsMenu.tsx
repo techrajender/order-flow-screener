@@ -1,6 +1,7 @@
 "use client";
 
-import { HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES } from "@/lib/engine/ohlcHistory";
+import { useState } from "react";
+import { DEFAULT_CHART_CANDLES, HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES, MIN_CHART_CANDLES, sanitizeHistoryCandles } from "@/lib/engine/ohlcHistory";
 import {
   CHART_INDICATOR_KEYS,
   DEFAULT_INDICATORS,
@@ -22,6 +23,75 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
+function HistoryCandlesControl({ value, onChange }: { value: number; onChange: (limit: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  const [committed, setCommitted] = useState(String(value));
+  if (String(value) !== committed) {
+    setCommitted(String(value));
+    setDraft(String(value));
+  }
+
+  const commit = (raw: string) => {
+    const parsed = Number(raw.replaceAll(",", "").trim());
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const next = sanitizeHistoryCandles(parsed);
+    onChange(next);
+    setDraft(String(next));
+  };
+
+  return (
+    <div className="menu-row menu-row-stack">
+      <div className="ratio-controls">
+        <span>History candles</span>
+        <div className="stepper">
+          <button
+            type="button"
+            aria-label="Decrease history candles"
+            disabled={value <= MIN_CHART_CANDLES}
+            onClick={() => onChange(sanitizeHistoryCandles(value - 50))}
+          >
+            −
+          </button>
+          <label className="stepper-value">
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="Custom history candles"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={() => commit(draft)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commit(draft);
+                }
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            aria-label="Increase history candles"
+            disabled={value >= MAX_CHART_CANDLES}
+            onClick={() => onChange(sanitizeHistoryCandles(value + 50))}
+          >
+            +
+          </button>
+        </div>
+      </div>
+      <Segmented
+        size="xs"
+        value={value}
+        onChange={onChange}
+        options={HISTORY_CANDLE_OPTIONS.map((n) => ({ value: n, label: n.toLocaleString() }))}
+        ariaLabel="Maximum candles to load"
+      />
+    </div>
+  );
+}
+
 /** Chart appearance, layout, text scaling, and history settings (separate from Order Flow analytics). */
 export default function ChartSettingsMenu() {
   const ind = useUIStore((s) => s.indicators);
@@ -37,7 +107,7 @@ export default function ChartSettingsMenu() {
   const changed = CHART_INDICATOR_KEYS.filter((key) => {
     if (!ind.scaleTextWithZoom && (key === "textSize" || key === "textMinSize" || key === "textMaxSize")) return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
-  }).length + (historyCandles !== MAX_CHART_CANDLES ? 1 : 0);
+  }).length + (historyCandles !== DEFAULT_CHART_CANDLES ? 1 : 0);
 
   return (
     <Menu
@@ -104,15 +174,7 @@ export default function ChartSettingsMenu() {
         </MenuSection>
 
         <MenuSection title="Data" collapsible>
-          <Row label="History candles">
-            <Segmented
-              size="xs"
-              value={historyCandles}
-              onChange={setHistoryCandles}
-              options={HISTORY_CANDLE_OPTIONS.map((n) => ({ value: n, label: n.toLocaleString() }))}
-              ariaLabel="Maximum candles to load"
-            />
-          </Row>
+          <HistoryCandlesControl value={historyCandles} onChange={setHistoryCandles} />
         </MenuSection>
 
         <div className="menu-footer">
