@@ -21,13 +21,17 @@ import {
 } from "@/lib/engine/imbalance";
 import {
   DEFAULT_CANDLE_VA,
+  CANDLE_VA_BORDER_COLOR_MODES,
   CANDLE_VA_BORDER_STYLES,
+  CANDLE_VA_COLOR_MODES,
   clampCandleVaBorderWidth,
   clampCandleVaOpacity,
   clampCandleVaPct,
   sameCandleVaOptions,
   sanitizeCandleVa,
+  type CandleVaBorderColorMode,
   type CandleVaBorderStyle,
+  type CandleVaColorMode,
   type CandleValueAreaOptions,
 } from "@/lib/engine/candleValueArea";
 
@@ -615,11 +619,24 @@ export const useUIStore = create<UIStore>()(
             else if (key === "opacity") next.opacity = clampCandleVaOpacity(value);
             else if (key === "borderOpacity") next.borderOpacity = clampCandleVaOpacity(value, DEFAULT_CANDLE_VA.borderOpacity);
             else if (key === "enabled") next.enabled = Boolean(value);
-            else if (key === "borderStyle") {
+            else if (key === "colorMode") {
+              next.colorMode =
+                typeof value === "string" && (CANDLE_VA_COLOR_MODES as readonly string[]).includes(value)
+                  ? (value as CandleVaColorMode)
+                  : DEFAULT_CANDLE_VA.colorMode;
+              // Auto-select the matching border colour mode (Candle -> Candle, Delta -> Delta, Custom -> Custom).
+              next.borderColorMode = next.colorMode;
+              next.borderColor = null;
+            } else if (key === "borderStyle") {
               next.borderStyle =
                 typeof value === "string" && (CANDLE_VA_BORDER_STYLES as readonly string[]).includes(value)
                   ? (value as CandleVaBorderStyle)
                   : DEFAULT_CANDLE_VA.borderStyle;
+            } else if (key === "borderColorMode") {
+              next.borderColorMode =
+                typeof value === "string" && (CANDLE_VA_BORDER_COLOR_MODES as readonly string[]).includes(value)
+                  ? (value as CandleVaBorderColorMode)
+                  : DEFAULT_CANDLE_VA.borderColorMode;
             } else if (key === "borderWidth") next.borderWidth = clampCandleVaBorderWidth(value);
             else if (key === "borderColor") {
               next.borderColor =

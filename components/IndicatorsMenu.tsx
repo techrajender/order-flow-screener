@@ -25,7 +25,9 @@ import {
   CANDLE_VA_PCT_LIMITS,
   CANDLE_VA_PCT_PRESETS,
   DEFAULT_CANDLE_VA,
+  type CandleVaBorderColorMode,
   type CandleVaBorderStyle,
+  type CandleVaColorMode,
 } from "@/lib/engine/candleValueArea";
 import {
   DEFAULT_CANDLE_POC_COLOR,
@@ -52,6 +54,7 @@ function Swatches({
   fallback,
   allowTheme = true,
   allowCustomPicker = false,
+  showPalette = true,
   opacity,
   onOpacityChange,
   opacityLabel,
@@ -62,6 +65,7 @@ function Swatches({
   fallback: string;
   allowTheme?: boolean;
   allowCustomPicker?: boolean;
+  showPalette?: boolean;
   opacity?: number;
   onOpacityChange?: (opacity: number) => void;
   opacityLabel?: string;
@@ -73,41 +77,43 @@ function Swatches({
   const opacityPct = hasOpacity ? Math.round(opacity * 100) : 100;
   return (
     <div className={hasOpacity ? "menu-row menu-row-stack" : "menu-row"}>
-      <div className={hasOpacity ? "ratio-controls" : undefined} style={hasOpacity ? undefined : { display: "contents" }}>
-        <span>{label}</span>
-        <div className="swatches" role="radiogroup" aria-label={label}>
-          {colors.map((color) => (
-            <button
-              key={color ?? "theme"}
-              type="button"
-              role="radio"
-              aria-checked={value === color}
-              aria-label={color ?? "Theme default"}
-              title={color ?? "Theme default"}
-              className={`swatch ${value === color ? "is-active" : ""} ${color === null ? "is-theme" : ""}`}
-              style={{ background: color ?? fallback }}
-              onClick={() => onChange(color)}
-            />
-          ))}
-          {allowCustomPicker && (
-            <label
-              className={`swatch swatch-picker ${isCustomColor ? "is-active" : ""}`}
-              style={{ background: isCustomColor ? pickerValue : undefined }}
-              title="Pick custom colour"
-            >
-              <input
-                type="color"
-                aria-label={`Custom ${label.toLowerCase()}`}
-                value={pickerValue}
-                onChange={(event) => onChange(event.target.value)}
+      {showPalette && (
+        <div className={hasOpacity ? "ratio-controls" : undefined} style={hasOpacity ? undefined : { display: "contents" }}>
+          <span>{label}</span>
+          <div className="swatches" role="radiogroup" aria-label={label}>
+            {colors.map((color) => (
+              <button
+                key={color ?? "theme"}
+                type="button"
+                role="radio"
+                aria-checked={value === color}
+                aria-label={color ?? "Theme default"}
+                title={color ?? "Theme default"}
+                className={`swatch ${value === color ? "is-active" : ""} ${color === null ? "is-theme" : ""}`}
+                style={{ background: color ?? fallback }}
+                onClick={() => onChange(color)}
               />
-            </label>
-          )}
+            ))}
+            {allowCustomPicker && (
+              <label
+                className={`swatch swatch-picker ${isCustomColor ? "is-active" : ""}`}
+                style={{ background: isCustomColor ? pickerValue : undefined }}
+                title="Pick custom colour"
+              >
+                <input
+                  type="color"
+                  aria-label={`Custom ${label.toLowerCase()}`}
+                  value={pickerValue}
+                  onChange={(event) => onChange(event.target.value)}
+                />
+              </label>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {hasOpacity && (
         <div className="opacity-control opacity-control-full">
-          <span>Opacity</span>
+          <span>{showPalette ? "Opacity" : `${label} opacity`}</span>
           <input
             type="range"
             min={Math.round(CANDLE_VA_OPACITY_LIMITS.min * 100)}
@@ -444,12 +450,27 @@ export default function IndicatorsMenu() {
                   />
                 </div>
               </div>
+              <div className="menu-row menu-row-stack">
+                <span>Colour by</span>
+                <Segmented<CandleVaColorMode>
+                  size="xs"
+                  value={candleVa.colorMode}
+                  onChange={(v) => setCandleVa("colorMode", v)}
+                  options={[
+                    { value: "candle", label: "Candle" },
+                    { value: "delta", label: "Delta" },
+                    { value: "custom", label: "Custom" },
+                  ]}
+                  ariaLabel="Candle value area colour mode"
+                />
+              </div>
               <Swatches
                 label="Colour"
                 value={candleVa.color}
                 onChange={(v) => setCandleVa("color", v)}
                 fallback="var(--poc)"
                 allowCustomPicker
+                showPalette={candleVa.colorMode === "custom"}
                 opacity={candleVa.opacity}
                 onOpacityChange={(v) => setCandleVa("opacity", v)}
                 opacityLabel="Candle value area opacity"
@@ -480,12 +501,28 @@ export default function IndicatorsMenu() {
                       ariaLabel="Candle value area border width"
                     />
                   </Row>
+                  <div className="menu-row menu-row-stack">
+                    <span>Border colour by</span>
+                    <Segmented<CandleVaBorderColorMode>
+                      size="xs"
+                      value={candleVa.borderColorMode}
+                      onChange={(v) => setCandleVa("borderColorMode", v)}
+                      options={[
+                        { value: "same", label: "Same" },
+                        { value: "candle", label: "Candle" },
+                        { value: "delta", label: "Delta" },
+                        { value: "custom", label: "Custom" },
+                      ]}
+                      ariaLabel="Candle value area border colour mode"
+                    />
+                  </div>
                   <Swatches
-                    label="Border colour"
+                    label="Border"
                     value={candleVa.borderColor}
                     onChange={(v) => setCandleVa("borderColor", v)}
                     fallback={candleVa.color ?? "var(--poc)"}
                     allowCustomPicker
+                    showPalette={candleVa.borderColorMode === "custom"}
                     opacity={candleVa.borderOpacity}
                     onOpacityChange={(v) => setCandleVa("borderOpacity", v)}
                     opacityLabel="Candle value area border opacity"

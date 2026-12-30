@@ -15,7 +15,7 @@ import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
 import { imbalanceForLevel, stackedRuns, stackedZones, type ImbalanceOptions } from "@/lib/engine/imbalance";
-import { computeCandleValueArea } from "@/lib/engine/candleValueArea";
+import { computeCandleValueArea, resolveCandleVaBorderColor, resolveCandleVaColor } from "@/lib/engine/candleValueArea";
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
@@ -416,7 +416,7 @@ export default function FootprintChart() {
         const showVaFill = candleVa.enabled && candleVa.opacity > 0;
         const showVaBorder = candleVa.enabled && candleVa.borderStyle !== "none" && candleVa.borderOpacity > 0;
         const va = showVaFill || showVaBorder ? computeCandleValueArea(candle, candleVa.pct) : null;
-        const vaColor = candleVa.color ?? pocColor;
+        const vaColor = va ? resolveCandleVaColor(candle, candleVa, p, pocColor) : pocColor;
         const vaX = x + (colW >= 12 ? 2 : 0);
         const vaW = Math.max(1, colW - (colW >= 12 ? 4 : 0));
         if (va && showVaFill) {
@@ -434,7 +434,7 @@ export default function FootprintChart() {
           const yTop = priceY(va.vah);
           const yBot = priceY(va.val) + rowH;
           if (yBot >= plotT && yTop <= plotB) {
-            const borderColor = candleVa.borderColor ?? vaColor;
+            const borderColor = resolveCandleVaBorderColor(candle, candleVa, vaColor, p);
             const lw = candleVa.borderWidth;
             const half = lw / 2;
             ctx.strokeStyle = withAlpha(borderColor, candleVa.borderOpacity);
@@ -1528,7 +1528,11 @@ export default function FootprintChart() {
         <div className="footprint-legend">
           {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}
           {(ind.sessionPoc || ind.valueArea) && <span><i className="lg" style={{ background: ind.pocColor ?? "var(--poc)" }} />POC / VA {Math.round(ind.valueAreaPct * 100)}%</span>}
-          {candleVa.enabled && <span><i className="lg" style={{ background: candleVa.color ?? ind.pocColor ?? "var(--poc)", opacity: Math.max(0.25, Math.min(1, candleVa.opacity + 0.35)) }} />Candle VA {candleVa.pct}%</span>}
+          {candleVa.enabled && (
+            candleVa.colorMode === "custom"
+              ? <span><i className="lg" style={{ background: candleVa.color ?? ind.pocColor ?? "var(--poc)", opacity: Math.max(0.25, Math.min(1, candleVa.opacity + 0.35)) }} />Candle VA {candleVa.pct}%</span>
+              : <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Candle VA {candleVa.pct}% ({candleVa.colorMode})</span>
+          )}
           {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
           {ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
           {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}

@@ -150,19 +150,23 @@ describe("indicator settings", () => {
   it("persists candle value area settings per script and resets cleanly", () => {
     useUIStore.getState().setActiveScript("BTCUSDT");
     useUIStore.getState().setCandleValueArea("pct", 65);
+    useUIStore.getState().setCandleValueArea("colorMode", "delta");
     useUIStore.getState().setCandleValueArea("color", "#ff5c74");
     useUIStore.getState().setCandleValueArea("opacity", 0.4);
     useUIStore.getState().setCandleValueArea("borderStyle", "dashed");
     useUIStore.getState().setCandleValueArea("borderWidth", 3);
+    useUIStore.getState().setCandleValueArea("borderColorMode", "custom");
     useUIStore.getState().setCandleValueArea("borderColor", "#2fd897");
     useUIStore.getState().setCandleValueArea("borderOpacity", 0.8);
     expect(useUIStore.getState().candleValueArea).toEqual({
       enabled: true,
       pct: 65,
+      colorMode: "delta",
       color: "#ff5c74",
       opacity: 0.4,
       borderStyle: "dashed",
       borderWidth: 3,
+      borderColorMode: "custom",
       borderColor: "#2fd897",
       borderOpacity: 0.8,
     });
@@ -172,15 +176,29 @@ describe("indicator settings", () => {
 
     useUIStore.getState().setActiveScript("BTCUSDT");
     expect(useUIStore.getState().candleValueArea.pct).toBe(65);
+    expect(useUIStore.getState().candleValueArea.colorMode).toBe("delta");
     expect(useUIStore.getState().candleValueArea.color).toBe("#ff5c74");
     expect(useUIStore.getState().candleValueArea.opacity).toBe(0.4);
     expect(useUIStore.getState().candleValueArea.borderStyle).toBe("dashed");
     expect(useUIStore.getState().candleValueArea.borderWidth).toBe(3);
+    expect(useUIStore.getState().candleValueArea.borderColorMode).toBe("custom");
     expect(useUIStore.getState().candleValueArea.borderColor).toBe("#2fd897");
     expect(useUIStore.getState().candleValueArea.borderOpacity).toBe(0.8);
 
     useUIStore.getState().resetCandleValueArea();
     expect(useUIStore.getState().candleValueArea).toEqual(DEFAULT_CANDLE_VA);
+
+    // Switching Colour by auto-selects the matching border colour mode.
+    useUIStore.getState().setCandleValueArea("borderColorMode", "custom");
+    useUIStore.getState().setCandleValueArea("borderColor", "#ff5c74");
+    useUIStore.getState().setCandleValueArea("colorMode", "delta");
+    expect(useUIStore.getState().candleValueArea.borderColorMode).toBe("delta");
+    expect(useUIStore.getState().candleValueArea.borderColor).toBeNull();
+    useUIStore.getState().setCandleValueArea("colorMode", "candle");
+    expect(useUIStore.getState().candleValueArea.borderColorMode).toBe("candle");
+    useUIStore.getState().setCandleValueArea("colorMode", "custom");
+    expect(useUIStore.getState().candleValueArea.borderColorMode).toBe("custom");
+    expect(useUIStore.getState().candleValueArea.borderColor).toBeNull();
   });
 
   it("persists order flow, chart, and absorption settings across reloads and module reloads", async () => {

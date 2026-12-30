@@ -4,6 +4,8 @@ import {
   clampCandleVaOpacity,
   clampCandleVaPct,
   computeCandleValueArea,
+  resolveCandleVaBorderColor,
+  resolveCandleVaColor,
   sanitizeCandleVa,
 } from "@/lib/engine/candleValueArea";
 import { applyTradeToCandle, createEmptyCandle } from "@/lib/engine/orderFlowEngine";
@@ -70,23 +72,30 @@ describe("candleValueArea", () => {
       sanitizeCandleVa({
         enabled: false,
         pct: 75.2,
+        colorMode: "delta",
         color: "#12ab34",
         opacity: 0.44,
         borderStyle: "dashed",
         borderWidth: 2,
+        borderColorMode: "custom",
         borderColor: "#ff5c74",
         borderOpacity: 0.72,
       })
     ).toEqual({
       enabled: false,
       pct: 75,
+      colorMode: "delta",
       color: "#12ab34",
       opacity: 0.45,
       borderStyle: "dashed",
       borderWidth: 2,
+      borderColorMode: "custom",
       borderColor: "#ff5c74",
       borderOpacity: 0.7,
     });
+    // Legacy entries with borderColor set but no borderColorMode inherit the body colour mode.
+    expect(sanitizeCandleVa({ borderColor: "#2fd897" }).borderColorMode).toBe("candle");
+    expect(sanitizeCandleVa({ colorMode: "delta", borderColor: "#2fd897" }).borderColorMode).toBe("delta");
     expect(sanitizeCandleVa({ color: null, borderStyle: "dotted", borderColor: null })).toEqual({
       ...DEFAULT_CANDLE_VA,
       color: null,
@@ -94,7 +103,27 @@ describe("candleValueArea", () => {
       borderColor: null,
     });
     expect(
-      sanitizeCandleVa({ enabled: "no", pct: NaN, color: "red", opacity: "hi", borderStyle: "zigzag", borderWidth: "big", borderColor: "blue" })
+      sanitizeCandleVa({ enabled: "no", pct: NaN, colorMode: "rainbow", color: "red", opacity: "hi", borderStyle: "zigzag", borderWidth: "big", borderColorMode: "rainbow", borderColor: "blue" })
     ).toEqual(DEFAULT_CANDLE_VA);
+  });
+
+  test("resolves green/red VA colour from candle direction, delta, or custom colour", () => {
+    const palette = { buy: "#1fc796", sell: "#f2545b" };
+    // Bullish candle (close > open) with negative delta.
+    const candle = { open: 100, close: 110, delta: -5 };
+    expect(resolveCandleVaColor(candle, { colorMode: "candle", color: "#4f8cff" }, palette, "#f4c544")).toBe("#1fc796");
+    expect(resolveCandleVaColor(candle, { colorMode: "delta", color: "#4f8cff" }, palette, "#f4c544")).toBe("#f2545b");
+    expect(resolveCandleVaColor(candle, { colorMode: "custom", color: "#a68bff" }, palette, "#f4c544")).toBe("#a68bff");
+    expect(resolveCandleVaColor(candle, { colorMode: "custom", color: null }, palette, "#f4c544")).toBe("#f4c544");
+    // Bearish candle (close < open) with positive delta.
+    const bearish = { open: 110, close: 100, delta: 8 };
+    expect(resolveCandleVaColor(bearish, { colorMode: "candle", color: "#4f8cff" }, palette, "#f4c544")).toBe("#f2545b");
+    expect(resolveCandleVaColor(bearish, { colorMode: "delta", color: "#4f8cff" }, palette, "#f4c544")).toBe("#1fc796");
+
+    // Border colour mode: follow body ("same"), candle, delta, or custom.
+    expect(resolveCandleVaBorderColor(candle, { borderColorMode: "same", borderColor: "#a68bff" }, "#1fc796", palette)).toBe("#1fc796");
+    expect(resolveCandleVaBorderColor(candle, { borderColorMode: "delta", borderColor: "#a68bff" }, "#1fc796", palette)).toBe("#f2545b");
+    expect(resolveCandleVaBorderColor(candle, { borderColorMode: "candle", borderColor: null }, "#f2545b", palette)).toBe("#1fc796");
+    expect(resolveCandleVaBorderColor(candle, { borderColorMode: "custom", borderColor: "#a68bff" }, "#1fc796", palette)).toBe("#a68bff");
   });
 });
