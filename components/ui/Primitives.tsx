@@ -291,11 +291,40 @@ export function MenuCheckbox({
   );
 }
 
-export function MenuSection({ title, children }: { title: string; children: ReactNode }) {
+export function MenuSection({
+  title,
+  collapsible = false,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  if (!collapsible) {
+    return (
+      <div className="menu-section">
+        <div className="menu-section-title">{title}</div>
+        {children}
+      </div>
+    );
+  }
   return (
-    <div className="menu-section">
-      <div className="menu-section-title">{title}</div>
-      {children}
+    <div className={`menu-section is-collapsible ${open ? "is-open" : ""}`}>
+      <button
+        type="button"
+        className="menu-section-title menu-section-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>{title}</span>
+        <span className="menu-chevron" aria-hidden>
+          <Icon.Chevron />
+        </span>
+      </button>
+      {open && <div className="menu-section-body">{children}</div>}
     </div>
   );
 }

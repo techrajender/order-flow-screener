@@ -648,6 +648,12 @@ export default function FootprintChart() {
         ctx.font = monoFont(fontSize);
       };
 
+      // Measure live auto-hide age with the browser arrival clock (`localTimestamp`)
+      // so PC vs exchange clock skew cannot hide liquidations/big prints early or keep them stuck.
+      const eventAgeTime = (item: { timestamp: number; localTimestamp?: number }) =>
+        replaying ? item.timestamp : item.localTimestamp && item.localTimestamp > 0 ? item.localTimestamp : item.timestamp;
+      const isBubbleAlive = (item: { timestamp: number; localTimestamp?: number }, maxAgeMs: number) =>
+        !(maxAgeMs > 0) || (bubbleNow > 0 && bubbleNow - eventAgeTime(item) <= maxAgeMs);
       const bubbleFade = (timestamp: number, maxAgeMs: number) => {
         if (!(maxAgeMs > 0) || !(bubbleNow > 0)) return 1;
         const fadeWindow = Math.min(2000, maxAgeMs * 0.25);
@@ -659,7 +665,7 @@ export default function FootprintChart() {
         const maxAgeMs = ind.bigTradeMaxAgeSec > 0 ? ind.bigTradeMaxAgeSec * 1000 : 0;
         const { visible, max } = collect(
           bigTrades,
-          (t) => t.ratio >= ind.bigTradeRatio && (!maxAgeMs || !bubbleNow || bubbleNow - t.timestamp <= maxAgeMs)
+          (t) => t.ratio >= ind.bigTradeRatio && isBubbleAlive(t, maxAgeMs)
         );
         for (const { item: trade, ci } of visible) {
           const { x, y } = place(trade.timestamp, trade.price, ci);
@@ -667,7 +673,7 @@ export default function FootprintChart() {
           const r = 3 + 10 * Math.sqrt(trade.quoteVolume / max);
           const color = trade.side === "buy" ? p.buy : p.sell;
           ctx.save();
-          ctx.globalAlpha = bubbleFade(trade.timestamp, maxAgeMs);
+          ctx.globalAlpha = bubbleFade(eventAgeTime(trade), maxAgeMs);
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = withAlpha(color, 0.5);
@@ -682,17 +688,14 @@ export default function FootprintChart() {
         const longMaxAgeMs = ind.longLiquidationMaxAgeSec > 0 ? ind.longLiquidationMaxAgeSec * 1000 : 0;
         const shortMaxAgeMs = ind.shortLiquidationMaxAgeSec > 0 ? ind.shortLiquidationMaxAgeSec * 1000 : 0;
         const maxAgeOf = (side: "long" | "short") => (side === "long" ? longMaxAgeMs : shortMaxAgeMs);
-        const { visible, max } = collect(liquidations, (l) => {
-          const maxAgeMs = maxAgeOf(l.side);
-          return !maxAgeMs || !bubbleNow || bubbleNow - l.timestamp <= maxAgeMs;
-        });
+        const { visible, max } = collect(liquidations, (l) => isBubbleAlive(l, maxAgeOf(l.side)));
         for (const { item: liq, ci } of visible) {
           const { x, y } = place(liq.timestamp, liq.price, ci);
           if (!onScreen(x, y)) continue;
           const r = 3 + 11 * Math.sqrt(liq.quoteVolume / max);
           const color = liq.side === "long" ? p.sell : p.buy;
           ctx.save();
-          ctx.globalAlpha = bubbleFade(liq.timestamp, maxAgeOf(liq.side));
+          ctx.globalAlpha = bubbleFade(eventAgeTime(liq), maxAgeOf(liq.side));
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = withAlpha(color, r > 8 ? 0.42 : 0.3);
@@ -1060,7 +1063,7 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);

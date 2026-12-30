@@ -150,8 +150,8 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   textMaxSize: 22,
   liquidations: true,
   liquidationMaxAgeSec: 0,
-  longLiquidationMaxAgeSec: 0,
-  shortLiquidationMaxAgeSec: 0,
+  longLiquidationMaxAgeSec: 30,
+  shortLiquidationMaxAgeSec: 30,
   bigTrades: true,
   bigTradeRatio: 10,
   bigTradeMaxAgeSec: 0,
@@ -244,17 +244,22 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   if (typeof raw.bigTradeMaxAgeSec === "number" && Number.isFinite(raw.bigTradeMaxAgeSec)) {
     next.bigTradeMaxAgeSec = clampBigTradeMaxAgeSec(raw.bigTradeMaxAgeSec);
   }
-  if (typeof raw.liquidationMaxAgeSec === "number" && Number.isFinite(raw.liquidationMaxAgeSec)) {
-    next.liquidationMaxAgeSec = clampBigTradeMaxAgeSec(raw.liquidationMaxAgeSec);
+  const hasLegacyAge = typeof raw.liquidationMaxAgeSec === "number" && Number.isFinite(raw.liquidationMaxAgeSec);
+  if (hasLegacyAge) {
+    next.liquidationMaxAgeSec = clampBigTradeMaxAgeSec(raw.liquidationMaxAgeSec as number);
   }
   const hasLongAge = typeof raw.longLiquidationMaxAgeSec === "number" && Number.isFinite(raw.longLiquidationMaxAgeSec);
   const hasShortAge = typeof raw.shortLiquidationMaxAgeSec === "number" && Number.isFinite(raw.shortLiquidationMaxAgeSec);
   next.longLiquidationMaxAgeSec = hasLongAge
     ? clampBigTradeMaxAgeSec(raw.longLiquidationMaxAgeSec as number)
-    : next.liquidationMaxAgeSec;
+    : hasLegacyAge
+      ? next.liquidationMaxAgeSec
+      : DEFAULT_INDICATORS.longLiquidationMaxAgeSec;
   next.shortLiquidationMaxAgeSec = hasShortAge
     ? clampBigTradeMaxAgeSec(raw.shortLiquidationMaxAgeSec as number)
-    : next.liquidationMaxAgeSec;
+    : hasLegacyAge
+      ? next.liquidationMaxAgeSec
+      : DEFAULT_INDICATORS.shortLiquidationMaxAgeSec;
   if (typeof raw.absorptionMaxAgeSec === "number" && Number.isFinite(raw.absorptionMaxAgeSec)) {
     next.absorptionMaxAgeSec = clampBigTradeMaxAgeSec(raw.absorptionMaxAgeSec);
   }

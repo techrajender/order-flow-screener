@@ -104,6 +104,13 @@ describe("indicator settings", () => {
     const seeded = sanitizeIndicators({ liquidationMaxAgeSec: 30 });
     expect(seeded.longLiquidationMaxAgeSec).toBe(30);
     expect(seeded.shortLiquidationMaxAgeSec).toBe(30);
+    const legacyZero = sanitizeIndicators({ liquidationMaxAgeSec: 0 });
+    expect(legacyZero.longLiquidationMaxAgeSec).toBe(0);
+    expect(legacyZero.shortLiquidationMaxAgeSec).toBe(0);
+    // Explicit 0 ("Off") stays Off; missing keys use the default 30s hide timer.
+    expect(sanitizeIndicators({ longLiquidationMaxAgeSec: 0, shortLiquidationMaxAgeSec: 0 }).longLiquidationMaxAgeSec).toBe(0);
+    expect(sanitizeIndicators({}).longLiquidationMaxAgeSec).toBe(30);
+    expect(sanitizeIndicators({}).shortLiquidationMaxAgeSec).toBe(30);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, absorptionMaxAgeSec: -1 }).absorptionMaxAgeSec).toBe(0);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, absorptionMaxAgeSec: 9999 }).absorptionMaxAgeSec).toBe(3600);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, icebergMaxAgeSec: 45.4 }).icebergMaxAgeSec).toBe(45);

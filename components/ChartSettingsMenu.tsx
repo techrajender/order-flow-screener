@@ -56,7 +56,7 @@ export default function ChartSettingsMenu() {
           <span>Saved for</span>
           <strong>{scriptLabel}</strong>
         </div>
-        <MenuSection title="Display">
+        <MenuSection title="Display" collapsible>
           {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
           {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
           {toggle("candleFooter", "Candle footer", "Delta / Cum Δ above and Total Sell / Buy below each candle (Cluster & Profile)")}
@@ -64,7 +64,7 @@ export default function ChartSettingsMenu() {
           {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
         </MenuSection>
 
-        <MenuSection title="Text & Zoom">
+        <MenuSection title="Text & Zoom" collapsible>
           {toggle("scaleTextWithZoom", "Scale text with zoom", "Cell numbers and labels grow and shrink with candle size")}
           {ind.scaleTextWithZoom && (
             <>
@@ -103,7 +103,7 @@ export default function ChartSettingsMenu() {
           )}
         </MenuSection>
 
-        <MenuSection title="Data">
+        <MenuSection title="Data" collapsible>
           <Row label="History candles">
             <Segmented
               size="xs"

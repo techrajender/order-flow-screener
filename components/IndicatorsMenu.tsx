@@ -234,6 +234,37 @@ function NumberStepper({
   );
 }
 
+function SettingsSubgroup({
+  title,
+  onReset,
+  resetDisabled,
+  children,
+}: {
+  title: string;
+  onReset?: () => void;
+  resetDisabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="menu-subgroup">
+      <div className="menu-subgroup-header">
+        <span>{title}</span>
+        {onReset && (
+          <button
+            type="button"
+            className="ui-button menu-inline-reset"
+            onClick={onReset}
+            disabled={resetDisabled}
+          >
+            Default
+          </button>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function HideAfterControl({
   label,
   value,
@@ -308,6 +339,8 @@ export default function IndicatorsMenu() {
   const changed = ORDER_FLOW_INDICATOR_KEYS.filter((key) => {
     if (!ind.candlePoc && key === "candlePocColor") return false;
     if (!anyImbalance && (key === "imbalanceRatio" || key === "stackedLevels")) return false;
+    if (!ind.bigTrades && key === "bigTradeMaxAgeSec") return false;
+    if (!ind.liquidations && (key === "longLiquidationMaxAgeSec" || key === "shortLiquidationMaxAgeSec")) return false;
     if (!ind.absorption && key === "absorptionMaxAgeSec") return false;
     if (!ind.icebergs && key === "icebergMaxAgeSec") return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
@@ -334,13 +367,13 @@ export default function IndicatorsMenu() {
           <span>Saved for</span>
           <strong>{scriptLabel}</strong>
         </div>
-        <MenuSection title="VWAP">
+        <MenuSection title="VWAP" collapsible>
           {toggle("vwap", "Session VWAP", "Volume-weighted average price")}
           {toggle("vwapBands", "Deviation bands", "±1σ and ±2σ around VWAP")}
           <Swatches label="Colour" value={ind.vwapColor} onChange={(v) => set("vwapColor", v)} fallback="var(--vwap)" />
         </MenuSection>
 
-        <MenuSection title="Session">
+        <MenuSection title="Session" collapsible>
           {toggle("sessionPoc", "Point of control", "Highest-volume price of the session")}
           {toggle("valueArea", "Value area", "VAH / VAL lines and shading")}
           <Row label="Value area size">
@@ -356,23 +389,10 @@ export default function IndicatorsMenu() {
           <Swatches label="POC colour" value={ind.pocColor} onChange={(v) => set("pocColor", v)} fallback="var(--poc)" />
         </MenuSection>
 
-        <MenuSection title="Order Flow">
-          {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
-          {toggle("stackedImbalances", "Stacked imbalances", "Consecutive imbalanced levels")}
+        <MenuSection title="Support / Resistance" collapsible>
           {toggle("supportResistance", "Support / resistance", "Stacked-imbalance zones drawn to the right until price breaks them")}
           {ind.supportResistance && (
-            <div className="menu-subgroup">
-              <div className="menu-subgroup-header">
-                <span>S/R zone style</span>
-                <button
-                  type="button"
-                  className="ui-button menu-inline-reset"
-                  onClick={resetSrStyle}
-                  disabled={!srChanged}
-                >
-                  Default
-                </button>
-              </div>
+            <SettingsSubgroup title="S/R zone style" onReset={resetSrStyle} resetDisabled={!srChanged}>
               <Swatches
                 label="Live support"
                 value={srStyle.supportColor}
@@ -486,21 +506,15 @@ export default function IndicatorsMenu() {
                   />
                 </Row>
               )}
-            </div>
+            </SettingsSubgroup>
           )}
+        </MenuSection>
+
+        <MenuSection title="Imbalance" collapsible>
+          {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
+          {toggle("stackedImbalances", "Stacked imbalances", "Consecutive imbalanced levels")}
           {anyImbalance && (
-            <div className="menu-subgroup">
-              <div className="menu-subgroup-header">
-                <span>Imbalance settings</span>
-                <button
-                  type="button"
-                  className="ui-button menu-inline-reset"
-                  onClick={resetImbalance}
-                  disabled={!imbChanged}
-                >
-                  Default
-                </button>
-              </div>
+            <SettingsSubgroup title="Imbalance settings" onReset={resetImbalance} resetDisabled={!imbChanged}>
               <Row label="Comparison">
                 <Segmented<ImbalanceMode>
                   size="xs"
@@ -581,8 +595,11 @@ export default function IndicatorsMenu() {
                 onChange={(v) => setImbalance("sellColor", v)}
                 fallback="var(--sell)"
               />
-            </div>
+            </SettingsSubgroup>
           )}
+        </MenuSection>
+
+        <MenuSection title="Candle" collapsible>
           {toggle("candlePoc", "Candle POC", "Outline each candle's busiest level")}
           {ind.candlePoc && (
             <Swatches
@@ -600,18 +617,7 @@ export default function IndicatorsMenu() {
             hint="Per-candle VAH / VAL band around each candle's POC"
           />
           {candleVa.enabled && (
-            <div className="menu-subgroup">
-              <div className="menu-subgroup-header">
-                <span>Candle VA settings</span>
-                <button
-                  type="button"
-                  className="ui-button menu-inline-reset"
-                  onClick={resetCandleVa}
-                  disabled={!vaChanged}
-                >
-                  Default
-                </button>
-              </div>
+            <SettingsSubgroup title="Candle VA settings" onReset={resetCandleVa} resetDisabled={!vaChanged}>
               <div className="menu-row menu-row-stack">
                 <span>Value area %</span>
                 <div className="ratio-controls">
@@ -713,12 +719,12 @@ export default function IndicatorsMenu() {
                   />
                 </>
               )}
-            </div>
+            </SettingsSubgroup>
           )}
           {toggle("deltaChange", "Change in delta", "This candle's delta minus the previous candle, at the top-middle of every candle")}
         </MenuSection>
 
-        <MenuSection title="Bubbles">
+        <MenuSection title="Bubbles" collapsible>
           {toggle("bigTrades", "Big prints", "Large executed trades, sized by notional")}
           <Row label="Minimum size">
             <Segmented
@@ -757,21 +763,10 @@ export default function IndicatorsMenu() {
           {toggle("venueBadges", "Venue logos", "Show which exchange each bubble came from (multi-venue)")}
         </MenuSection>
 
-        <MenuSection title="Microstructure">
+        <MenuSection title="Microstructure" collapsible>
           {toggle("absorption", "Absorption", "Heavy aggressive volume at a price that held")}
           {ind.absorption && (
-            <div className="menu-subgroup">
-              <div className="menu-subgroup-header">
-                <span>Absorption settings</span>
-                <button
-                  type="button"
-                  className="ui-button menu-inline-reset"
-                  onClick={resetAbsorption}
-                  disabled={!absChanged}
-                >
-                  Default
-                </button>
-              </div>
+            <SettingsSubgroup title="Absorption settings" onReset={resetAbsorption} resetDisabled={!absChanged}>
               <div className="menu-row menu-row-stack">
                 <span>Window</span>
                 <div className="ratio-controls">
@@ -876,33 +871,26 @@ export default function IndicatorsMenu() {
                 ariaLabel="Absorption hide seconds"
                 onChange={(v) => set("absorptionMaxAgeSec", v)}
               />
-            </div>
+            </SettingsSubgroup>
           )}
           {toggle("icebergs", "Icebergs", "A level that kept refilling after trading through its size")}
           {ind.icebergs && (
-            <div className="menu-subgroup">
-              <div className="menu-subgroup-header">
-                <span>Iceberg settings</span>
-                <button
-                  type="button"
-                  className="ui-button menu-inline-reset"
-                  onClick={() => set("icebergMaxAgeSec", DEFAULT_INDICATORS.icebergMaxAgeSec)}
-                  disabled={!iceChanged}
-                >
-                  Default
-                </button>
-              </div>
+            <SettingsSubgroup
+              title="Iceberg settings"
+              onReset={() => set("icebergMaxAgeSec", DEFAULT_INDICATORS.icebergMaxAgeSec)}
+              resetDisabled={!iceChanged}
+            >
               <HideAfterControl
                 label="Hide after"
                 value={ind.icebergMaxAgeSec}
                 ariaLabel="Iceberg hide seconds"
                 onChange={(v) => set("icebergMaxAgeSec", v)}
               />
-            </div>
+            </SettingsSubgroup>
           )}
         </MenuSection>
 
-        <MenuSection title="Prior sessions">
+        <MenuSection title="Prior sessions" collapsible>
           {toggle("priorDay", "Previous day levels", "Yesterday's POC, VAH, VAL and VWAP (UTC day)")}
           {toggle("nakedPocs", "Naked POCs", "Earlier days' POCs that price has not traded back to")}
         </MenuSection>

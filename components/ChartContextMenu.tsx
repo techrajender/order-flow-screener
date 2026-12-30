@@ -206,7 +206,7 @@ export default function ChartContextMenu({
         <strong>{displaySymbol(activeScript)}</strong>
       </div>
 
-      <MenuSection title="Actions">
+      <MenuSection title="Actions" collapsible>
         <div className="context-actions-row">
           <button type="button" className="ui-button chip" onClick={() => runAction(onResetView)}>
             ⟲ Live
@@ -220,7 +220,7 @@ export default function ChartContextMenu({
         </div>
       </MenuSection>
 
-      <MenuSection title="View & Overlays">
+      <MenuSection title="View & Overlays" collapsible>
         <div className="menu-row">
           <span>Mode</span>
           <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
@@ -247,7 +247,7 @@ export default function ChartContextMenu({
       </MenuSection>
 
       {SETTING_GROUPS.map((group) => (
-        <MenuSection key={group.title} title={group.title}>
+        <MenuSection key={group.title} title={group.title} collapsible>
           {group.items.map((item) => {
             const { key, label } = item;
             if (key === "candleValueArea") {
