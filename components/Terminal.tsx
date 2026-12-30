@@ -8,6 +8,10 @@ import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
 import { MarketSessionProvider, useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
 import { applyDefaultExchange } from "@/lib/config/defaultExchange";
+import { venuesForSelection, venueSupports } from "@/lib/adapters/capabilities";
+import { FOREX_SYMBOLS } from "@/lib/config/venues";
+import { isStockSymbol } from "@/lib/config/stocks";
+import type { Venue } from "@/lib/types/market";
 import { hydrateUIPreferences, useUIStore } from "@/lib/store/uiStore";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import GridWorkspace from "@/components/GridWorkspace";
@@ -75,6 +79,7 @@ function SessionTerminal() {
   const sidebarRef = React.useRef<HTMLElement>(null);
 
   const session = useMarketSession();
+  const sessionRestoredRef = React.useRef(false);
   useLayoutEffect(() => {
     // Restore saved indicators, absorption settings, and the rest of the UI prefs before the browser paints.
     hydrateUIPreferences();
@@ -84,8 +89,29 @@ function SessionTerminal() {
       useLayoutStore.persist.rehydrate(),
     ]).then(() => {
       if (cancelled) return;
-      const { defaultVenue, defaultMarketType } = useUIStore.getState();
+      const { defaultVenue, defaultMarketType, lastSymbol } = useUIStore.getState();
       applyDefaultExchange(session.store, { venue: defaultVenue, marketType: defaultMarketType });
+      if (lastSymbol) {
+        const st = session.store.getState();
+        const fits =
+          st.marketType === "forex"
+            ? (FOREX_SYMBOLS as readonly string[]).includes(lastSymbol)
+            : isStockSymbol(lastSymbol)
+              ? st.marketType === "perpetual" &&
+                (st.venue === "all-perps" || venueSupports(st.venue as Venue, lastSymbol, "perpetual"))
+              : !lastSymbol.includes("/") &&
+                (st.venue === "all-perps" || st.venue === "all-spot"
+                  ? venuesForSelection(st.venue, st.marketType, lastSymbol).length > 0
+                  : venueSupports(st.venue as Venue, lastSymbol, st.marketType));
+        if (fits && st.symbol !== lastSymbol) {
+          st.setSymbol(lastSymbol);
+          if (st.venue === "all-perps" || st.venue === "all-spot") {
+            session.store.getState().setSelectedVenues(venuesForSelection(st.venue, st.marketType, lastSymbol));
+          }
+        }
+      }
+      sessionRestoredRef.current = true;
+      useUIStore.getState().setActiveScript(session.store.getState().symbol, false);
     });
     return () => {
       cancelled = true;
@@ -102,7 +128,8 @@ function SessionTerminal() {
   // Keep Order Flow, Imbalance, Absorption, and Chart settings scoped to the active symbol ("script").
   const symbol = useSessionStore((s) => s.symbol);
   useLayoutEffect(() => {
-    useUIStore.getState().setActiveScript(symbol);
+    if (!sessionRestoredRef.current) return;
+    useUIStore.getState().setActiveScript(symbol, true);
   }, [symbol]);
 
   // The value-area % is a UI preference but the profile is computed in the session.

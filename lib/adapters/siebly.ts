@@ -38,12 +38,15 @@ export function formatSdkLogArg(value: unknown): unknown {
   return value;
 }
 
-/** Keep SDK chatter out of the console; surface only its errors. */
-export function quietLogger(tag: string) {
+/** Keep SDK chatter out of the console; surface only its errors while active. */
+export function quietLogger(tag: string, isDisposed?: () => boolean) {
   return {
     trace: () => {},
     info: () => {},
-    error: (...params: unknown[]) => console.warn(`[${tag}]`, ...params.map(formatSdkLogArg)),
+    error: (...params: unknown[]) => {
+      if (isDisposed?.()) return;
+      console.warn(`[${tag}]`, ...params.map(formatSdkLogArg));
+    },
   };
 }
 
@@ -102,7 +105,7 @@ export abstract class SieblyAdapter<C extends SieblyEmitter, T> extends BaseExch
   }
 
   private client: C | null = null;
-  private offline = false;
+  protected offline = false;
   private generation = 0;
   private watchdog: ReturnType<typeof setInterval> | null = null;
   /** True until a book snapshot arrives; deltas before it would build a partial book. */

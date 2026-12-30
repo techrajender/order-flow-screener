@@ -30,6 +30,9 @@ import {
   type CandleVaColorMode,
 } from "@/lib/engine/candleValueArea";
 import {
+  BIG_TRADE_AGE_MAX,
+  BIG_TRADE_AGE_MIN,
+  BIG_TRADE_AGE_PRESETS,
   DEFAULT_CANDLE_POC_COLOR,
   DEFAULT_INDICATORS,
   IMBALANCE_RATIO_MAX,
@@ -37,6 +40,7 @@ import {
   IMBALANCE_RATIO_PRESETS,
   IMBALANCE_RATIO_STEP,
   ORDER_FLOW_INDICATOR_KEYS,
+  clampBigTradeMaxAgeSec,
   clampImbalanceRatio,
   useUIStore,
   type IndicatorSettings,
@@ -545,7 +549,55 @@ export default function IndicatorsMenu() {
               ariaLabel="Minimum big print size versus the average print"
             />
           </Row>
+          {ind.bigTrades && (
+            <div className="menu-row menu-row-stack">
+              <span>Hide after</span>
+              <div className="ratio-controls">
+                <Segmented
+                  size="xs"
+                  value={ind.bigTradeMaxAgeSec}
+                  onChange={(v) => set("bigTradeMaxAgeSec", v)}
+                  options={BIG_TRADE_AGE_PRESETS.map((n) => ({ value: n, label: n === 0 ? "Off" : `${n}s` }))}
+                  ariaLabel="Hide big print bubbles after duration"
+                />
+                <NumberStepper
+                  value={ind.bigTradeMaxAgeSec}
+                  min={BIG_TRADE_AGE_MIN}
+                  max={BIG_TRADE_AGE_MAX}
+                  step={1}
+                  suffix="s"
+                  decimals={0}
+                  label="Big print hide seconds"
+                  onChange={(v) => set("bigTradeMaxAgeSec", clampBigTradeMaxAgeSec(v))}
+                />
+              </div>
+            </div>
+          )}
           {toggle("liquidations", "Liquidations", "Forced closes, ringed, sized by notional (perps)")}
+          {ind.liquidations && (
+            <div className="menu-row menu-row-stack">
+              <span>Hide after</span>
+              <div className="ratio-controls">
+                <Segmented
+                  size="xs"
+                  value={ind.liquidationMaxAgeSec}
+                  onChange={(v) => set("liquidationMaxAgeSec", v)}
+                  options={BIG_TRADE_AGE_PRESETS.map((n) => ({ value: n, label: n === 0 ? "Off" : `${n}s` }))}
+                  ariaLabel="Hide liquidation bubbles after duration"
+                />
+                <NumberStepper
+                  value={ind.liquidationMaxAgeSec}
+                  min={BIG_TRADE_AGE_MIN}
+                  max={BIG_TRADE_AGE_MAX}
+                  step={1}
+                  suffix="s"
+                  decimals={0}
+                  label="Liquidation hide seconds"
+                  onChange={(v) => set("liquidationMaxAgeSec", clampBigTradeMaxAgeSec(v))}
+                />
+              </div>
+            </div>
+          )}
           {toggle("venueBadges", "Venue logos", "Show which exchange each bubble came from (multi-venue)")}
         </MenuSection>
 

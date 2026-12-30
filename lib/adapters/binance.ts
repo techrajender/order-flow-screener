@@ -30,7 +30,10 @@ abstract class BinanceAdapter extends SieblyAdapter<WebsocketClient, string> {
 
   protected async createClient(): Promise<WebsocketClient> {
     const { WebsocketClient } = await import("binance");
-    return new WebsocketClient({ beautify: false, pingInterval: 10_000, pongTimeout: 5_000, reconnectTimeout: 1_000 }, quietLogger("binance"));
+    return new WebsocketClient(
+      { beautify: false, pingInterval: 10_000, pongTimeout: 5_000, reconnectTimeout: 3_000 },
+      quietLogger("binance", () => this.offline)
+    );
   }
 
   protected bookTopics(): string[] { return [this.depthTopic]; }

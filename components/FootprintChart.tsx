@@ -218,6 +218,11 @@ export default function FootprintChart() {
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const microRef = useRef<MicroHit[]>([]);
   const ind = useUIStore((s) => s.indicators);
+  const bubbleNow =
+    (ind.bigTrades && ind.bigTradeMaxAgeSec > 0) ||
+    (ind.liquidations && ind.liquidationMaxAgeSec > 0)
+      ? now
+      : 0;
   const absorption = useUIStore((s) => s.absorption);
   const imbOpt = useUIStore((s) => s.imbalance);
   const candleVa = useUIStore((s) => s.candleValueArea);
@@ -603,29 +608,49 @@ export default function FootprintChart() {
         ctx.font = monoFont(fontSize);
       };
 
+      const bubbleFade = (timestamp: number, maxAgeMs: number) => {
+        if (!(maxAgeMs > 0) || !(bubbleNow > 0)) return 1;
+        const fadeWindow = Math.min(2000, maxAgeMs * 0.25);
+        const age = Math.max(0, bubbleNow - timestamp);
+        return age > maxAgeMs - fadeWindow ? Math.max(0, (maxAgeMs - age) / fadeWindow) : 1;
+      };
+
       if (ind.bigTrades && bigTrades.length) {
-        const { visible, max } = collect(bigTrades, (t) => t.ratio >= ind.bigTradeRatio);
+        const maxAgeMs = ind.bigTradeMaxAgeSec > 0 ? ind.bigTradeMaxAgeSec * 1000 : 0;
+        const { visible, max } = collect(
+          bigTrades,
+          (t) => t.ratio >= ind.bigTradeRatio && (!maxAgeMs || !bubbleNow || bubbleNow - t.timestamp <= maxAgeMs)
+        );
         for (const { item: trade, ci } of visible) {
           const { x, y } = place(trade.timestamp, trade.price, ci);
           if (!onScreen(x, y)) continue;
           const r = 3 + 10 * Math.sqrt(trade.quoteVolume / max);
           const color = trade.side === "buy" ? p.buy : p.sell;
+          ctx.save();
+          ctx.globalAlpha = bubbleFade(trade.timestamp, maxAgeMs);
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = withAlpha(color, 0.5);
           ctx.fill();
           if (r >= 11) label(formatCompact(trade.quoteVolume, 1), x, y, r);
+          ctx.restore();
           bubbles.push({ x, y, r, kind: "trade", trade });
         }
       }
 
       if (ind.liquidations && marketType === "perpetual" && liquidations.length) {
-        const { visible, max } = collect(liquidations, () => true);
+        const maxAgeMs = ind.liquidationMaxAgeSec > 0 ? ind.liquidationMaxAgeSec * 1000 : 0;
+        const { visible, max } = collect(
+          liquidations,
+          (l) => !maxAgeMs || !bubbleNow || bubbleNow - l.timestamp <= maxAgeMs
+        );
         for (const { item: liq, ci } of visible) {
           const { x, y } = place(liq.timestamp, liq.price, ci);
           if (!onScreen(x, y)) continue;
           const r = 3 + 11 * Math.sqrt(liq.quoteVolume / max);
           const color = liq.side === "long" ? p.sell : p.buy;
+          ctx.save();
+          ctx.globalAlpha = bubbleFade(liq.timestamp, maxAgeMs);
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = withAlpha(color, r > 8 ? 0.42 : 0.3);
@@ -634,6 +659,7 @@ export default function FootprintChart() {
           ctx.strokeStyle = p.warn;
           ctx.stroke();
           if (r >= 11) label(formatCompact(liq.quoteVolume, 1), x, y, r);
+          ctx.restore();
           bubbles.push({ x, y, r, kind: "liquidation", liq });
         }
       }
@@ -986,7 +1012,7 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1541,10 +1567,10 @@ export default function FootprintChart() {
           )}
           {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
           {ind.bigTrades && (
-            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×</span>
+            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${ind.bigTradeMaxAgeSec}s` : ""}</span>
           )}
           {ind.liquidations && marketType === "perpetual" && (
-            <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short</span>
+            <span><i className="lg lg-liq" style={{ background: "var(--sell)" }} /><i className="lg lg-liq" style={{ background: "var(--buy)" }} />Liquidations long / short{ind.liquidationMaxAgeSec > 0 ? ` · ${ind.liquidationMaxAgeSec}s` : ""}</span>
           )}
           <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
         </div>
@@ -1688,8 +1714,6 @@ function drawCandleColumn(
     const h = Math.max(1, rowH - (rowH >= 8 ? 2 : 1));
     const intensity = level.totalVolume / maxVol;
     const signedDelta = mode === "deltachange" ? levelDeltaChange(level, prev) : level.delta;
-    let pocX = cellX;
-    let pocW = cellW;
 
     if (clustered) {
       if (mode === "bidask" && cellW >= 8) {
@@ -1724,8 +1748,6 @@ function drawCandleColumn(
         ctx.fillStyle = withAlpha(p.buy, (0.12 + 0.55 * (level.askVolume / maxVol)) * bgScale);
         cell(ctx, cellX + half + 1, y, askW, h);
       }
-      pocX = cellX + half - 1 - bidW;
-      pocW = bidW + askW + 2;
     } else {
       const signedMode = mode === "delta" || mode === "deltachange";
       const t = signedMode ? (maxAbsDelta ? Math.abs(signedDelta) / maxAbsDelta : 0) : intensity;
@@ -1736,7 +1758,6 @@ function drawCandleColumn(
         else ctx.fillStyle = withAlpha(p.accent, (0.08 + 0.55 * intensity) * bgScale);
         cell(ctx, cellX, y, w, h);
       }
-      pocW = Math.max(w, 1);
     }
 
     const imb = ind.imbalances ? imbalanceForLevel(candle, level, ind.imbalanceRatio, imbOpt, tickSize) : null;
@@ -1775,7 +1796,7 @@ function drawCandleColumn(
       ctx.strokeStyle = ind.candlePocColor ?? DEFAULT_CANDLE_POC_COLOR;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.roundRect(pocX + 0.5, y + 0.5, Math.max(1, pocW - 1), h - 1, Math.min(3, h / 2));
+      ctx.roundRect(cellX + 0.5, y + 0.5, Math.max(1, cellW - 1), h - 1, Math.min(3, h / 2));
       ctx.stroke();
     }
   }

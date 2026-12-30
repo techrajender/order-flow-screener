@@ -99,8 +99,10 @@ export interface IndicatorSettings {
   textMinSize: ChartTextMinSize;
   textMaxSize: ChartTextMaxSize;
   liquidations: boolean; // liquidation bubbles on the footprint (perpetuals)
+  liquidationMaxAgeSec: number; // seconds before liquidation bubbles disappear (0 = always show)
   bigTrades: boolean; // big-print bubbles on the footprint
   bigTradeRatio: number; // 5 | 10 | 20 | 50 × the session average print
+  bigTradeMaxAgeSec: number; // seconds before big-print bubbles disappear (0 = always show)
   venueBadges: boolean; // exchange logo on each bubble when several venues are aggregated
   absorption: boolean; // absorption markers on the footprint
   icebergs: boolean; // iceberg markers on the footprint
@@ -135,8 +137,10 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   textMinSize: 7,
   textMaxSize: 22,
   liquidations: true,
+  liquidationMaxAgeSec: 0,
   bigTrades: true,
   bigTradeRatio: 10,
+  bigTradeMaxAgeSec: 0,
   venueBadges: true,
   absorption: true,
   icebergs: true,
@@ -150,7 +154,7 @@ export const ORDER_FLOW_INDICATOR_KEYS = [
   "sessionPoc", "valueArea", "valueAreaPct", "sessionHighLow", "pocColor",
   "imbalances", "imbalanceRatio", "stackedImbalances", "stackedLevels", "supportResistance",
   "candlePoc", "candlePocColor", "deltaChange",
-  "liquidations", "bigTrades", "bigTradeRatio", "venueBadges",
+  "liquidations", "liquidationMaxAgeSec", "bigTrades", "bigTradeRatio", "bigTradeMaxAgeSec", "venueBadges",
   "absorption", "icebergs",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
@@ -175,6 +179,9 @@ export const IMBALANCE_RATIO_PRESETS = [3, 5, 10, 15] as const;
 export const DEFAULT_CANDLE_POC_COLOR = "#1e40af";
 const STACKED_LEVELS = new Set([2, 3, 4, 5]);
 const BIG_TRADE_RATIOS = new Set([5, 10, 20, 50]);
+export const BIG_TRADE_AGE_PRESETS = [0, 5, 10, 30] as const; // seconds (0 = always show)
+export const BIG_TRADE_AGE_MIN = 0;
+export const BIG_TRADE_AGE_MAX = 300;
 const TEXT_SIZES = new Set<ChartTextSize>(["small", "medium", "large"]);
 const TEXT_MIN_SET = new Set<number>(TEXT_MIN_SIZES);
 const TEXT_MAX_SET = new Set<number>(TEXT_MAX_SIZES);
@@ -192,6 +199,12 @@ export function clampImbalanceRatio(value: number): number {
   return Math.min(IMBALANCE_RATIO_MAX, Math.max(IMBALANCE_RATIO_MIN, rounded));
 }
 
+/** Keep big-print bubble auto-hide duration inside 0..300 whole seconds (0 = never hide). */
+export function clampBigTradeMaxAgeSec(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_INDICATORS.bigTradeMaxAgeSec;
+  return Math.min(BIG_TRADE_AGE_MAX, Math.max(BIG_TRADE_AGE_MIN, Math.round(value)));
+}
+
 /** Keep every saved indicator the user chose; drop unknown or mistyped values. */
 export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   const raw = (saved ?? {}) as Partial<Record<keyof IndicatorSettings, unknown>>;
@@ -205,6 +218,12 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   }
   if (typeof raw.stackedLevels === "number" && STACKED_LEVELS.has(raw.stackedLevels)) next.stackedLevels = raw.stackedLevels;
   if (typeof raw.bigTradeRatio === "number" && BIG_TRADE_RATIOS.has(raw.bigTradeRatio)) next.bigTradeRatio = raw.bigTradeRatio;
+  if (typeof raw.bigTradeMaxAgeSec === "number" && Number.isFinite(raw.bigTradeMaxAgeSec)) {
+    next.bigTradeMaxAgeSec = clampBigTradeMaxAgeSec(raw.bigTradeMaxAgeSec);
+  }
+  if (typeof raw.liquidationMaxAgeSec === "number" && Number.isFinite(raw.liquidationMaxAgeSec)) {
+    next.liquidationMaxAgeSec = clampBigTradeMaxAgeSec(raw.liquidationMaxAgeSec);
+  }
   if (typeof raw.textSize === "string" && TEXT_SIZES.has(raw.textSize as ChartTextSize)) next.textSize = raw.textSize as ChartTextSize;
   if (typeof raw.textMinSize === "number" && TEXT_MIN_SET.has(raw.textMinSize)) next.textMinSize = raw.textMinSize as ChartTextMinSize;
   if (typeof raw.textMaxSize === "number" && TEXT_MAX_SET.has(raw.textMaxSize)) next.textMaxSize = raw.textMaxSize as ChartTextMaxSize;
@@ -274,21 +293,22 @@ function sanitizeScriptSettingsMap(saved: unknown): Record<string, ScriptSetting
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
   const entries = Object.entries(saved as Record<string, unknown>);
   const out: Record<string, ScriptSettings> = {};
-  const defaults = defaultScriptSettings();
   let count = 0;
   for (const [rawKey, value] of entries) {
     if (count >= MAX_SAVED_SCRIPTS) break;
     const key = rawKey.trim().toUpperCase();
     if (!key || !value || typeof value !== "object") continue;
-    const next = sanitizeScriptSettings(value);
-    if (sameScriptSettings(next, defaults)) continue;
-    out[key] = next;
+    out[key] = sanitizeScriptSettings(value);
     count++;
   }
   return out;
 }
 
-function withScriptSnapshot(state: UIStore, patch: Partial<ScriptSettings>): Partial<UIStore> {
+function withScriptSnapshot(
+  state: UIStore,
+  patch: Partial<ScriptSettings>,
+  updateDefaults = true
+): Partial<UIStore> {
   const key = normalizeScriptKey(state.activeScript);
   const next: ScriptSettings = {
     indicators: patch.indicators ?? state.indicators,
@@ -297,8 +317,11 @@ function withScriptSnapshot(state: UIStore, patch: Partial<ScriptSettings>): Par
     candleValueArea: patch.candleValueArea ?? state.candleValueArea,
     historyCandles: patch.historyCandles ?? state.historyCandles,
   };
+  const nextDefaults = updateDefaults ? next : state.scriptDefaults;
   const nextMap: Record<string, ScriptSettings> = { ...state.scriptSettings };
-  if (sameScriptSettings(next, defaultScriptSettings())) {
+  // Keep an explicit entry whenever it differs from the fallback template so
+  // resetting one script never reverts to another script's template on refresh.
+  if (sameScriptSettings(next, defaultScriptSettings()) && sameScriptSettings(nextDefaults, defaultScriptSettings())) {
     delete nextMap[key];
   } else {
     if (!(key in nextMap) && Object.keys(nextMap).length >= MAX_SAVED_SCRIPTS) {
@@ -310,6 +333,7 @@ function withScriptSnapshot(state: UIStore, patch: Partial<ScriptSettings>): Par
   return {
     ...next,
     activeScript: key,
+    scriptDefaults: nextDefaults,
     scriptSettings: nextMap,
   };
 }
@@ -343,9 +367,13 @@ export interface UIStore {
   candleValueArea: CandleValueAreaOptions;
   /** Symbol ("script") whose Order Flow, Imbalance, Absorption, and Chart settings are currently active. */
   activeScript: string;
+  /** Last symbol the user viewed, restored on browser refresh when compatible with the exchange. */
+  lastSymbol: string | null;
+  /** Latest configured template used when visiting a symbol with no saved overrides yet. */
+  scriptDefaults: ScriptSettings;
   /** Saved per-symbol Order Flow, Imbalance, Absorption, and Chart settings. */
   scriptSettings: Record<string, ScriptSettings>;
-  setActiveScript: (symbol: string) => void;
+  setActiveScript: (symbol: string, rememberSymbol?: boolean) => void;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
   setView: (view: AppView) => void;
@@ -390,22 +418,23 @@ const uiPersistStorage = {
   getItem: (name: string) => {
     try {
       return getUIStorage()?.getItem(name) ?? null;
-    } catch {
+    } catch (error) {
+      console.warn("[uiStore] Failed to read saved preferences:", error);
       return null;
     }
   },
   setItem: (name: string, value: { state: unknown; version?: number }) => {
     try {
       getUIStorage()?.setItem(name, value);
-    } catch {
-      // Ignore quota or storage-access errors so UI updates still apply.
+    } catch (error) {
+      console.warn("[uiStore] Failed to save preferences:", error);
     }
   },
   removeItem: (name: string) => {
     try {
       getUIStorage()?.removeItem(name);
-    } catch {
-      // Ignore storage-access errors.
+    } catch (error) {
+      console.warn("[uiStore] Failed to clear preferences:", error);
     }
   },
 };
@@ -438,9 +467,20 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     typeof saved.scriptSettings === "object" &&
     !Array.isArray(saved.scriptSettings);
   const scriptSettings = sanitizeScriptSettingsMap(saved.scriptSettings);
-  const activeScript = normalizeScriptKey(current.activeScript);
+  const lastSymbol =
+    typeof saved.lastSymbol === "string" && saved.lastSymbol.trim()
+      ? normalizeScriptKey(saved.lastSymbol)
+      : null;
+  const activeScript = normalizeScriptKey(lastSymbol ?? current.activeScript);
   // Legacy preferences saved before per-script storage had top-level fields only;
-  // seed the default startup script so existing choices carry over once.
+  // seed the default startup script and template so existing choices carry over once.
+  const hasScriptDefaults =
+    saved.scriptDefaults !== null &&
+    typeof saved.scriptDefaults === "object" &&
+    !Array.isArray(saved.scriptDefaults);
+  let scriptDefaults = hasScriptDefaults
+    ? sanitizeScriptSettings(saved.scriptDefaults)
+    : defaultScriptSettings();
   if (!hasScriptMap) {
     const legacy = sanitizeScriptSettings({
       indicators: saved.indicators,
@@ -452,9 +492,10 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     if (!sameScriptSettings(legacy, defaultScriptSettings())) {
       const legacyKey = defaults.marketType === "forex" ? "EUR/USD" : DEFAULT_SCRIPT_KEY;
       scriptSettings[legacyKey] = legacy;
+      if (!hasScriptDefaults) scriptDefaults = legacy;
     }
   }
-  const active = scriptSettings[activeScript] ?? defaultScriptSettings();
+  const active = scriptSettings[activeScript] ?? scriptDefaults;
   return {
     ...current,
     ...saved,
@@ -470,6 +511,8 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     defaultVenue: defaults.venue,
     defaultMarketType: defaults.marketType,
     activeScript,
+    lastSymbol,
+    scriptDefaults,
     scriptSettings,
     indicators: active.indicators,
     absorption: active.absorption,
@@ -511,16 +554,20 @@ export const useUIStore = create<UIStore>()(
         imbalance: DEFAULT_IMBALANCE,
         candleValueArea: DEFAULT_CANDLE_VA,
         activeScript: DEFAULT_SCRIPT_KEY,
+        lastSymbol: null,
+        scriptDefaults: defaultScriptSettings(),
         scriptSettings: {},
-        setActiveScript: (symbol) =>
+        setActiveScript: (symbol, rememberSymbol = true) =>
           persistSet((state) => {
             const key = normalizeScriptKey(symbol);
             const next = state.scriptSettings[key]
               ? sanitizeScriptSettings(state.scriptSettings[key])
-              : defaultScriptSettings();
+              : sanitizeScriptSettings(state.scriptDefaults);
+            const nextLastSymbol = rememberSymbol ? key : state.lastSymbol;
             setChartCandleLimit(next.historyCandles);
             if (
               key === state.activeScript &&
+              nextLastSymbol === state.lastSymbol &&
               sameScriptSettings(next, {
                 indicators: state.indicators,
                 absorption: state.absorption,
@@ -533,6 +580,7 @@ export const useUIStore = create<UIStore>()(
             }
             return {
               activeScript: key,
+              lastSymbol: nextLastSymbol,
               ...next,
             };
           }),
@@ -547,13 +595,18 @@ export const useUIStore = create<UIStore>()(
             withScriptSnapshot(state, {
               indicators: {
                 ...state.indicators,
-                [key]: key === "imbalanceRatio" && typeof value === "number" ? clampImbalanceRatio(value) : value,
+                [key]:
+                  key === "imbalanceRatio" && typeof value === "number"
+                    ? clampImbalanceRatio(value)
+                    : (key === "bigTradeMaxAgeSec" || key === "liquidationMaxAgeSec") && typeof value === "number"
+                      ? clampBigTradeMaxAgeSec(value)
+                      : value,
               },
             })
           ),
         resetIndicators: () => {
           setChartCandleLimit(MAX_CHART_CANDLES);
-          persistSet((state) => withScriptSnapshot(state, defaultScriptSettings()));
+          persistSet((state) => withScriptSnapshot(state, defaultScriptSettings(), false));
         },
         resetOrderFlowIndicators: () =>
           persistSet((state) => {
@@ -561,12 +614,16 @@ export const useUIStore = create<UIStore>()(
             for (const key of ORDER_FLOW_INDICATOR_KEYS) {
               (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
             }
-            return withScriptSnapshot(state, {
-              indicators: next,
-              absorption: { ...DEFAULT_ABSORPTION },
-              imbalance: { ...DEFAULT_IMBALANCE },
-              candleValueArea: { ...DEFAULT_CANDLE_VA },
-            });
+            return withScriptSnapshot(
+              state,
+              {
+                indicators: next,
+                absorption: { ...DEFAULT_ABSORPTION },
+                imbalance: { ...DEFAULT_IMBALANCE },
+                candleValueArea: { ...DEFAULT_CANDLE_VA },
+              },
+              false
+            );
           }),
         resetChartIndicators: () => {
           setChartCandleLimit(MAX_CHART_CANDLES);
@@ -575,10 +632,14 @@ export const useUIStore = create<UIStore>()(
             for (const key of CHART_INDICATOR_KEYS) {
               (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
             }
-            return withScriptSnapshot(state, {
-              indicators: next,
-              historyCandles: MAX_CHART_CANDLES,
-            });
+            return withScriptSnapshot(
+              state,
+              {
+                indicators: next,
+                historyCandles: MAX_CHART_CANDLES,
+              },
+              false
+            );
           });
         },
         setAbsorption: (key, value) =>
@@ -707,6 +768,9 @@ export const useUIStore = create<UIStore>()(
         absorption: state.absorption,
         imbalance: state.imbalance,
         candleValueArea: state.candleValueArea,
+        activeScript: state.activeScript,
+        lastSymbol: state.lastSymbol,
+        scriptDefaults: state.scriptDefaults,
         scriptSettings: state.scriptSettings,
       }),
       migrate: migrateUIPreferences,

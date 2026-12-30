@@ -36,8 +36,10 @@ describe("indicator settings", () => {
       textMinSize: 8,
       textMaxSize: 28,
       liquidations: false,
+      liquidationMaxAgeSec: 15,
       bigTrades: false,
       bigTradeRatio: 20,
+      bigTradeMaxAgeSec: 10,
       venueBadges: false,
       absorption: false,
       icebergs: false,
@@ -70,8 +72,10 @@ describe("indicator settings", () => {
       textMinSize: 8,
       textMaxSize: 28,
       liquidations: false,
+      liquidationMaxAgeSec: 15,
       bigTrades: false,
       bigTradeRatio: 20,
+      bigTradeMaxAgeSec: 10,
       venueBadges: false,
       absorption: false,
       icebergs: false,
@@ -81,7 +85,13 @@ describe("indicator settings", () => {
   });
 
   it("falls back to defaults for missing or invalid fields", () => {
-    expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: "9", vwapColor: "red", candlePocColor: "blue", textSize: "huge", textMinSize: 3, textMaxSize: 40 })).toEqual(DEFAULT_INDICATORS);
+    expect(sanitizeIndicators({ vwap: "no", valueAreaPct: 70, imbalanceRatio: "9", bigTradeMaxAgeSec: "10", liquidationMaxAgeSec: "10", vwapColor: "red", candlePocColor: "blue", textSize: "huge", textMinSize: 3, textMaxSize: 40 })).toEqual(DEFAULT_INDICATORS);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: -5 }).bigTradeMaxAgeSec).toBe(0);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: 999 }).bigTradeMaxAgeSec).toBe(300);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, bigTradeMaxAgeSec: 12.6 }).bigTradeMaxAgeSec).toBe(13);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: -5 }).liquidationMaxAgeSec).toBe(0);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: 999 }).liquidationMaxAgeSec).toBe(300);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, liquidationMaxAgeSec: 9.4 }).liquidationMaxAgeSec).toBe(9);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: "#1e40af" }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: null }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators(null)).toEqual(DEFAULT_INDICATORS);
@@ -172,7 +182,9 @@ describe("indicator settings", () => {
     });
 
     useUIStore.getState().setActiveScript("XAUUSDT");
-    expect(useUIStore.getState().candleValueArea).toEqual(DEFAULT_CANDLE_VA);
+    // Unconfigured scripts inherit the latest configured template instead of wiping settings.
+    expect(useUIStore.getState().candleValueArea.pct).toBe(65);
+    expect(useUIStore.getState().candleValueArea.color).toBe("#ff5c74");
 
     useUIStore.getState().setActiveScript("BTCUSDT");
     expect(useUIStore.getState().candleValueArea.pct).toBe(65);
@@ -297,38 +309,35 @@ describe("indicator settings", () => {
       storeMod.useUIStore.getState().setAbsorption("minRatio", 2.5);
       storeMod.useUIStore.getState().setHistoryCandles(500);
 
-      // Unconfigured ETHUSDT starts from factory defaults.
+      // Unconfigured ETHUSDT inherits the configured template instead of losing all settings.
       storeMod.useUIStore.getState().setActiveScript("ethusdt");
       expect(storeMod.useUIStore.getState().activeScript).toBe("ETHUSDT");
-      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(true);
-      expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(DEFAULT_INDICATORS.imbalanceRatio);
-      expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(0);
-      expect(storeMod.useUIStore.getState().absorption.minRatio).toBe(DEFAULT_ABSORPTION.minRatio);
-      expect(storeMod.useUIStore.getState().historyCandles).toBe(2048);
-
-      // Configure ETHUSDT differently.
-      storeMod.useUIStore.getState().setIndicator("candleFooter", false);
-      storeMod.useUIStore.getState().setImbalance("mode", "diagonal");
-      storeMod.useUIStore.getState().setImbalance("minVolume", 50);
-      storeMod.useUIStore.getState().setAbsorption("windowMs", 30_000);
-      storeMod.useUIStore.getState().setHistoryCandles(1000);
-
-      // Unconfigured SOLUSDT starts from defaults without creating an entry.
-      storeMod.useUIStore.getState().setActiveScript("SOLUSDT");
-      expect(storeMod.useUIStore.getState().scriptSettings.SOLUSDT).toBeUndefined();
-      expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(true);
-
-      // Simulate browser refresh and verify both BTCUSDT and ETHUSDT restore independently.
-      jest.resetModules();
-      storeMod = await import("@/lib/store/uiStore");
-      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().lastSymbol).toBe("ETHUSDT");
       expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
       expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(5);
       expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(10);
       expect(storeMod.useUIStore.getState().absorption.minRatio).toBe(2.5);
       expect(storeMod.useUIStore.getState().historyCandles).toBe(500);
 
-      storeMod.useUIStore.getState().setActiveScript("ETHUSDT");
+      // Configure ETHUSDT differently (isolated from BTCUSDT).
+      storeMod.useUIStore.getState().setIndicator("vwap", true);
+      storeMod.useUIStore.getState().setIndicator("candleFooter", false);
+      storeMod.useUIStore.getState().setImbalance("mode", "diagonal");
+      storeMod.useUIStore.getState().setImbalance("minVolume", 50);
+      storeMod.useUIStore.getState().setAbsorption("windowMs", 30_000);
+      storeMod.useUIStore.getState().setHistoryCandles(1000);
+
+      // Unconfigured SOLUSDT inherits the latest template without creating an entry.
+      storeMod.useUIStore.getState().setActiveScript("SOLUSDT", false);
+      expect(storeMod.useUIStore.getState().scriptSettings.SOLUSDT).toBeUndefined();
+      expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(false);
+
+      // Simulate browser refresh: restores lastSymbol (ETHUSDT) and both scripts independently.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().activeScript).toBe("ETHUSDT");
+      expect(storeMod.useUIStore.getState().lastSymbol).toBe("ETHUSDT");
       expect(storeMod.useUIStore.getState().indicators.vwap).toBe(true);
       expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(false);
       expect(storeMod.useUIStore.getState().imbalance.mode).toBe("diagonal");
@@ -336,9 +345,18 @@ describe("indicator settings", () => {
       expect(storeMod.useUIStore.getState().absorption.windowMs).toBe(30_000);
       expect(storeMod.useUIStore.getState().historyCandles).toBe(1000);
 
-      // Resetting ETHUSDT leaves BTCUSDT untouched and removes ETHUSDT's override.
+      storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(5);
+      expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(10);
+      expect(storeMod.useUIStore.getState().absorption.minRatio).toBe(2.5);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(500);
+
+      // Resetting ETHUSDT leaves BTCUSDT untouched and stays reset after refresh.
+      storeMod.useUIStore.getState().setActiveScript("ETHUSDT");
       storeMod.useUIStore.getState().resetIndicators();
-      expect(storeMod.useUIStore.getState().scriptSettings.ETHUSDT).toBeUndefined();
+      expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(true);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(2048);
       storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
       expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
       expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(10);
