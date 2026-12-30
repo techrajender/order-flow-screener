@@ -13,7 +13,7 @@ import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
 import { imbalanceOf, stackedRuns, stackedZones } from "@/lib/engine/imbalance";
-import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll } from "@/lib/engine/priceFollow";
+import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
 import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } from "@/lib/render/venueBadges";
@@ -106,8 +106,8 @@ interface View {
 // Dragging the price axis scales rows, the time header / summary scales
 // columns, and anywhere else on the plot pans — as on TradingView.
 type DragState =
-  | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number; moved: boolean }
-  | { kind: "price"; x: number; y: number; rowH: number; centerRow: number; plotH: number; moved: boolean }
+  | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number; ladderMax: number; moved: boolean }
+  | { kind: "price"; x: number; y: number; rowH: number; centerRow: number; plotH: number; ladderMax: number; moved: boolean }
   | { kind: "time"; x: number; y: number; colW: number; scrollX: number; moved: boolean };
 type Zone = "pan" | "price" | "time";
 
@@ -275,13 +275,10 @@ export default function FootprintChart() {
       const totalH = rows * rowH;
 
       // ── Scroll state ──
-      const contentW = allCandles.length * colW + RIGHT_PAD;
-      const maxScrollX = Math.max(0, contentW - plotW + 40);
-      // Leave room on the right so the live candle can move left into empty space.
-      const minScrollX = -Math.max(plotW * 0.45, colW * 6);
-      view.maxScrollX = maxScrollX;
+      const { minScrollX, maxScrollX: panMaxScrollX, historyMaxScrollX } = horizontalPanBounds(allCandles.length, colW, plotW, RIGHT_PAD);
+      view.maxScrollX = historyMaxScrollX;
       if (view.followX) view.scrollX = 0;
-      view.scrollX = Math.min(Math.max(minScrollX, view.scrollX), maxScrollX);
+      view.scrollX = Math.min(Math.max(minScrollX, view.scrollX), panMaxScrollX);
       const lastCandle = allCandles[allCandles.length - 1];
       const lastPrice = ticker?.price ?? lastCandle.close;
       view.scrollY = anchorScrollToMaxPrice(view.scrollY, view.ladderMax, maxPrice, tick, rowH);
@@ -299,7 +296,7 @@ export default function FootprintChart() {
           liveLow: lastCandle.low,
         });
       } else {
-        view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH, plotH * 0.5);
+        view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH, verticalPanPad(totalH, plotH, rowH));
       }
 
       const colX = (index: number) => plotR - RIGHT_PAD - (allCandles.length - index) * colW + view.scrollX;
@@ -307,8 +304,8 @@ export default function FootprintChart() {
       const yPrice = (y: number) => maxPrice - Math.floor((y - plotT + view.scrollY) / rowH) * tick;
       layoutRef.current = { W, H, profileW, plotL, plotR, plotT, plotB, maxPrice, minPrice, tick, rows, colX, priceY, yPrice };
 
-      const firstRow = Math.max(0, Math.floor(view.scrollY / rowH));
-      const lastRow = Math.min(rows - 1, Math.ceil((view.scrollY + plotH) / rowH));
+      const viewFirstRow = Math.floor(view.scrollY / rowH);
+      const viewLastRow = Math.ceil((view.scrollY + plotH) / rowH);
 
       ctx.save();
       ctx.beginPath();
@@ -358,7 +355,7 @@ export default function FootprintChart() {
         ctx.lineWidth = 1;
         ctx.beginPath();
         if (rowH >= 8) {
-          for (let r = firstRow; r <= lastRow + 1; r++) {
+          for (let r = viewFirstRow; r <= viewLastRow + 1; r++) {
             const y = Math.round(plotT + r * rowH - view.scrollY) + 0.5;
             if (y < plotT - 1 || y > plotB + 1) continue;
             ctx.moveTo(plotL, y);
@@ -800,10 +797,11 @@ export default function FootprintChart() {
       ctx.font = monoFont(axisFont);
       ctx.textAlign = "right";
       ctx.fillStyle = p.textMuted;
-      const axisFirst = Math.floor(view.scrollY / rowH);
-      const axisLast = Math.ceil((view.scrollY + plotH) / rowH);
+      const axisFirst = viewFirstRow;
+      const axisLast = viewLastRow;
       for (let r = axisFirst; r <= axisLast; r++) {
         const price = maxPrice - r * tick;
+        if (price < 0) continue;
         const index = Math.round(price / tick);
         if (index % labelEvery) continue;
         const y = plotT + r * rowH - view.scrollY + rowH / 2;
@@ -993,7 +991,6 @@ export default function FootprintChart() {
     const anchor = right + view.scrollX - anchorX;
     view.colW = next;
     view.scrollX = anchorX - right + anchor * (next / prev);
-    view.followX = nearLiveEdge(view.scrollX);
   }, []);
 
   const zoomPriceAt = useCallback((factor: number, anchorY: number | null) => {
@@ -1002,7 +999,7 @@ export default function FootprintChart() {
     const prev = view.rowH;
     const next = clampTo(prev * factor, ROW_H);
     if (next === prev) return;
-    if (!layout || view.followY || anchorY == null) {
+    if (!layout || anchorY == null) {
       view.rowH = next;
       return;
     }
@@ -1011,8 +1008,8 @@ export default function FootprintChart() {
     view.scrollY = row * next - (anchorY - layout.plotT);
   }, []);
 
-  // Wheel zooms like TradingView: plot wheel scales time around the cursor,
-  // price-axis wheel scales rows, and Shift+wheel still pans through history.
+  // Wheel zooms both axes around the cursor on the plot (or one axis when
+  // hovering its scale); Shift+wheel and horizontal scroll pan left/right.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1023,24 +1020,27 @@ export default function FootprintChart() {
       const rect = el.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        view.scrollX += e.shiftKey ? e.deltaY : -e.deltaX;
+      const dx = normalizeWheelDelta(e.deltaX, e.deltaMode, rect.width);
+      const dy = normalizeWheelDelta(e.deltaY, e.deltaMode, rect.height);
+      if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
+        view.scrollX += e.shiftKey ? (dy !== 0 ? dy : -dx) : -dx;
         view.followX = nearLiveEdge(view.scrollX);
         redraw();
         requestOlderHistory(true);
         return;
       }
-      const factor = wheelZoomFactor(e.deltaY);
+      if (dy === 0) return;
+      const factor = wheelZoomFactor(dy);
       const zone = layout
         ? (x > layout.plotR && y <= layout.plotB ? "price" : x >= layout.plotL && x <= layout.plotR && (y < layout.plotT || y > layout.plotB) ? "time" : "pan")
         : "pan";
       if (zone === "price" || e.altKey) {
         zoomPriceAt(factor, y);
-      } else if (e.ctrlKey || e.metaKey) {
-        zoomTimeAt(factor, x);
-        zoomPriceAt(factor, y);
+      } else if (zone === "time") {
+        zoomTimeAt(factor, view.followX ? null : x);
       } else {
-        zoomTimeAt(factor, zone === "time" ? null : x);
+        zoomTimeAt(factor, view.followX ? null : x);
+        zoomPriceAt(factor, y);
       }
       redraw();
       requestOlderHistory();
@@ -1124,18 +1124,26 @@ export default function FootprintChart() {
         drag.moved = true;
       }
       const view = viewRef.current;
+      const layout = layoutRef.current;
+      const ladderShiftRows =
+        (drag.kind === "price" || drag.kind === "pan") &&
+        Number.isFinite(drag.ladderMax) &&
+        Number.isFinite(view.ladderMax) &&
+        layout
+          ? (view.ladderMax - drag.ladderMax) / layout.tick
+          : 0;
       if (drag.kind === "price") {
         // Drag down to compress the ladder, up to stretch it; the centre price stays put.
         view.rowH = clampTo(drag.rowH * Math.exp(-(y - drag.y) / AXIS_DRAG_SCALE), ROW_H);
-        if (!view.followY) view.scrollY = drag.centerRow * view.rowH - drag.plotH / 2;
+        view.scrollY = (drag.centerRow + ladderShiftRows) * view.rowH - drag.plotH / 2;
       } else if (drag.kind === "time") {
         // Drag right to widen columns, left to fit more; the right edge stays anchored.
         view.colW = clampTo(drag.colW * Math.exp((x - drag.x) / AXIS_DRAG_SCALE), COL_W);
         view.scrollX = drag.scrollX * (view.colW / drag.colW);
       } else {
         view.scrollX = drag.scrollX + (x - drag.x);
-        view.scrollY = drag.scrollY - (y - drag.y);
-        view.followX = nearLiveEdge(view.scrollX);
+        view.scrollY = drag.scrollY + ladderShiftRows * view.rowH - (y - drag.y);
+        if (Math.abs(x - drag.x) >= DRAG_THRESHOLD) view.followX = false;
         if (Math.abs(y - drag.y) >= DRAG_THRESHOLD) view.followY = false;
       }
       hideTooltip();
@@ -1289,31 +1297,36 @@ export default function FootprintChart() {
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 1) return;
     if ((e.target as HTMLElement).closest(".chart-controls, .canvas-overlay")) return;
+    if (e.button === 1) e.preventDefault();
     const rect = containerRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const view = viewRef.current;
     const layout = layoutRef.current;
-    const zone = zoneAt(x, y);
+    const zone = e.button === 1 ? "pan" : zoneAt(x, y);
     // Keep receiving moves when the pointer leaves the chart mid-drag.
     e.currentTarget.setPointerCapture(e.pointerId);
     if (zone === "price" && layout) {
       const plotH = layout.plotB - layout.plotT;
-      dragRef.current = { kind: "price", x, y, rowH: view.rowH, centerRow: (view.scrollY + plotH / 2) / view.rowH, plotH, moved: false };
+      dragRef.current = { kind: "price", x, y, rowH: view.rowH, centerRow: (view.scrollY + plotH / 2) / view.rowH, plotH, ladderMax: view.ladderMax, moved: false };
     } else if (zone === "time") {
       dragRef.current = { kind: "time", x, y, colW: view.colW, scrollX: view.scrollX, moved: false };
     } else {
-      dragRef.current = { kind: "pan", x, y, scrollX: view.scrollX, scrollY: view.scrollY, moved: false };
+      dragRef.current = { kind: "pan", x, y, scrollX: view.scrollX, scrollY: view.scrollY, ladderMax: view.ladderMax, moved: false };
       containerRef.current!.style.cursor = "grabbing";
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    const pan = Boolean(dragRef.current?.moved && (dragRef.current.kind === "pan" || dragRef.current.kind === "time"));
-    if (dragRef.current?.kind === "pan") containerRef.current!.style.cursor = "";
+    const drag = dragRef.current;
+    const pan = Boolean(drag?.moved && (drag.kind === "pan" || drag.kind === "time"));
+    if (drag?.kind === "pan") {
+      if (drag.moved && nearLiveEdge(viewRef.current.scrollX)) viewRef.current.followX = true;
+      containerRef.current!.style.cursor = "";
+    }
     dragRef.current = null;
     redraw();
     requestOlderHistory(pan);
@@ -1442,6 +1455,7 @@ export default function FootprintChart() {
       <div
         ref={containerRef}
         className="canvas-host"
+        onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}

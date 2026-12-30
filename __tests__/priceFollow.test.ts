@@ -1,4 +1,4 @@
-import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll } from "@/lib/engine/priceFollow";
+import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 
 const plotH = 280;
 const rowH = 18;
@@ -82,5 +82,40 @@ describe("price follow", () => {
     expect(clampPriceScroll(-80, totalH, plotH, 140)).toBe(-80);
     expect(clampPriceScroll(totalH - plotH + 90, totalH, plotH, 140)).toBe(totalH - plotH + 90);
     expect(clampPriceScroll(-200, totalH, plotH, 140)).toBe(-140);
+  });
+
+  it("allows full vertical panning for both tall and short ladders while keeping a strip reachable", () => {
+    const tallH = 40 * rowH;
+    const tallPad = verticalPanPad(tallH, plotH, rowH);
+    expect(clampPriceScroll(-1000, tallH, plotH, tallPad)).toBe(-(plotH - rowH));
+    expect(clampPriceScroll(1000, tallH, plotH, tallPad)).toBe(tallH - rowH);
+
+    const shortH = 100;
+    const shortPad = verticalPanPad(shortH, plotH, rowH);
+    expect(clampPriceScroll(-1000, shortH, plotH, shortPad)).toBe(-(plotH - rowH));
+    expect(clampPriceScroll(1000, shortH, plotH, shortPad)).toBe(shortH - rowH);
+  });
+
+  it("allows horizontal panning left-to-right and right-to-left across the plot even with few candles", () => {
+    const few = horizontalPanBounds(5, 112, 900, 28);
+    expect(few.minScrollX).toBe(-760);
+    expect(few.maxScrollX).toBe(476);
+    expect(few.historyMaxScrollX).toBe(0);
+
+    const zoomedOut = horizontalPanBounds(50, 10, 900, 28);
+    expect(zoomedOut.minScrollX).toBe(-862);
+    expect(zoomedOut.maxScrollX).toBe(518);
+    expect(zoomedOut.historyMaxScrollX).toBe(0);
+
+    const many = horizontalPanBounds(50, 112, 900, 28);
+    expect(many.minScrollX).toBe(-760);
+    expect(many.maxScrollX).toBe(5516);
+    expect(many.historyMaxScrollX).toBe(4768);
+  });
+
+  it("normalizes wheel deltas across pixel, line, and page modes", () => {
+    expect(normalizeWheelDelta(120, 0, 600)).toBe(120);
+    expect(normalizeWheelDelta(-3, 1, 600)).toBe(-96);
+    expect(normalizeWheelDelta(1, 2, 600)).toBe(600);
   });
 });

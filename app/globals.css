@@ -479,7 +479,7 @@ button, select, input { font: inherit; color: inherit; }
 .panel-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .panel-footer { flex-shrink: 0; padding: 10px 14px 12px; border-top: 1px solid var(--glass-line); }
 
-.canvas-host { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; cursor: crosshair; }
+.canvas-host { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
 .canvas-host canvas { position: absolute; inset: 0; display: block; }
 .canvas-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: var(--text-muted); font-size: 13px; pointer-events: none; }
 .canvas-overlay .overlay-reload { pointer-events: auto; margin-top: 8px; }

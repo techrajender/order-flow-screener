@@ -29,6 +29,52 @@ export function clampPriceScroll(scrollY: number, totalH: number, plotH: number,
   return Math.min(Math.max(scrollY, pad > 0 ? -pad : 0), totalH - plotH + pad);
 }
 
+/**
+ * Extra vertical pan room so a manual drag can move top-to-bottom and
+ * bottom-to-top freely while keeping a small strip of the ladder reachable.
+ */
+export function verticalPanPad(totalH: number, plotH: number, rowH: number): number {
+  if (!(totalH > 0) || !(plotH > 0) || !(rowH > 0)) return 0;
+  const minVisibleY = Math.min(totalH, Math.max(rowH, 16), plotH * 0.25);
+  const span = totalH <= plotH ? (plotH + totalH) / 2 : plotH;
+  return Math.max(0, span - minVisibleY);
+}
+
+export interface HorizontalPanBounds {
+  minScrollX: number;
+  maxScrollX: number;
+  historyMaxScrollX: number;
+}
+
+/**
+ * Horizontal pan bounds allowing free left-to-right and right-to-left drags
+ * across the plot regardless of candle count or zoom, while keeping at least
+ * one candle (or 25% of the plot width) reachable inside either edge.
+ */
+export function horizontalPanBounds(
+  candleCount: number,
+  colW: number,
+  plotW: number,
+  rightPad: number
+): HorizontalPanBounds {
+  if (!(candleCount > 0) || !(colW > 0) || !(plotW > 0)) {
+    return { minScrollX: 0, maxScrollX: 0, historyMaxScrollX: 0 };
+  }
+  const contentW = candleCount * colW + rightPad;
+  const historyMaxScrollX = Math.max(0, contentW - plotW + 40);
+  const minVisibleX = Math.min(colW, plotW * 0.25);
+  const minScrollX = Math.min(0, -(plotW - rightPad - minVisibleX));
+  const maxScrollX = Math.max(0, contentW - minVisibleX);
+  return { minScrollX, maxScrollX, historyMaxScrollX };
+}
+
+/** Normalize WheelEvent deltas across pixel (0), line (1), and page (2) modes. */
+export function normalizeWheelDelta(delta: number, deltaMode: number, pageSize: number): number {
+  if (deltaMode === 1) return delta * 32;
+  if (deltaMode === 2) return delta * Math.max(pageSize, 1);
+  return delta;
+}
+
 export interface FollowPriceScroll {
   scrollY: number;
   maxPrice: number;
