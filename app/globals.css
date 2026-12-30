@@ -259,9 +259,12 @@ button, select, input { font: inherit; color: inherit; }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 .menu-popover.is-portal { top: auto; z-index: 60; }
 .chart-context-menu { width: 280px; }
-.chart-context-menu .menu-item { justify-content: space-between; }
-.chart-context-menu .menu-item-text { order: 1; }
-.chart-context-menu .menu-check { order: 2; }
+.chart-context-menu .menu-item,
+.indicators-menu .menu-item { justify-content: space-between; }
+.chart-context-menu .menu-item-text,
+.indicators-menu .menu-item-text { order: 1; min-width: 0; }
+.chart-context-menu .menu-check,
+.indicators-menu .menu-check { order: 2; }
 .context-actions-row { display: flex; gap: 6px; padding: 4px 6px 6px; }
 .context-actions-row .ui-button { flex: 1 1 0; justify-content: center; }
 .context-menu-footer { justify-content: space-between; gap: 6px; }

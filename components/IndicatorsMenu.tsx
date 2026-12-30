@@ -230,6 +230,43 @@ function NumberStepper({
   );
 }
 
+function HideAfterControl({
+  label,
+  value,
+  ariaLabel,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  ariaLabel: string;
+  onChange: (seconds: number) => void;
+}) {
+  return (
+    <div className="menu-row menu-row-stack">
+      <div className="ratio-controls">
+        <span>{label}</span>
+        <NumberStepper
+          value={value}
+          min={BIG_TRADE_AGE_MIN}
+          max={BIG_TRADE_AGE_MAX}
+          step={1}
+          suffix="s"
+          decimals={0}
+          label={ariaLabel}
+          onChange={(v) => onChange(clampBigTradeMaxAgeSec(v))}
+        />
+      </div>
+      <Segmented
+        size="xs"
+        value={value}
+        onChange={onChange}
+        options={BIG_TRADE_AGE_PRESETS.map((n) => ({ value: n, label: formatBubbleAge(n) }))}
+        ariaLabel={`${ariaLabel} presets`}
+      />
+    </div>
+  );
+}
+
 /** Order-flow analytics and signal settings (VWAP, session levels, imbalances, bubbles, microstructure). */
 export default function IndicatorsMenu() {
   const ind = useUIStore((s) => s.indicators);
@@ -256,13 +293,18 @@ export default function IndicatorsMenu() {
     (ind.imbalanceRatio !== DEFAULT_INDICATORS.imbalanceRatio ? 1 : 0) +
     (ind.stackedLevels !== DEFAULT_INDICATORS.stackedLevels ? 1 : 0);
   const vaChanged = CANDLE_VA_KEYS.filter((key) => candleVa[key] !== DEFAULT_CANDLE_VA[key]).length;
-  const absChanged = ABSORPTION_KEYS.filter((key) => absorption[key] !== DEFAULT_ABSORPTION[key]).length;
+  const absChanged =
+    ABSORPTION_KEYS.filter((key) => absorption[key] !== DEFAULT_ABSORPTION[key]).length +
+    (ind.absorptionMaxAgeSec !== DEFAULT_INDICATORS.absorptionMaxAgeSec ? 1 : 0);
+  const iceChanged = ind.icebergMaxAgeSec !== DEFAULT_INDICATORS.icebergMaxAgeSec ? 1 : 0;
   const changed = ORDER_FLOW_INDICATOR_KEYS.filter((key) => {
     if (!ind.candlePoc && key === "candlePocColor") return false;
     if (!anyImbalance && (key === "imbalanceRatio" || key === "stackedLevels")) return false;
+    if (!ind.absorption && key === "absorptionMaxAgeSec") return false;
+    if (!ind.icebergs && key === "icebergMaxAgeSec") return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
   }).length
-    + (ind.absorption ? absChanged : 0)
+    + (ind.absorption ? ABSORPTION_KEYS.filter((key) => absorption[key] !== DEFAULT_ABSORPTION[key]).length : 0)
     + (anyImbalance ? imbOptChanged : 0)
     + (candleVa.enabled ? vaChanged : 1);
 
@@ -551,76 +593,28 @@ export default function IndicatorsMenu() {
             />
           </Row>
           {ind.bigTrades && (
-            <div className="menu-row menu-row-stack">
-              <div className="ratio-controls">
-                <span>Hide after</span>
-                <NumberStepper
-                  value={ind.bigTradeMaxAgeSec}
-                  min={BIG_TRADE_AGE_MIN}
-                  max={BIG_TRADE_AGE_MAX}
-                  step={1}
-                  suffix="s"
-                  decimals={0}
-                  label="Big print hide seconds"
-                  onChange={(v) => set("bigTradeMaxAgeSec", clampBigTradeMaxAgeSec(v))}
-                />
-              </div>
-              <Segmented
-                size="xs"
-                value={ind.bigTradeMaxAgeSec}
-                onChange={(v) => set("bigTradeMaxAgeSec", v)}
-                options={BIG_TRADE_AGE_PRESETS.map((n) => ({ value: n, label: formatBubbleAge(n) }))}
-                ariaLabel="Hide big print bubbles after duration"
-              />
-            </div>
+            <HideAfterControl
+              label="Hide after"
+              value={ind.bigTradeMaxAgeSec}
+              ariaLabel="Big print hide seconds"
+              onChange={(v) => set("bigTradeMaxAgeSec", v)}
+            />
           )}
           {toggle("liquidations", "Liquidations", "Forced closes, ringed, sized by notional (perps)")}
           {ind.liquidations && (
             <div className="menu-subgroup">
-              <div className="menu-row menu-row-stack">
-                <div className="ratio-controls">
-                  <span>Long hide after</span>
-                  <NumberStepper
-                    value={ind.longLiquidationMaxAgeSec}
-                    min={BIG_TRADE_AGE_MIN}
-                    max={BIG_TRADE_AGE_MAX}
-                    step={1}
-                    suffix="s"
-                    decimals={0}
-                    label="Long liquidation hide seconds"
-                    onChange={(v) => set("longLiquidationMaxAgeSec", clampBigTradeMaxAgeSec(v))}
-                  />
-                </div>
-                <Segmented
-                  size="xs"
-                  value={ind.longLiquidationMaxAgeSec}
-                  onChange={(v) => set("longLiquidationMaxAgeSec", v)}
-                  options={BIG_TRADE_AGE_PRESETS.map((n) => ({ value: n, label: formatBubbleAge(n) }))}
-                  ariaLabel="Hide long liquidation bubbles after duration"
-                />
-              </div>
-              <div className="menu-row menu-row-stack">
-                <div className="ratio-controls">
-                  <span>Short hide after</span>
-                  <NumberStepper
-                    value={ind.shortLiquidationMaxAgeSec}
-                    min={BIG_TRADE_AGE_MIN}
-                    max={BIG_TRADE_AGE_MAX}
-                    step={1}
-                    suffix="s"
-                    decimals={0}
-                    label="Short liquidation hide seconds"
-                    onChange={(v) => set("shortLiquidationMaxAgeSec", clampBigTradeMaxAgeSec(v))}
-                  />
-                </div>
-                <Segmented
-                  size="xs"
-                  value={ind.shortLiquidationMaxAgeSec}
-                  onChange={(v) => set("shortLiquidationMaxAgeSec", v)}
-                  options={BIG_TRADE_AGE_PRESETS.map((n) => ({ value: n, label: formatBubbleAge(n) }))}
-                  ariaLabel="Hide short liquidation bubbles after duration"
-                />
-              </div>
+              <HideAfterControl
+                label="Long hide after"
+                value={ind.longLiquidationMaxAgeSec}
+                ariaLabel="Long liquidation hide seconds"
+                onChange={(v) => set("longLiquidationMaxAgeSec", v)}
+              />
+              <HideAfterControl
+                label="Short hide after"
+                value={ind.shortLiquidationMaxAgeSec}
+                ariaLabel="Short liquidation hide seconds"
+                onChange={(v) => set("shortLiquidationMaxAgeSec", v)}
+              />
             </div>
           )}
           {toggle("venueBadges", "Venue logos", "Show which exchange each bubble came from (multi-venue)")}
@@ -739,9 +733,36 @@ export default function IndicatorsMenu() {
                   />
                 </div>
               </div>
+              <HideAfterControl
+                label="Hide after"
+                value={ind.absorptionMaxAgeSec}
+                ariaLabel="Absorption hide seconds"
+                onChange={(v) => set("absorptionMaxAgeSec", v)}
+              />
             </div>
           )}
           {toggle("icebergs", "Icebergs", "A level that kept refilling after trading through its size")}
+          {ind.icebergs && (
+            <div className="menu-subgroup">
+              <div className="menu-subgroup-header">
+                <span>Iceberg settings</span>
+                <button
+                  type="button"
+                  className="ui-button menu-inline-reset"
+                  onClick={() => set("icebergMaxAgeSec", DEFAULT_INDICATORS.icebergMaxAgeSec)}
+                  disabled={!iceChanged}
+                >
+                  Default
+                </button>
+              </div>
+              <HideAfterControl
+                label="Hide after"
+                value={ind.icebergMaxAgeSec}
+                ariaLabel="Iceberg hide seconds"
+                onChange={(v) => set("icebergMaxAgeSec", v)}
+              />
+            </div>
+          )}
         </MenuSection>
 
         <MenuSection title="Prior sessions">

@@ -107,7 +107,9 @@ export interface IndicatorSettings {
   bigTradeMaxAgeSec: number; // seconds before big-print bubbles disappear (0 = always show)
   venueBadges: boolean; // exchange logo on each bubble when several venues are aggregated
   absorption: boolean; // absorption markers on the footprint
+  absorptionMaxAgeSec: number; // seconds before absorption markers disappear (0 = always show)
   icebergs: boolean; // iceberg markers on the footprint
+  icebergMaxAgeSec: number; // seconds before iceberg markers disappear (0 = always show)
   priorDay: boolean; // previous UTC day's POC / VAH / VAL / VWAP
   nakedPocs: boolean; // untested POCs of earlier days
 }
@@ -147,7 +149,9 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   bigTradeMaxAgeSec: 0,
   venueBadges: true,
   absorption: true,
+  absorptionMaxAgeSec: 0,
   icebergs: true,
+  icebergMaxAgeSec: 0,
   // Prior-session references are opt-in: they crowd the ladder on first load.
   priorDay: false,
   nakedPocs: false,
@@ -159,7 +163,7 @@ export const ORDER_FLOW_INDICATOR_KEYS = [
   "imbalances", "imbalanceRatio", "stackedImbalances", "stackedLevels", "supportResistance",
   "candlePoc", "candlePocColor", "deltaChange",
   "liquidations", "liquidationMaxAgeSec", "longLiquidationMaxAgeSec", "shortLiquidationMaxAgeSec", "bigTrades", "bigTradeRatio", "bigTradeMaxAgeSec", "venueBadges",
-  "absorption", "icebergs",
+  "absorption", "absorptionMaxAgeSec", "icebergs", "icebergMaxAgeSec",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
 
@@ -243,6 +247,12 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   next.shortLiquidationMaxAgeSec = hasShortAge
     ? clampBigTradeMaxAgeSec(raw.shortLiquidationMaxAgeSec as number)
     : next.liquidationMaxAgeSec;
+  if (typeof raw.absorptionMaxAgeSec === "number" && Number.isFinite(raw.absorptionMaxAgeSec)) {
+    next.absorptionMaxAgeSec = clampBigTradeMaxAgeSec(raw.absorptionMaxAgeSec);
+  }
+  if (typeof raw.icebergMaxAgeSec === "number" && Number.isFinite(raw.icebergMaxAgeSec)) {
+    next.icebergMaxAgeSec = clampBigTradeMaxAgeSec(raw.icebergMaxAgeSec);
+  }
   if (typeof raw.textSize === "string" && TEXT_SIZES.has(raw.textSize as ChartTextSize)) next.textSize = raw.textSize as ChartTextSize;
   if (typeof raw.textMinSize === "number" && TEXT_MIN_SET.has(raw.textMinSize)) next.textMinSize = raw.textMinSize as ChartTextMinSize;
   if (typeof raw.textMaxSize === "number" && TEXT_MAX_SET.has(raw.textMaxSize)) next.textMaxSize = raw.textMaxSize as ChartTextMaxSize;
@@ -620,7 +630,9 @@ export const useUIStore = create<UIStore>()(
                     : (key === "bigTradeMaxAgeSec" ||
                         key === "liquidationMaxAgeSec" ||
                         key === "longLiquidationMaxAgeSec" ||
-                        key === "shortLiquidationMaxAgeSec") &&
+                        key === "shortLiquidationMaxAgeSec" ||
+                        key === "absorptionMaxAgeSec" ||
+                        key === "icebergMaxAgeSec") &&
                       typeof value === "number"
                       ? clampBigTradeMaxAgeSec(value)
                       : value,
@@ -675,7 +687,15 @@ export const useUIStore = create<UIStore>()(
             })
           ),
         resetAbsorption: () =>
-          persistSet((state) => withScriptSnapshot(state, { absorption: { ...DEFAULT_ABSORPTION } })),
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              absorption: { ...DEFAULT_ABSORPTION },
+              indicators: {
+                ...state.indicators,
+                absorptionMaxAgeSec: DEFAULT_INDICATORS.absorptionMaxAgeSec,
+              },
+            })
+          ),
         setImbalance: (key, value) =>
           persistSet((state) =>
             withScriptSnapshot(state, {

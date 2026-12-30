@@ -220,7 +220,9 @@ export default function FootprintChart() {
   const ind = useUIStore((s) => s.indicators);
   const bubbleNow =
     (ind.bigTrades && ind.bigTradeMaxAgeSec > 0) ||
-    (ind.liquidations && (ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0))
+    (ind.liquidations && (ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0)) ||
+    (ind.absorption && ind.absorptionMaxAgeSec > 0) ||
+    (ind.icebergs && ind.icebergMaxAgeSec > 0)
       ? now
       : 0;
   const absorption = useUIStore((s) => s.absorption);
@@ -685,11 +687,16 @@ export default function FootprintChart() {
           const ev = microEvents[i];
           if (ev.time < firstVisible - ARRIVAL_SLACK_MS) break;
           if (ev.kind === "absorption" ? !ind.absorption : !ind.icebergs) continue;
+          const maxAgeSec = ev.kind === "absorption" ? ind.absorptionMaxAgeSec : ind.icebergMaxAgeSec;
+          const maxAgeMs = maxAgeSec > 0 ? maxAgeSec * 1000 : 0;
+          if (maxAgeMs > 0 && bubbleNow > 0 && bubbleNow - ev.time > maxAgeMs) continue;
           const ci = candleIndexAt(allCandles, ev.kind === "absorption" ? ev.start : ev.time);
           if (ci < 0) continue;
           const y = priceY(ev.price);
           if (y + rowH < plotT || y > plotB) continue;
           const color = ev.side === "bid" ? p.buy : p.sell;
+          ctx.save();
+          ctx.globalAlpha = bubbleFade(ev.time, maxAgeMs);
           if (ev.kind === "absorption") {
             const x0 = colX(ci) + 2;
             const w = colW - 4;
@@ -733,6 +740,7 @@ export default function FootprintChart() {
             ctx.stroke();
             hits.push({ x: x - r, y: cy - r, w: r * 2, h: r * 2, event: ev });
           }
+          ctx.restore();
         }
         microRef.current = hits;
       }
@@ -1565,7 +1573,10 @@ export default function FootprintChart() {
           {ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
           {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
           {(ind.absorption || ind.icebergs) && (
-            <span>{ind.absorption && <><i className="lg lg-abs" />Absorption {Math.round(absorption.windowMs / 1000)}s ≥{absorption.minRatio}× </>}{ind.icebergs && <><i className="lg lg-ice" />Iceberg</>}</span>
+            <span>
+              {ind.absorption && <><i className="lg lg-abs" />Absorption {Math.round(absorption.windowMs / 1000)}s ≥{absorption.minRatio}×{ind.absorptionMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.absorptionMaxAgeSec)}` : ""} </>}
+              {ind.icebergs && <><i className="lg lg-ice" />Iceberg{ind.icebergMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.icebergMaxAgeSec)}` : ""}</>}
+            </span>
           )}
           {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
           {ind.bigTrades && (

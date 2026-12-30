@@ -44,7 +44,9 @@ describe("indicator settings", () => {
       bigTradeMaxAgeSec: 10,
       venueBadges: false,
       absorption: false,
+      absorptionMaxAgeSec: 60,
       icebergs: false,
+      icebergMaxAgeSec: 30,
       priorDay: true,
       nakedPocs: true,
     })).toEqual({
@@ -82,7 +84,9 @@ describe("indicator settings", () => {
       bigTradeMaxAgeSec: 10,
       venueBadges: false,
       absorption: false,
+      absorptionMaxAgeSec: 60,
       icebergs: false,
+      icebergMaxAgeSec: 30,
       priorDay: true,
       nakedPocs: true,
     });
@@ -100,6 +104,9 @@ describe("indicator settings", () => {
     const seeded = sanitizeIndicators({ liquidationMaxAgeSec: 30 });
     expect(seeded.longLiquidationMaxAgeSec).toBe(30);
     expect(seeded.shortLiquidationMaxAgeSec).toBe(30);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, absorptionMaxAgeSec: -1 }).absorptionMaxAgeSec).toBe(0);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, absorptionMaxAgeSec: 9999 }).absorptionMaxAgeSec).toBe(3600);
+    expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, icebergMaxAgeSec: 45.4 }).icebergMaxAgeSec).toBe(45);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: "#1e40af" }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, candlePocColor: null }).candlePocColor).toBe("#1e40af");
     expect(sanitizeIndicators(null)).toEqual(DEFAULT_INDICATORS);
