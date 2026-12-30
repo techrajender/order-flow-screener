@@ -5,6 +5,31 @@ import type { HeatmapSettings, MarketType, PanelVisibility, ToolProfile, VenueSe
 import type { SurfaceKind } from "@/lib/engine/surfaces";
 import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
 import { MAX_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
+import {
+  DEFAULT_ABSORPTION,
+  clampAbsorptionField,
+  sameAbsorptionOptions,
+  sanitizeAbsorption,
+  type AbsorptionOptions,
+} from "@/lib/engine/microstructure";
+import {
+  DEFAULT_IMBALANCE,
+  clampImbalanceMinVolume,
+  sameImbalanceOptions,
+  sanitizeImbalance,
+  type ImbalanceOptions,
+} from "@/lib/engine/imbalance";
+import {
+  DEFAULT_CANDLE_VA,
+  CANDLE_VA_BORDER_STYLES,
+  clampCandleVaBorderWidth,
+  clampCandleVaOpacity,
+  clampCandleVaPct,
+  sameCandleVaOptions,
+  sanitizeCandleVa,
+  type CandleVaBorderStyle,
+  type CandleValueAreaOptions,
+} from "@/lib/engine/candleValueArea";
 
 /** The terminal workspace, or the full-window 3D surfaces view. */
 export type AppView = "terminal" | "surfaces";
@@ -192,6 +217,99 @@ export function sanitizeIndicators(saved: unknown): IndicatorSettings {
   return next;
 }
 
+export interface ScriptSettings {
+  indicators: IndicatorSettings;
+  absorption: AbsorptionOptions;
+  imbalance: ImbalanceOptions;
+  candleValueArea: CandleValueAreaOptions;
+  historyCandles: HistoryCandleLimit;
+}
+
+export const DEFAULT_SCRIPT_KEY = "BTCUSDT";
+const MAX_SAVED_SCRIPTS = 100;
+
+export function normalizeScriptKey(symbol: string | null | undefined): string {
+  const cleaned = (symbol ?? "").trim().toUpperCase();
+  return cleaned || DEFAULT_SCRIPT_KEY;
+}
+
+function defaultScriptSettings(): ScriptSettings {
+  return {
+    indicators: { ...DEFAULT_INDICATORS },
+    absorption: { ...DEFAULT_ABSORPTION },
+    imbalance: { ...DEFAULT_IMBALANCE },
+    candleValueArea: { ...DEFAULT_CANDLE_VA },
+    historyCandles: MAX_CHART_CANDLES,
+  };
+}
+
+function sanitizeScriptSettings(saved: unknown): ScriptSettings {
+  const raw = (saved ?? {}) as Partial<ScriptSettings>;
+  return {
+    indicators: sanitizeIndicators(raw.indicators),
+    absorption: sanitizeAbsorption(raw.absorption),
+    imbalance: sanitizeImbalance(raw.imbalance),
+    candleValueArea: sanitizeCandleVa(raw.candleValueArea),
+    historyCandles: sanitizeHistoryCandles(raw.historyCandles),
+  };
+}
+
+function sameScriptSettings(a: ScriptSettings, b: ScriptSettings): boolean {
+  return (
+    a.historyCandles === b.historyCandles &&
+    sameAbsorptionOptions(a.absorption, b.absorption) &&
+    sameImbalanceOptions(a.imbalance, b.imbalance) &&
+    sameCandleVaOptions(a.candleValueArea, b.candleValueArea) &&
+    (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).every(
+      (key) => a.indicators[key] === b.indicators[key]
+    )
+  );
+}
+
+function sanitizeScriptSettingsMap(saved: unknown): Record<string, ScriptSettings> {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+  const entries = Object.entries(saved as Record<string, unknown>);
+  const out: Record<string, ScriptSettings> = {};
+  const defaults = defaultScriptSettings();
+  let count = 0;
+  for (const [rawKey, value] of entries) {
+    if (count >= MAX_SAVED_SCRIPTS) break;
+    const key = rawKey.trim().toUpperCase();
+    if (!key || !value || typeof value !== "object") continue;
+    const next = sanitizeScriptSettings(value);
+    if (sameScriptSettings(next, defaults)) continue;
+    out[key] = next;
+    count++;
+  }
+  return out;
+}
+
+function withScriptSnapshot(state: UIStore, patch: Partial<ScriptSettings>): Partial<UIStore> {
+  const key = normalizeScriptKey(state.activeScript);
+  const next: ScriptSettings = {
+    indicators: patch.indicators ?? state.indicators,
+    absorption: patch.absorption ?? state.absorption,
+    imbalance: patch.imbalance ?? state.imbalance,
+    candleValueArea: patch.candleValueArea ?? state.candleValueArea,
+    historyCandles: patch.historyCandles ?? state.historyCandles,
+  };
+  const nextMap: Record<string, ScriptSettings> = { ...state.scriptSettings };
+  if (sameScriptSettings(next, defaultScriptSettings())) {
+    delete nextMap[key];
+  } else {
+    if (!(key in nextMap) && Object.keys(nextMap).length >= MAX_SAVED_SCRIPTS) {
+      const oldest = Object.keys(nextMap)[0];
+      if (oldest) delete nextMap[oldest];
+    }
+    nextMap[key] = next;
+  }
+  return {
+    ...next,
+    activeScript: key,
+    scriptSettings: nextMap,
+  };
+}
+
 export interface UIStore {
   toolProfile: ToolProfile;
   panels: PanelVisibility;
@@ -213,6 +331,17 @@ export interface UIStore {
   defaultMarketType: MarketType;
   /** Max footprint columns kept in memory, including older OHLC-only candles. */
   historyCandles: HistoryCandleLimit;
+  /** Absorption detector thresholds, persisted per browser. */
+  absorption: AbsorptionOptions;
+  /** Imbalance calculation mode, filter, zero-side handling, and colours. */
+  imbalance: ImbalanceOptions;
+  /** Per-candle Value Area toggle, percentage (default 70%), colour, and opacity. */
+  candleValueArea: CandleValueAreaOptions;
+  /** Symbol ("script") whose Order Flow, Imbalance, Absorption, and Chart settings are currently active. */
+  activeScript: string;
+  /** Saved per-symbol Order Flow, Imbalance, Absorption, and Chart settings. */
+  scriptSettings: Record<string, ScriptSettings>;
+  setActiveScript: (symbol: string) => void;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
   setView: (view: AppView) => void;
@@ -223,6 +352,12 @@ export interface UIStore {
   resetIndicators: () => void;
   resetOrderFlowIndicators: () => void;
   resetChartIndicators: () => void;
+  setAbsorption: <K extends keyof AbsorptionOptions>(key: K, value: AbsorptionOptions[K]) => void;
+  resetAbsorption: () => void;
+  setImbalance: <K extends keyof ImbalanceOptions>(key: K, value: ImbalanceOptions[K]) => void;
+  resetImbalance: () => void;
+  setCandleValueArea: <K extends keyof CandleValueAreaOptions>(key: K, value: CandleValueAreaOptions[K]) => void;
+  resetCandleValueArea: () => void;
   setToolProfile: (profile: ToolProfile) => void;
   setPanelVisible: (panel: keyof PanelVisibility, visible: boolean) => void;
   setTheme: (theme: Theme) => void;
@@ -235,19 +370,46 @@ export interface UIStore {
 
 const UI_PREFS_KEY = "oft-ui-preferences";
 const UI_PREFS_VERSION = 4;
-let uiPersistWrites = false;
+let uiHydrated = false;
+let uiHydrating = false;
 
-const jsonUIStorage = createJSONStorage(() => localStorage);
+function getUIStorage() {
+  if (typeof window === "undefined") return null;
+  try {
+    return createJSONStorage(() => window.localStorage) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const uiPersistStorage = {
-  getItem: (name: string) => jsonUIStorage?.getItem(name) ?? null,
-  setItem: (name: string, value: { state: unknown; version?: number }) => {
-    // Factory defaults must not overwrite the saved indicators before rehydrate.
-    if (!uiPersistWrites) return;
-    jsonUIStorage?.setItem(name, value);
+  getItem: (name: string) => {
+    try {
+      return getUIStorage()?.getItem(name) ?? null;
+    } catch {
+      return null;
+    }
   },
-  removeItem: (name: string) => jsonUIStorage?.removeItem(name),
+  setItem: (name: string, value: { state: unknown; version?: number }) => {
+    try {
+      getUIStorage()?.setItem(name, value);
+    } catch {
+      // Ignore quota or storage-access errors so UI updates still apply.
+    }
+  },
+  removeItem: (name: string) => {
+    try {
+      getUIStorage()?.removeItem(name);
+    } catch {
+      // Ignore storage-access errors.
+    }
+  },
 };
+
+function ensureHydrated(): void {
+  if (uiHydrated || uiHydrating || typeof window === "undefined") return;
+  hydrateUIPreferences();
+}
 
 function migrateUIPreferences(persisted: unknown, version: number): Partial<UIStore> {
   const saved = (persisted ?? {}) as Partial<UIStore>;
@@ -267,11 +429,32 @@ function migrateUIPreferences(persisted: unknown, version: number): Partial<UISt
 function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
   const saved = (persisted ?? {}) as Partial<UIStore>;
   const defaults = sanitizeDefaultExchange({ venue: saved.defaultVenue, marketType: saved.defaultMarketType });
+  const hasScriptMap =
+    saved.scriptSettings !== null &&
+    typeof saved.scriptSettings === "object" &&
+    !Array.isArray(saved.scriptSettings);
+  const scriptSettings = sanitizeScriptSettingsMap(saved.scriptSettings);
+  const activeScript = normalizeScriptKey(current.activeScript);
+  // Legacy preferences saved before per-script storage had top-level fields only;
+  // seed the default startup script so existing choices carry over once.
+  if (!hasScriptMap) {
+    const legacy = sanitizeScriptSettings({
+      indicators: saved.indicators,
+      absorption: saved.absorption,
+      imbalance: saved.imbalance,
+      candleValueArea: saved.candleValueArea,
+      historyCandles: saved.historyCandles,
+    });
+    if (!sameScriptSettings(legacy, defaultScriptSettings())) {
+      const legacyKey = defaults.marketType === "forex" ? "EUR/USD" : DEFAULT_SCRIPT_KEY;
+      scriptSettings[legacyKey] = legacy;
+    }
+  }
+  const active = scriptSettings[activeScript] ?? defaultScriptSettings();
   return {
     ...current,
     ...saved,
     panels: { ...current.panels, ...(saved.panels ?? {}) },
-    indicators: sanitizeIndicators(saved.indicators),
     heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
     cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
     liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
@@ -282,93 +465,205 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     footprintView: saved.footprintView === "profile" ? "profile" : "cluster",
     defaultVenue: defaults.venue,
     defaultMarketType: defaults.marketType,
-    historyCandles: sanitizeHistoryCandles(saved.historyCandles),
+    activeScript,
+    scriptSettings,
+    indicators: active.indicators,
+    absorption: active.absorption,
+    imbalance: active.imbalance,
+    candleValueArea: active.candleValueArea,
+    historyCandles: active.historyCandles,
   };
 }
 
 export const useUIStore = create<UIStore>()(
   persist(
-    (set) => ({
-      toolProfile: "order-flow",
-      panels: PROFILE_PANELS["order-flow"],
-      theme: "dark",
-      heatmap: { tradedVolume: false, restingLiquidity: false },
-      footprintMode: "bidask",
-      footprintView: "cluster",
-      indicators: DEFAULT_INDICATORS,
-      studiesCollapsed: true,
-      view: "terminal",
-      surface: "liquidity",
-      cvdView: "market",
-      liquidationView: "timeline",
-      maximizedPanel: null,
-      defaultVenue: FACTORY_DEFAULT_EXCHANGE.venue,
-      defaultMarketType: FACTORY_DEFAULT_EXCHANGE.marketType,
-      historyCandles: MAX_CHART_CANDLES,
-      setCvdView: (cvdView) => set({ cvdView }),
-      setLiquidationView: (liquidationView) => set({ liquidationView }),
-      setView: (view) => set({ view }),
-      setSurface: (surface) => set({ surface }),
-      setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
-      setStudiesCollapsed: (studiesCollapsed) => set({ studiesCollapsed }),
-      setIndicator: (key, value) => set((state) => ({
-        indicators: {
-          ...state.indicators,
-          [key]: key === "imbalanceRatio" && typeof value === "number" ? clampImbalanceRatio(value) : value,
+    (set) => {
+      // If a module reload (e.g. Fast Refresh) reset uiHydrated before a user
+      // edits a control, rehydrate first so saved preferences are never dropped
+      // or overwritten by defaults.
+      const persistSet = ((...args: Parameters<typeof set>) => {
+        ensureHydrated();
+        set(...args);
+      }) as typeof set;
+
+      return {
+        toolProfile: "order-flow",
+        panels: PROFILE_PANELS["order-flow"],
+        theme: "dark",
+        heatmap: { tradedVolume: false, restingLiquidity: false },
+        footprintMode: "bidask",
+        footprintView: "cluster",
+        indicators: DEFAULT_INDICATORS,
+        studiesCollapsed: true,
+        view: "terminal",
+        surface: "liquidity",
+        cvdView: "market",
+        liquidationView: "timeline",
+        maximizedPanel: null,
+        defaultVenue: FACTORY_DEFAULT_EXCHANGE.venue,
+        defaultMarketType: FACTORY_DEFAULT_EXCHANGE.marketType,
+        historyCandles: MAX_CHART_CANDLES,
+        absorption: DEFAULT_ABSORPTION,
+        imbalance: DEFAULT_IMBALANCE,
+        candleValueArea: DEFAULT_CANDLE_VA,
+        activeScript: DEFAULT_SCRIPT_KEY,
+        scriptSettings: {},
+        setActiveScript: (symbol) =>
+          persistSet((state) => {
+            const key = normalizeScriptKey(symbol);
+            const next = state.scriptSettings[key]
+              ? sanitizeScriptSettings(state.scriptSettings[key])
+              : defaultScriptSettings();
+            setChartCandleLimit(next.historyCandles);
+            if (
+              key === state.activeScript &&
+              sameScriptSettings(next, {
+                indicators: state.indicators,
+                absorption: state.absorption,
+                imbalance: state.imbalance,
+                candleValueArea: state.candleValueArea,
+                historyCandles: state.historyCandles,
+              })
+            ) {
+              return state;
+            }
+            return {
+              activeScript: key,
+              ...next,
+            };
+          }),
+        setCvdView: (cvdView) => persistSet({ cvdView }),
+        setLiquidationView: (liquidationView) => persistSet({ liquidationView }),
+        setView: (view) => persistSet({ view }),
+        setSurface: (surface) => persistSet({ surface }),
+        setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
+        setStudiesCollapsed: (studiesCollapsed) => persistSet({ studiesCollapsed }),
+        setIndicator: (key, value) =>
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              indicators: {
+                ...state.indicators,
+                [key]: key === "imbalanceRatio" && typeof value === "number" ? clampImbalanceRatio(value) : value,
+              },
+            })
+          ),
+        resetIndicators: () => {
+          setChartCandleLimit(MAX_CHART_CANDLES);
+          persistSet((state) => withScriptSnapshot(state, defaultScriptSettings()));
         },
-      })),
-      resetIndicators: () => {
-        setChartCandleLimit(MAX_CHART_CANDLES);
-        set({ indicators: DEFAULT_INDICATORS, historyCandles: MAX_CHART_CANDLES });
-      },
-      resetOrderFlowIndicators: () =>
-        set((state) => {
-          const next: IndicatorSettings = { ...state.indicators };
-          for (const key of ORDER_FLOW_INDICATOR_KEYS) {
-            (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
-          }
-          return { indicators: next };
-        }),
-      resetChartIndicators: () => {
-        setChartCandleLimit(MAX_CHART_CANDLES);
-        set((state) => {
-          const next: IndicatorSettings = { ...state.indicators };
-          for (const key of CHART_INDICATOR_KEYS) {
-            (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
-          }
-          return { indicators: next, historyCandles: MAX_CHART_CANDLES };
-        });
-      },
-      setToolProfile: (toolProfile) => {
-        const panels = PROFILE_PANELS[toolProfile];
-        // The liquidity workspace shows resting depth; the others start without it.
-        set({ toolProfile, panels, heatmap: { tradedVolume: panels.heatmap, restingLiquidity: toolProfile === "liquidity" } });
-      },
-      setPanelVisible: (panel, visible) =>
-        set((state) => ({
-          panels: { ...state.panels, [panel]: visible },
-          heatmap: panel === "heatmap" ? { ...state.heatmap, tradedVolume: visible } : state.heatmap,
-        })),
-      setTheme: (theme) => {
-        applyTheme(theme);
-        set({ theme });
-      },
-      setHeatmapVisible: (mode, visible) =>
-        set((state) => ({
-          heatmap: { ...state.heatmap, [mode]: visible },
-          panels: mode === "tradedVolume" ? { ...state.panels, heatmap: visible } : state.panels,
-        })),
-      setFootprintMode: (footprintMode) => set({ footprintMode }),
-      setFootprintView: (footprintView) => set({ footprintView }),
-      setDefaultExchange: (exchange) => {
-        const next = sanitizeDefaultExchange(exchange);
-        set({ defaultVenue: next.venue, defaultMarketType: next.marketType });
-      },
-      setHistoryCandles: (limit) => {
-        const historyCandles = setChartCandleLimit(limit);
-        set({ historyCandles });
-      },
-    }),
+        resetOrderFlowIndicators: () =>
+          persistSet((state) => {
+            const next: IndicatorSettings = { ...state.indicators };
+            for (const key of ORDER_FLOW_INDICATOR_KEYS) {
+              (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
+            }
+            return withScriptSnapshot(state, {
+              indicators: next,
+              absorption: { ...DEFAULT_ABSORPTION },
+              imbalance: { ...DEFAULT_IMBALANCE },
+              candleValueArea: { ...DEFAULT_CANDLE_VA },
+            });
+          }),
+        resetChartIndicators: () => {
+          setChartCandleLimit(MAX_CHART_CANDLES);
+          persistSet((state) => {
+            const next: IndicatorSettings = { ...state.indicators };
+            for (const key of CHART_INDICATOR_KEYS) {
+              (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
+            }
+            return withScriptSnapshot(state, {
+              indicators: next,
+              historyCandles: MAX_CHART_CANDLES,
+            });
+          });
+        },
+        setAbsorption: (key, value) =>
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              absorption: {
+                ...state.absorption,
+                [key]: clampAbsorptionField(key, value),
+              },
+            })
+          ),
+        resetAbsorption: () =>
+          persistSet((state) => withScriptSnapshot(state, { absorption: { ...DEFAULT_ABSORPTION } })),
+        setImbalance: (key, value) =>
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              imbalance: {
+                ...state.imbalance,
+                [key]: key === "minVolume" ? clampImbalanceMinVolume(value) : value,
+              },
+            })
+          ),
+        resetImbalance: () =>
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              imbalance: { ...DEFAULT_IMBALANCE },
+              indicators: {
+                ...state.indicators,
+                imbalanceRatio: DEFAULT_INDICATORS.imbalanceRatio,
+                stackedLevels: DEFAULT_INDICATORS.stackedLevels,
+              },
+            })
+          ),
+        setCandleValueArea: (key, value) =>
+          persistSet((state) => {
+            const next: CandleValueAreaOptions = { ...state.candleValueArea };
+            if (key === "pct") next.pct = clampCandleVaPct(value);
+            else if (key === "opacity") next.opacity = clampCandleVaOpacity(value);
+            else if (key === "enabled") next.enabled = Boolean(value);
+            else if (key === "borderStyle") {
+              next.borderStyle =
+                typeof value === "string" && (CANDLE_VA_BORDER_STYLES as readonly string[]).includes(value)
+                  ? (value as CandleVaBorderStyle)
+                  : DEFAULT_CANDLE_VA.borderStyle;
+            } else if (key === "borderWidth") next.borderWidth = clampCandleVaBorderWidth(value);
+            else if (key === "borderColor") {
+              next.borderColor =
+                typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
+            } else {
+              next.color =
+                value === null || (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value))
+                  ? value
+                  : DEFAULT_CANDLE_VA.color;
+            }
+            return withScriptSnapshot(state, { candleValueArea: next });
+          }),
+        resetCandleValueArea: () =>
+          persistSet((state) => withScriptSnapshot(state, { candleValueArea: { ...DEFAULT_CANDLE_VA } })),
+        setToolProfile: (toolProfile) => {
+          const panels = PROFILE_PANELS[toolProfile];
+          // The liquidity workspace shows resting depth; the others start without it.
+          persistSet({ toolProfile, panels, heatmap: { tradedVolume: panels.heatmap, restingLiquidity: toolProfile === "liquidity" } });
+        },
+        setPanelVisible: (panel, visible) =>
+          persistSet((state) => ({
+            panels: { ...state.panels, [panel]: visible },
+            heatmap: panel === "heatmap" ? { ...state.heatmap, tradedVolume: visible } : state.heatmap,
+          })),
+        setTheme: (theme) => {
+          applyTheme(theme);
+          persistSet({ theme });
+        },
+        setHeatmapVisible: (mode, visible) =>
+          persistSet((state) => ({
+            heatmap: { ...state.heatmap, [mode]: visible },
+            panels: mode === "tradedVolume" ? { ...state.panels, heatmap: visible } : state.panels,
+          })),
+        setFootprintMode: (footprintMode) => persistSet({ footprintMode }),
+        setFootprintView: (footprintView) => persistSet({ footprintView }),
+        setDefaultExchange: (exchange) => {
+          const next = sanitizeDefaultExchange(exchange);
+          persistSet({ defaultVenue: next.venue, defaultMarketType: next.marketType });
+        },
+        setHistoryCandles: (limit) => {
+          const historyCandles = setChartCandleLimit(limit);
+          persistSet((state) => withScriptSnapshot(state, { historyCandles }));
+        },
+      };
+    },
     {
       name: UI_PREFS_KEY,
       version: UI_PREFS_VERSION,
@@ -391,6 +686,10 @@ export const useUIStore = create<UIStore>()(
         defaultVenue: state.defaultVenue,
         defaultMarketType: state.defaultMarketType,
         historyCandles: state.historyCandles,
+        absorption: state.absorption,
+        imbalance: state.imbalance,
+        candleValueArea: state.candleValueArea,
+        scriptSettings: state.scriptSettings,
       }),
       migrate: migrateUIPreferences,
       merge: mergeUIPreferences,
@@ -398,21 +697,17 @@ export const useUIStore = create<UIStore>()(
   )
 );
 
-/** Apply saved UI prefs, including every indicator, before the first paint. */
+/** Apply saved UI prefs, including every indicator and absorption config, before the first paint. */
 export function hydrateUIPreferences(): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || uiHydrating) return;
+  uiHydrating = true;
   try {
-    const raw = localStorage.getItem(UI_PREFS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as { state?: unknown; version?: number };
-      const version = typeof parsed.version === "number" ? parsed.version : UI_PREFS_VERSION;
-      const saved = version !== UI_PREFS_VERSION ? migrateUIPreferences(parsed.state, version) : parsed.state;
-      useUIStore.setState(mergeUIPreferences(saved, useUIStore.getState()), true);
-    }
+    void useUIStore.persist.rehydrate();
     setChartCandleLimit(useUIStore.getState().historyCandles);
   } catch {
     // Keep factory defaults when the saved JSON cannot be read.
   } finally {
-    uiPersistWrites = true;
+    uiHydrated = true;
+    uiHydrating = false;
   }
 }

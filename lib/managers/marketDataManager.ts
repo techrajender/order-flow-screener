@@ -64,7 +64,14 @@ import type {
 } from "@/lib/types/market";
 import { RingBuffer } from "@/lib/session/RingBuffer";
 import { DepthHistory, bookSides, type DepthSide } from "@/lib/engine/depthHistory";
-import { AbsorptionDetector, IcebergDetector, type MicroEvent } from "@/lib/engine/microstructure";
+import {
+  AbsorptionDetector,
+  DEFAULT_ABSORPTION,
+  IcebergDetector,
+  sanitizeAbsorption,
+  type AbsorptionOptions,
+  type MicroEvent,
+} from "@/lib/engine/microstructure";
 import { VenueTracker } from "@/lib/engine/venues";
 import { SurfaceEngine } from "@/lib/engine/surfaces";
 import { displaySymbol } from "@/lib/config/stocks";
@@ -175,7 +182,8 @@ export class MarketDataManager {
   /** One-second resting-liquidity snapshots for the heatmap (read by the footprint). */
   readonly depthHistory = new DepthHistory();
   private depthDirty = false;
-  private absorption = new AbsorptionDetector(0);
+  private absorptionOptions: AbsorptionOptions = DEFAULT_ABSORPTION;
+  private absorption = new AbsorptionDetector(0, this.absorptionOptions);
   private icebergs = new IcebergDetector();
   private pendingMicro: MicroEvent[] = [];
   private venueTracker = new VenueTracker();
@@ -311,6 +319,13 @@ export class MarketDataManager {
     if (hasOhlc) {
       this.reloadChartData();
     }
+  }
+
+  /** Update absorption detector thresholds; resets warm-up only if windowMs changed. */
+  setAbsorptionOptions(options: AbsorptionOptions): void {
+    const next = sanitizeAbsorption(options);
+    this.absorptionOptions = next;
+    this.absorption.setOptions(next);
   }
 
   reloadChartData(): void {
@@ -472,7 +487,7 @@ export class MarketDataManager {
     this.depthHistory.clear();
     this.depthDirty = false;
     this.lastMid = 0;
-    this.absorption = new AbsorptionDetector(0);
+    this.absorption = new AbsorptionDetector(0, this.absorptionOptions);
     this.icebergs.reset();
     this.pendingMicro = [];
     this.venueTracker.clear();

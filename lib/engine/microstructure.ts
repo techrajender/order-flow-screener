@@ -49,6 +49,60 @@ export const DEFAULT_ABSORPTION: AbsorptionOptions = {
   warmupWindows: 6,
 };
 
+export const ABSORPTION_WINDOW_PRESETS = [5, 10, 15, 30] as const; // seconds
+export const ABSORPTION_RATIO_PRESETS = [0.5, 1, 2, 3] as const;
+export const ABSORPTION_SHARE_PRESETS = [0.3, 0.5, 0.7, 0.8] as const;
+export const ABSORPTION_SLACK_OPTIONS = [0, 1, 2, 3, 5] as const;
+export const ABSORPTION_WARMUP_PRESETS = [3, 6, 10, 15] as const;
+
+export const ABSORPTION_LIMITS = {
+  windowMs: { min: 1_000, max: 60_000, step: 1_000 },
+  minRatio: { min: 0.2, max: 20, step: 0.1 },
+  minShare: { min: 0.1, max: 1, step: 0.05 },
+  slackTicks: { min: 0, max: 10, step: 1 },
+  warmupWindows: { min: 1, max: 30, step: 1 },
+} as const;
+
+export const ABSORPTION_KEYS = [
+  "windowMs",
+  "minRatio",
+  "minShare",
+  "slackTicks",
+  "warmupWindows",
+] as const satisfies readonly (keyof AbsorptionOptions)[];
+
+export function clampAbsorptionField<K extends keyof AbsorptionOptions>(
+  key: K,
+  value: unknown
+): AbsorptionOptions[K] {
+  const { min, max, step } = ABSORPTION_LIMITS[key];
+  const fallback = DEFAULT_ABSORPTION[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback as AbsorptionOptions[K];
+  }
+  if (key === "slackTicks" || key === "warmupWindows") {
+    return Math.min(max, Math.max(min, Math.round(value))) as AbsorptionOptions[K];
+  }
+  const snapped = Math.round(value / step) * step;
+  const rounded = key === "windowMs" ? snapped : Number(snapped.toFixed(2));
+  return Math.min(max, Math.max(min, rounded)) as AbsorptionOptions[K];
+}
+
+export function sanitizeAbsorption(saved: unknown): AbsorptionOptions {
+  const raw = (saved ?? {}) as Partial<Record<keyof AbsorptionOptions, unknown>>;
+  return {
+    windowMs: clampAbsorptionField("windowMs", raw.windowMs),
+    minRatio: clampAbsorptionField("minRatio", raw.minRatio),
+    minShare: clampAbsorptionField("minShare", raw.minShare),
+    slackTicks: clampAbsorptionField("slackTicks", raw.slackTicks),
+    warmupWindows: clampAbsorptionField("warmupWindows", raw.warmupWindows),
+  };
+}
+
+export function sameAbsorptionOptions(a: AbsorptionOptions, b: AbsorptionOptions): boolean {
+  return ABSORPTION_KEYS.every((key) => a[key] === b[key]);
+}
+
 interface Window {
   start: number;
   buy: Map<number, number>; // tick index -> aggressive buy volume
@@ -64,8 +118,27 @@ interface Window {
 export class AbsorptionDetector {
   private window: Window | null = null;
   private totals: number[] = [];
+  private options: AbsorptionOptions;
 
-  constructor(private tick: number, private readonly options: AbsorptionOptions = DEFAULT_ABSORPTION) {}
+  constructor(private tick: number, options: AbsorptionOptions = DEFAULT_ABSORPTION) {
+    this.options = sanitizeAbsorption(options);
+  }
+
+  getOptions(): AbsorptionOptions {
+    return this.options;
+  }
+
+  setOptions(options: AbsorptionOptions): void {
+    const next = sanitizeAbsorption(options);
+    if (sameAbsorptionOptions(next, this.options)) return;
+    const windowChanged = next.windowMs !== this.options.windowMs;
+    this.options = next;
+    // Prior window totals are incomparable once window duration changes.
+    if (windowChanged) {
+      this.window = null;
+      this.totals = [];
+    }
+  }
 
   setTick(tick: number): void {
     if (tick === this.tick) return;

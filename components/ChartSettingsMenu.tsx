@@ -9,6 +9,7 @@ import {
   useUIStore,
   type IndicatorSettings,
 } from "@/lib/store/uiStore";
+import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 
@@ -26,8 +27,10 @@ export default function ChartSettingsMenu() {
   const ind = useUIStore((s) => s.indicators);
   const set = useUIStore((s) => s.setIndicator);
   const reset = useUIStore((s) => s.resetChartIndicators);
+  const activeScript = useUIStore((s) => s.activeScript);
   const historyCandles = useUIStore((s) => s.historyCandles);
   const setHistoryCandles = useUIStore((s) => s.setHistoryCandles);
+  const scriptLabel = displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );
@@ -49,6 +52,10 @@ export default function ChartSettingsMenu() {
       }
     >
       <div className="indicators-menu">
+        <div className="menu-scope">
+          <span>Saved for</span>
+          <strong>{scriptLabel}</strong>
+        </div>
         <MenuSection title="Display">
           {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
           {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}

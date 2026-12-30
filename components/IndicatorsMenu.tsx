@@ -2,6 +2,32 @@
 
 import { useState } from "react";
 import {
+  ABSORPTION_KEYS,
+  ABSORPTION_LIMITS,
+  ABSORPTION_RATIO_PRESETS,
+  ABSORPTION_SHARE_PRESETS,
+  ABSORPTION_SLACK_OPTIONS,
+  ABSORPTION_WARMUP_PRESETS,
+  ABSORPTION_WINDOW_PRESETS,
+  DEFAULT_ABSORPTION,
+} from "@/lib/engine/microstructure";
+import {
+  DEFAULT_IMBALANCE,
+  IMBALANCE_KEYS,
+  IMBALANCE_MIN_VOLUME_LIMITS,
+  IMBALANCE_MIN_VOLUME_PRESETS,
+  type ImbalanceMode,
+} from "@/lib/engine/imbalance";
+import {
+  CANDLE_VA_BORDER_WIDTHS,
+  CANDLE_VA_KEYS,
+  CANDLE_VA_OPACITY_LIMITS,
+  CANDLE_VA_PCT_LIMITS,
+  CANDLE_VA_PCT_PRESETS,
+  DEFAULT_CANDLE_VA,
+  type CandleVaBorderStyle,
+} from "@/lib/engine/candleValueArea";
+import {
   DEFAULT_CANDLE_POC_COLOR,
   DEFAULT_INDICATORS,
   IMBALANCE_RATIO_MAX,
@@ -13,6 +39,7 @@ import {
   useUIStore,
   type IndicatorSettings,
 } from "@/lib/store/uiStore";
+import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 
@@ -24,14 +51,18 @@ function Swatches({
   label,
   fallback,
   allowTheme = true,
+  allowCustomPicker = false,
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
   label: string;
   fallback: string;
   allowTheme?: boolean;
+  allowCustomPicker?: boolean;
 }) {
   const colors = allowTheme ? SWATCHES : SWATCHES.filter((color) => color !== null);
+  const pickerValue = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : (DEFAULT_CANDLE_VA.color ?? "#4f8cff");
+  const isCustomColor = Boolean(value && !(colors as readonly (string | null)[]).includes(value));
   return (
     <div className="menu-row">
       <span>{label}</span>
@@ -49,6 +80,20 @@ function Swatches({
             onClick={() => onChange(color)}
           />
         ))}
+        {allowCustomPicker && (
+          <label
+            className={`swatch swatch-picker ${isCustomColor ? "is-active" : ""}`}
+            style={{ background: isCustomColor ? pickerValue : undefined }}
+            title="Pick custom colour"
+          >
+            <input
+              type="color"
+              aria-label={`Custom ${label.toLowerCase()}`}
+              value={pickerValue}
+              onChange={(event) => onChange(event.target.value)}
+            />
+          </label>
+        )}
       </div>
     </div>
   );
@@ -63,12 +108,34 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function formatRatio(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+function formatNumber(value: number, decimals = 1): string {
+  return Number.isInteger(value) ? String(value) : Number(value.toFixed(decimals)).toString();
 }
 
-function RatioStepper({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  const formatted = formatRatio(value);
+function NumberStepper({
+  value,
+  min,
+  max,
+  step,
+  suffix = "",
+  label,
+  onChange,
+  decimals = 1,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  suffix?: string;
+  label: string;
+  onChange: (value: number) => void;
+  decimals?: number;
+}) {
+  const clamp = (raw: number) => {
+    const snapped = Math.round(raw / step) * step;
+    return Math.min(max, Math.max(min, Number(snapped.toFixed(decimals))));
+  };
+  const formatted = formatNumber(value, decimals);
   const [draft, setDraft] = useState(formatted);
   const [committed, setCommitted] = useState(formatted);
   if (formatted !== committed) {
@@ -77,35 +144,32 @@ function RatioStepper({ value, onChange }: { value: number; onChange: (value: nu
   }
 
   const commit = (raw: string) => {
-    const parsed = Number(raw.replace(/×/g, "").trim());
+    const cleaned = suffix ? raw.replaceAll(suffix, "") : raw;
+    const parsed = Number(cleaned.trim());
     if (!Number.isFinite(parsed)) {
-      setDraft(formatRatio(value));
+      setDraft(formatNumber(value, decimals));
       return;
     }
-    const next = clampImbalanceRatio(parsed);
+    const next = clamp(parsed);
     onChange(next);
-    setDraft(formatRatio(next));
-  };
-
-  const step = (direction: -1 | 1) => {
-    onChange(clampImbalanceRatio(value + direction * IMBALANCE_RATIO_STEP));
+    setDraft(formatNumber(next, decimals));
   };
 
   return (
     <div className="stepper">
       <button
         type="button"
-        aria-label="Decrease imbalance ratio"
-        disabled={value <= IMBALANCE_RATIO_MIN}
-        onClick={() => step(-1)}
+        aria-label={`Decrease ${label.toLowerCase()}`}
+        disabled={value <= min}
+        onClick={() => onChange(clamp(value - step))}
       >
         −
       </button>
       <label className="stepper-value">
         <input
           type="text"
-          inputMode="decimal"
-          aria-label="Imbalance ratio"
+          inputMode={step >= 1 ? "numeric" : "decimal"}
+          aria-label={label}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={() => commit(draft)}
@@ -116,13 +180,13 @@ function RatioStepper({ value, onChange }: { value: number; onChange: (value: nu
             }
           }}
         />
-        <span aria-hidden="true">×</span>
+        {suffix && <span aria-hidden="true">{suffix}</span>}
       </label>
       <button
         type="button"
-        aria-label="Increase imbalance ratio"
-        disabled={value >= IMBALANCE_RATIO_MAX}
-        onClick={() => step(1)}
+        aria-label={`Increase ${label.toLowerCase()}`}
+        disabled={value >= max}
+        onClick={() => onChange(clamp(value + step))}
       >
         +
       </button>
@@ -134,14 +198,37 @@ function RatioStepper({ value, onChange }: { value: number; onChange: (value: nu
 export default function IndicatorsMenu() {
   const ind = useUIStore((s) => s.indicators);
   const set = useUIStore((s) => s.setIndicator);
+  const absorption = useUIStore((s) => s.absorption);
+  const setAbsorption = useUIStore((s) => s.setAbsorption);
+  const resetAbsorption = useUIStore((s) => s.resetAbsorption);
+  const imbalance = useUIStore((s) => s.imbalance);
+  const setImbalance = useUIStore((s) => s.setImbalance);
+  const resetImbalance = useUIStore((s) => s.resetImbalance);
+  const candleVa = useUIStore((s) => s.candleValueArea);
+  const setCandleVa = useUIStore((s) => s.setCandleValueArea);
+  const resetCandleVa = useUIStore((s) => s.resetCandleValueArea);
+  const activeScript = useUIStore((s) => s.activeScript);
   const reset = useUIStore((s) => s.resetOrderFlowIndicators);
+  const scriptLabel = displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );
+  const anyImbalance = ind.imbalances || ind.stackedImbalances || ind.supportResistance;
+  const imbOptChanged = IMBALANCE_KEYS.filter((key) => imbalance[key] !== DEFAULT_IMBALANCE[key]).length;
+  const imbChanged =
+    imbOptChanged +
+    (ind.imbalanceRatio !== DEFAULT_INDICATORS.imbalanceRatio ? 1 : 0) +
+    (ind.stackedLevels !== DEFAULT_INDICATORS.stackedLevels ? 1 : 0);
+  const vaChanged = CANDLE_VA_KEYS.filter((key) => candleVa[key] !== DEFAULT_CANDLE_VA[key]).length;
+  const absChanged = ABSORPTION_KEYS.filter((key) => absorption[key] !== DEFAULT_ABSORPTION[key]).length;
   const changed = ORDER_FLOW_INDICATOR_KEYS.filter((key) => {
     if (!ind.candlePoc && key === "candlePocColor") return false;
+    if (!anyImbalance && (key === "imbalanceRatio" || key === "stackedLevels")) return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
-  }).length;
+  }).length
+    + (ind.absorption ? absChanged : 0)
+    + (anyImbalance ? imbOptChanged : 0)
+    + (candleVa.enabled ? vaChanged : 1);
 
   return (
     <Menu
@@ -156,6 +243,10 @@ export default function IndicatorsMenu() {
       }
     >
       <div className="indicators-menu">
+        <div className="menu-scope">
+          <span>Saved for</span>
+          <strong>{scriptLabel}</strong>
+        </div>
         <MenuSection title="VWAP">
           {toggle("vwap", "Session VWAP", "Volume-weighted average price")}
           {toggle("vwapBands", "Deviation bands", "±1σ and ±2σ around VWAP")}
@@ -180,30 +271,103 @@ export default function IndicatorsMenu() {
 
         <MenuSection title="Order Flow">
           {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
-          <div className="menu-row menu-row-stack">
-            <span>Imbalance ratio</span>
-            <div className="ratio-controls">
-              <Segmented
-                size="xs"
-                value={ind.imbalanceRatio}
-                onChange={(v) => set("imbalanceRatio", v)}
-                options={IMBALANCE_RATIO_PRESETS.map((n) => ({ value: n, label: `${n}×` }))}
-                ariaLabel="Imbalance ratio presets"
-              />
-              <RatioStepper value={ind.imbalanceRatio} onChange={(v) => set("imbalanceRatio", v)} />
-            </div>
-          </div>
           {toggle("stackedImbalances", "Stacked imbalances", "Consecutive imbalanced levels")}
           {toggle("supportResistance", "Support / resistance", "Stacked-imbalance zones drawn to the right until price breaks them")}
-          <Row label="Min stacked levels">
-            <Segmented
-              size="xs"
-              value={ind.stackedLevels}
-              onChange={(v) => set("stackedLevels", v)}
-              options={[2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))}
-              ariaLabel="Minimum stacked levels"
-            />
-          </Row>
+          {anyImbalance && (
+            <div className="menu-subgroup">
+              <div className="menu-subgroup-header">
+                <span>Imbalance settings</span>
+                <button
+                  type="button"
+                  className="ui-button menu-inline-reset"
+                  onClick={resetImbalance}
+                  disabled={!imbChanged}
+                >
+                  Default
+                </button>
+              </div>
+              <Row label="Comparison">
+                <Segmented<ImbalanceMode>
+                  size="xs"
+                  value={imbalance.mode}
+                  onChange={(v) => setImbalance("mode", v)}
+                  options={[
+                    { value: "horizontal", label: "Horizontal" },
+                    { value: "diagonal", label: "Diagonal" },
+                  ]}
+                  ariaLabel="Imbalance comparison mode"
+                />
+              </Row>
+              <div className="menu-row menu-row-stack">
+                <span>Imbalance ratio</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={ind.imbalanceRatio}
+                    onChange={(v) => set("imbalanceRatio", v)}
+                    options={IMBALANCE_RATIO_PRESETS.map((n) => ({ value: n, label: `${n}×` }))}
+                    ariaLabel="Imbalance ratio presets"
+                  />
+                  <NumberStepper
+                    value={ind.imbalanceRatio}
+                    min={IMBALANCE_RATIO_MIN}
+                    max={IMBALANCE_RATIO_MAX}
+                    step={IMBALANCE_RATIO_STEP}
+                    suffix="×"
+                    label="Imbalance ratio"
+                    onChange={(v) => set("imbalanceRatio", clampImbalanceRatio(v))}
+                  />
+                </div>
+              </div>
+              <Row label="Min stacked levels">
+                <Segmented
+                  size="xs"
+                  value={ind.stackedLevels}
+                  onChange={(v) => set("stackedLevels", v)}
+                  options={[2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))}
+                  ariaLabel="Minimum stacked levels"
+                />
+              </Row>
+              <div className="menu-row menu-row-stack">
+                <span>Min volume</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={imbalance.minVolume}
+                    onChange={(v) => setImbalance("minVolume", v)}
+                    options={IMBALANCE_MIN_VOLUME_PRESETS.map((n) => ({ value: n, label: n === 0 ? "Off" : String(n) }))}
+                    ariaLabel="Imbalance minimum volume presets"
+                  />
+                  <NumberStepper
+                    value={imbalance.minVolume}
+                    min={IMBALANCE_MIN_VOLUME_LIMITS.min}
+                    max={IMBALANCE_MIN_VOLUME_LIMITS.max}
+                    step={IMBALANCE_MIN_VOLUME_LIMITS.step}
+                    label="Imbalance minimum volume"
+                    onChange={(v) => setImbalance("minVolume", v)}
+                  />
+                </div>
+              </div>
+              <MenuCheckbox
+                checked={imbalance.zeroAsImbalance}
+                onChange={(v) => setImbalance("zeroAsImbalance", v)}
+                label="Zero opposite counts"
+                hint="Flag volume when the opposite side is 0"
+              />
+              <Swatches
+                label="Buy colour"
+                value={imbalance.buyColor}
+                onChange={(v) => setImbalance("buyColor", v)}
+                fallback="var(--buy)"
+              />
+              <Swatches
+                label="Sell colour"
+                value={imbalance.sellColor}
+                onChange={(v) => setImbalance("sellColor", v)}
+                fallback="var(--sell)"
+              />
+            </div>
+          )}
           {toggle("candlePoc", "Candle POC", "Outline each candle's busiest level")}
           {ind.candlePoc && (
             <Swatches
@@ -213,6 +377,105 @@ export default function IndicatorsMenu() {
               fallback={DEFAULT_CANDLE_POC_COLOR}
               allowTheme={false}
             />
+          )}
+          <MenuCheckbox
+            checked={candleVa.enabled}
+            onChange={(v) => setCandleVa("enabled", v)}
+            label="Candle value area"
+            hint="Per-candle VAH / VAL band around each candle's POC"
+          />
+          {candleVa.enabled && (
+            <div className="menu-subgroup">
+              <div className="menu-subgroup-header">
+                <span>Candle VA settings</span>
+                <button
+                  type="button"
+                  className="ui-button menu-inline-reset"
+                  onClick={resetCandleVa}
+                  disabled={!vaChanged}
+                >
+                  Default
+                </button>
+              </div>
+              <div className="menu-row menu-row-stack">
+                <span>Value area %</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={candleVa.pct}
+                    onChange={(v) => setCandleVa("pct", v)}
+                    options={CANDLE_VA_PCT_PRESETS.map((n) => ({ value: n, label: `${n}%` }))}
+                    ariaLabel="Candle value area percentage presets"
+                  />
+                  <NumberStepper
+                    value={candleVa.pct}
+                    min={CANDLE_VA_PCT_LIMITS.min}
+                    max={CANDLE_VA_PCT_LIMITS.max}
+                    step={CANDLE_VA_PCT_LIMITS.step}
+                    suffix="%"
+                    label="Candle value area percentage"
+                    decimals={0}
+                    onChange={(v) => setCandleVa("pct", v)}
+                  />
+                </div>
+              </div>
+              <Swatches
+                label="Colour"
+                value={candleVa.color}
+                onChange={(v) => setCandleVa("color", v)}
+                fallback="var(--poc)"
+                allowCustomPicker
+              />
+              <Row label="Opacity">
+                <div className="opacity-control">
+                  <input
+                    type="range"
+                    min={Math.round(CANDLE_VA_OPACITY_LIMITS.min * 100)}
+                    max={Math.round(CANDLE_VA_OPACITY_LIMITS.max * 100)}
+                    step={Math.round(CANDLE_VA_OPACITY_LIMITS.step * 100)}
+                    value={Math.round(candleVa.opacity * 100)}
+                    onChange={(event) => setCandleVa("opacity", Number(event.target.value) / 100)}
+                    aria-label="Candle value area opacity"
+                  />
+                  <span className="opacity-value">{Math.round(candleVa.opacity * 100)}%</span>
+                </div>
+              </Row>
+              <div className="menu-row menu-row-stack">
+                <span>Border</span>
+                <Segmented<CandleVaBorderStyle>
+                  size="xs"
+                  value={candleVa.borderStyle}
+                  onChange={(v) => setCandleVa("borderStyle", v)}
+                  options={[
+                    { value: "solid", label: "Solid" },
+                    { value: "dashed", label: "Dashed" },
+                    { value: "dotted", label: "Dotted" },
+                    { value: "none", label: "None" },
+                  ]}
+                  ariaLabel="Candle value area border style"
+                />
+              </div>
+              {candleVa.borderStyle !== "none" && (
+                <>
+                  <Row label="Border width">
+                    <Segmented
+                      size="xs"
+                      value={candleVa.borderWidth}
+                      onChange={(v) => setCandleVa("borderWidth", v)}
+                      options={CANDLE_VA_BORDER_WIDTHS.map((n) => ({ value: n, label: `${n}px` }))}
+                      ariaLabel="Candle value area border width"
+                    />
+                  </Row>
+                  <Swatches
+                    label="Border colour"
+                    value={candleVa.borderColor}
+                    onChange={(v) => setCandleVa("borderColor", v)}
+                    fallback={candleVa.color ?? "var(--poc)"}
+                    allowCustomPicker
+                  />
+                </>
+              )}
+            </div>
           )}
           {toggle("deltaChange", "Change in delta", "This candle's delta minus the previous candle, at the top-middle of every candle")}
         </MenuSection>
@@ -234,6 +497,119 @@ export default function IndicatorsMenu() {
 
         <MenuSection title="Microstructure">
           {toggle("absorption", "Absorption", "Heavy aggressive volume at a price that held")}
+          {ind.absorption && (
+            <div className="menu-subgroup">
+              <div className="menu-subgroup-header">
+                <span>Absorption settings</span>
+                <button
+                  type="button"
+                  className="ui-button menu-inline-reset"
+                  onClick={resetAbsorption}
+                  disabled={!absChanged}
+                >
+                  Default
+                </button>
+              </div>
+              <div className="menu-row menu-row-stack">
+                <span>Window</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={Math.round(absorption.windowMs / 1000)}
+                    onChange={(sec) => setAbsorption("windowMs", sec * 1000)}
+                    options={ABSORPTION_WINDOW_PRESETS.map((sec) => ({ value: sec, label: `${sec}s` }))}
+                    ariaLabel="Absorption window presets"
+                  />
+                  <NumberStepper
+                    value={Math.round(absorption.windowMs / 1000)}
+                    min={ABSORPTION_LIMITS.windowMs.min / 1000}
+                    max={ABSORPTION_LIMITS.windowMs.max / 1000}
+                    step={ABSORPTION_LIMITS.windowMs.step / 1000}
+                    suffix="s"
+                    label="Absorption window seconds"
+                    decimals={0}
+                    onChange={(sec) => setAbsorption("windowMs", sec * 1000)}
+                  />
+                </div>
+              </div>
+              <div className="menu-row menu-row-stack">
+                <span>Min ratio</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={absorption.minRatio}
+                    onChange={(v) => setAbsorption("minRatio", v)}
+                    options={ABSORPTION_RATIO_PRESETS.map((n) => ({ value: n, label: `${n}×` }))}
+                    ariaLabel="Absorption minimum ratio presets"
+                  />
+                  <NumberStepper
+                    value={absorption.minRatio}
+                    min={ABSORPTION_LIMITS.minRatio.min}
+                    max={ABSORPTION_LIMITS.minRatio.max}
+                    step={ABSORPTION_LIMITS.minRatio.step}
+                    suffix="×"
+                    label="Absorption minimum ratio"
+                    onChange={(v) => setAbsorption("minRatio", v)}
+                  />
+                </div>
+              </div>
+              <div className="menu-row menu-row-stack">
+                <span>Min side share</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={Math.round(absorption.minShare * 100)}
+                    onChange={(pct) => setAbsorption("minShare", pct / 100)}
+                    options={ABSORPTION_SHARE_PRESETS.map((share) => ({
+                      value: Math.round(share * 100),
+                      label: `${Math.round(share * 100)}%`,
+                    }))}
+                    ariaLabel="Absorption minimum side share presets"
+                  />
+                  <NumberStepper
+                    value={Math.round(absorption.minShare * 100)}
+                    min={Math.round(ABSORPTION_LIMITS.minShare.min * 100)}
+                    max={Math.round(ABSORPTION_LIMITS.minShare.max * 100)}
+                    step={Math.round(ABSORPTION_LIMITS.minShare.step * 100)}
+                    suffix="%"
+                    label="Absorption minimum side share"
+                    decimals={0}
+                    onChange={(pct) => setAbsorption("minShare", pct / 100)}
+                  />
+                </div>
+              </div>
+              <Row label="Price slack (ticks)">
+                <Segmented
+                  size="xs"
+                  value={absorption.slackTicks}
+                  onChange={(v) => setAbsorption("slackTicks", v)}
+                  options={ABSORPTION_SLACK_OPTIONS.map((n) => ({ value: n, label: String(n) }))}
+                  ariaLabel="Absorption price slack ticks"
+                />
+              </Row>
+              <div className="menu-row menu-row-stack">
+                <span>Warm-up windows</span>
+                <div className="ratio-controls">
+                  <Segmented
+                    size="xs"
+                    value={absorption.warmupWindows}
+                    onChange={(v) => setAbsorption("warmupWindows", v)}
+                    options={ABSORPTION_WARMUP_PRESETS.map((n) => ({ value: n, label: String(n) }))}
+                    ariaLabel="Absorption warm-up window presets"
+                  />
+                  <NumberStepper
+                    value={absorption.warmupWindows}
+                    min={ABSORPTION_LIMITS.warmupWindows.min}
+                    max={ABSORPTION_LIMITS.warmupWindows.max}
+                    step={ABSORPTION_LIMITS.warmupWindows.step}
+                    label="Absorption warm-up windows"
+                    decimals={0}
+                    onChange={(v) => setAbsorption("warmupWindows", v)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
           {toggle("icebergs", "Icebergs", "A level that kept refilling after trading through its size")}
         </MenuSection>
 

@@ -76,11 +76,10 @@ function SessionTerminal() {
 
   const session = useMarketSession();
   useLayoutEffect(() => {
-    // Restore saved indicators and the rest of the UI prefs before the browser paints.
+    // Restore saved indicators, absorption settings, and the rest of the UI prefs before the browser paints.
     hydrateUIPreferences();
     let cancelled = false;
     void Promise.all([
-      useUIStore.persist.rehydrate(),
       useAlertStore.persist.rehydrate(),
       useLayoutStore.persist.rehydrate(),
     ]).then(() => {
@@ -100,10 +99,22 @@ function SessionTerminal() {
     applyTheme(theme);
   }, [theme]);
 
+  // Keep Order Flow, Imbalance, Absorption, and Chart settings scoped to the active symbol ("script").
+  const symbol = useSessionStore((s) => s.symbol);
+  useLayoutEffect(() => {
+    useUIStore.getState().setActiveScript(symbol);
+  }, [symbol]);
+
   // The value-area % is a UI preference but the profile is computed in the session.
   const valueAreaPct = useUIStore((s) => s.indicators.valueAreaPct);
   const setValueAreaPct = useSessionStore((s) => s.setValueAreaPct);
   useEffect(() => setValueAreaPct(valueAreaPct), [valueAreaPct, setValueAreaPct]);
+
+  // Absorption thresholds are UI preferences, applied to the live detector in the session.
+  const absorptionSettings = useUIStore((s) => s.absorption);
+  useEffect(() => {
+    session.manager.setAbsorptionOptions?.(absorptionSettings);
+  }, [session, absorptionSettings]);
 
   const marketType = useSessionStore((s) => s.marketType);
   // Liquidations and open interest exist only for perpetual markets.

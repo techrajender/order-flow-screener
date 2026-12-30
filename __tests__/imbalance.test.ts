@@ -1,4 +1,12 @@
-import { stackedZoneBroken, stackedZones } from "@/lib/engine/imbalance";
+import {
+  DEFAULT_IMBALANCE,
+  imbalanceForLevel,
+  imbalanceOf,
+  sanitizeImbalance,
+  stackedRuns,
+  stackedZoneBroken,
+  stackedZones,
+} from "@/lib/engine/imbalance";
 import { applyTradeToCandle, createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import type { FootprintCandle, NormalizedTrade } from "@/lib/types/market";
 
@@ -91,5 +99,85 @@ describe("stacked imbalance zones", () => {
   test("OHLC-only candles can still break a stacked zone", () => {
     const ohlc = { ...rangeCandle(300_000, 130, 90), ohlcOnly: true, tradeCount: 0, sortedPrices: [], levels: new Map() };
     expect(stackedZoneBroken({ dir: "buy", start: 100, end: 120 }, ohlc)).toBe(true);
+  });
+});
+
+describe("imbalance options", () => {
+  test("sanitizes imbalance settings and clamps min volume", () => {
+    expect(sanitizeImbalance({ mode: "diagonal", minVolume: 2.3, zeroAsImbalance: true, buyColor: "#2fd897", sellColor: "#ff5c74" })).toEqual({
+      mode: "diagonal",
+      minVolume: 2.5,
+      zeroAsImbalance: true,
+      buyColor: "#2fd897",
+      sellColor: "#ff5c74",
+    });
+    expect(sanitizeImbalance({ mode: "invalid", minVolume: -4, zeroAsImbalance: "yes", buyColor: "green", sellColor: "#12" })).toEqual(DEFAULT_IMBALANCE);
+    expect(sanitizeImbalance({ minVolume: 50_000 }).minVolume).toBe(10_000);
+  });
+
+  test("applies minVolume filter and zero-side handling", () => {
+    const smallLevel = {
+      price: 100,
+      bidVolume: 0.1,
+      askVolume: 0.4,
+      totalVolume: 0.5,
+      delta: 0.3,
+      tradeCount: 2,
+      buyTrades: 1,
+      sellTrades: 1,
+      maxTradeSize: 0.4,
+      imbalance: "ask" as const,
+      isHighVolume: false,
+      zScore: 0,
+    };
+    expect(imbalanceOf(smallLevel, 3)).toBe("buy");
+    expect(imbalanceOf(smallLevel, 3, { minVolume: 1 })).toBeNull();
+
+    const zeroBidLevel = {
+      price: 100,
+      bidVolume: 0,
+      askVolume: 2,
+      totalVolume: 2,
+      delta: 2,
+      tradeCount: 1,
+      buyTrades: 1,
+      sellTrades: 0,
+      maxTradeSize: 2,
+      imbalance: "neutral" as const,
+      isHighVolume: false,
+      zScore: 0,
+    };
+    expect(imbalanceOf(zeroBidLevel, 3, { zeroAsImbalance: false })).toBeNull();
+    expect(imbalanceOf(zeroBidLevel, 3, { zeroAsImbalance: true })).toBe("buy");
+    expect(imbalanceOf(zeroBidLevel, 3, { zeroAsImbalance: true, minVolume: 5 })).toBeNull();
+  });
+
+  test("compares diagonally against adjacent tick levels and treats price gaps as zero opposite volume", () => {
+    let candle = createEmptyCandle(0, "5m");
+    // 100: bid 1, ask 10  |  110: bid 2, ask 10  |  130 (gap at 120): bid 1, ask 4
+    candle = applyTradeToCandle(candle, trade(100, 1, "sell", 1), 10, 3);
+    candle = applyTradeToCandle(candle, trade(100, 10, "buy", 2), 10, 3);
+    candle = applyTradeToCandle(candle, trade(110, 2, "sell", 3), 10, 3);
+    candle = applyTradeToCandle(candle, trade(110, 10, "buy", 4), 10, 3);
+    candle = applyTradeToCandle(candle, trade(130, 1, "sell", 5), 10, 3);
+    candle = applyTradeToCandle(candle, trade(130, 4, "buy", 6), 10, 3);
+
+    const lvl110 = candle.levels.get(110)!;
+    // Diagonal buy at 110 compares ask(10) at 110 against bid(1) at 100 -> 10x buy imbalance.
+    expect(imbalanceForLevel(candle, lvl110, 3, { mode: "diagonal" }, 10)).toBe("buy");
+    // Gap below 130 (no 120 level): treated as 0 opposite bid -> neutral unless zeroAsImbalance is true.
+    const lvl130 = candle.levels.get(130)!;
+    expect(imbalanceForLevel(candle, lvl130, 3, { mode: "diagonal", zeroAsImbalance: false }, 10)).toBeNull();
+    expect(imbalanceForLevel(candle, lvl130, 3, { mode: "diagonal", zeroAsImbalance: true }, 10)).toBe("buy");
+    // With zeroAsImbalance on, 110's missing 120 ask makes its sell side ∞, splitting the stack [buy, sell, buy].
+    expect(stackedRuns(candle, 3, 2, { mode: "diagonal", zeroAsImbalance: true }, 10)).toEqual([]);
+    expect(stackedRuns(candle, 3, 1, { mode: "diagonal", zeroAsImbalance: false }, 10)).toEqual([{ dir: "buy", start: 110, end: 110 }]);
+
+    // Filling consecutive adjacent ticks builds a diagonal stacked run (110 and 120 both buy-imbalanced).
+    candle = applyTradeToCandle(candle, trade(120, 1, "sell", 7), 10, 3);
+    candle = applyTradeToCandle(candle, trade(120, 10, "buy", 8), 10, 3);
+    expect(stackedRuns(candle, 3, 2, { mode: "diagonal", zeroAsImbalance: false }, 10)).toEqual([
+      { dir: "buy", start: 110, end: 130 },
+    ]);
   });
 });

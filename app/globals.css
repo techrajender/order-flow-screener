@@ -392,8 +392,16 @@ button, select, input { font: inherit; color: inherit; }
 
 /* ─── Indicators menu ─── */
 .indicators-menu { width: 300px; max-height: min(600px, 75vh); overflow-y: auto; }
+.menu-scope { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 7px; margin-bottom: 2px; border-bottom: 1px solid var(--glass-line); font-size: 11px; color: var(--text-muted); }
+.menu-scope strong { color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
 .menu-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; font-size: 12.5px; color: var(--text-secondary); }
 .menu-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
+.menu-subgroup { margin: 2px 4px 6px 8px; padding: 6px 0 4px 6px; border-left: 1px solid var(--glass-line); display: flex; flex-direction: column; gap: 2px; }
+.menu-subgroup .menu-row { padding: 5px 6px; }
+.menu-subgroup-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 6px 4px; color: var(--text-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.menu-inline-reset { height: 20px; padding: 0 7px; border-radius: 6px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.01em; text-transform: none; color: var(--text-secondary); border: 1px solid var(--glass-line); background: var(--glass-raised); }
+.menu-inline-reset:hover:not(:disabled) { background: var(--glass-fill-hover); color: var(--text-primary); }
+.menu-inline-reset:disabled { opacity: 0.35; cursor: not-allowed; }
 .ratio-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .stepper { display: flex; align-items: center; gap: 4px; }
 .stepper button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--glass-line); border-radius: 7px; background: var(--glass-raised); color: var(--text-primary); font-size: 14px; line-height: 1; cursor: pointer; }
@@ -406,6 +414,11 @@ button, select, input { font: inherit; color: inherit; }
 .swatch { width: 18px; height: 18px; border: 2px solid var(--bg-panel); border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--border); }
 .swatch.is-active { box-shadow: 0 0 0 2px var(--text-primary); }
 .swatch.is-theme { background-image: linear-gradient(135deg, transparent 45%, var(--bg-panel) 45%, var(--bg-panel) 55%, transparent 55%) !important; }
+.swatch-picker { position: relative; overflow: hidden; background: conic-gradient(#ff5c74, #ff9f43, #f4c544, #2fd897, #4f8cff, #a68bff, #ff5c74); }
+.swatch-picker input[type="color"] { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.opacity-control { display: flex; align-items: center; gap: 8px; }
+.opacity-control input[type="range"] { width: 108px; accent-color: var(--accent); cursor: pointer; }
+.opacity-value { min-width: 32px; text-align: right; color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; }
 .menu-footer { display: flex; justify-content: flex-end; padding: 8px 6px 2px; border-top: 1px solid var(--border-muted); margin-top: 4px; }
 .chip-count { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; }
 .ui-button.chip svg { flex: none; }

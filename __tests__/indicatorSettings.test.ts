@@ -1,6 +1,9 @@
 /**
  * @jest-environment node
  */
+import { DEFAULT_CANDLE_VA } from "@/lib/engine/candleValueArea";
+import { DEFAULT_IMBALANCE } from "@/lib/engine/imbalance";
+import { DEFAULT_ABSORPTION } from "@/lib/engine/microstructure";
 import { CHART_INDICATOR_KEYS, DEFAULT_INDICATORS, ORDER_FLOW_INDICATOR_KEYS, sanitizeIndicators, useUIStore } from "@/lib/store/uiStore";
 
 describe("indicator settings", () => {
@@ -108,15 +111,263 @@ describe("indicator settings", () => {
         backgroundGrid: false,
         candleFooter: false,
       },
+      absorption: {
+        ...DEFAULT_ABSORPTION,
+        windowMs: 20_000,
+        minRatio: 2.5,
+      },
     });
     useUIStore.getState().resetOrderFlowIndicators();
     expect(useUIStore.getState().indicators.vwap).toBe(true);
     expect(useUIStore.getState().indicators.imbalanceRatio).toBe(DEFAULT_INDICATORS.imbalanceRatio);
+    expect(useUIStore.getState().absorption).toEqual(DEFAULT_ABSORPTION);
     expect(useUIStore.getState().indicators.backgroundGrid).toBe(false);
     expect(useUIStore.getState().indicators.candleFooter).toBe(false);
 
+    useUIStore.getState().setAbsorption("minShare", 0.75);
     useUIStore.getState().resetChartIndicators();
     expect(useUIStore.getState().indicators.backgroundGrid).toBe(true);
     expect(useUIStore.getState().indicators.candleFooter).toBe(true);
+    expect(useUIStore.getState().absorption.minShare).toBe(0.75);
+
+    useUIStore.getState().resetAbsorption();
+    expect(useUIStore.getState().absorption).toEqual(DEFAULT_ABSORPTION);
+
+    useUIStore.getState().setIndicator("imbalanceRatio", 8);
+    useUIStore.getState().setIndicator("stackedLevels", 5);
+    useUIStore.getState().setImbalance("mode", "diagonal");
+    useUIStore.getState().setImbalance("minVolume", 4);
+    useUIStore.getState().setImbalance("zeroAsImbalance", true);
+    useUIStore.getState().setImbalance("buyColor", "#2fd897");
+    useUIStore.getState().setIndicator("backgroundGrid", false);
+    useUIStore.getState().resetImbalance();
+    expect(useUIStore.getState().imbalance).toEqual(DEFAULT_IMBALANCE);
+    expect(useUIStore.getState().indicators.imbalanceRatio).toBe(DEFAULT_INDICATORS.imbalanceRatio);
+    expect(useUIStore.getState().indicators.stackedLevels).toBe(DEFAULT_INDICATORS.stackedLevels);
+    expect(useUIStore.getState().indicators.backgroundGrid).toBe(false);
+  });
+
+  it("persists candle value area settings per script and resets cleanly", () => {
+    useUIStore.getState().setActiveScript("BTCUSDT");
+    useUIStore.getState().setCandleValueArea("pct", 65);
+    useUIStore.getState().setCandleValueArea("color", "#ff5c74");
+    useUIStore.getState().setCandleValueArea("opacity", 0.4);
+    useUIStore.getState().setCandleValueArea("borderStyle", "dashed");
+    useUIStore.getState().setCandleValueArea("borderWidth", 3);
+    useUIStore.getState().setCandleValueArea("borderColor", "#2fd897");
+    expect(useUIStore.getState().candleValueArea).toEqual({
+      enabled: true,
+      pct: 65,
+      color: "#ff5c74",
+      opacity: 0.4,
+      borderStyle: "dashed",
+      borderWidth: 3,
+      borderColor: "#2fd897",
+    });
+
+    useUIStore.getState().setActiveScript("XAUUSDT");
+    expect(useUIStore.getState().candleValueArea).toEqual(DEFAULT_CANDLE_VA);
+
+    useUIStore.getState().setActiveScript("BTCUSDT");
+    expect(useUIStore.getState().candleValueArea.pct).toBe(65);
+    expect(useUIStore.getState().candleValueArea.color).toBe("#ff5c74");
+    expect(useUIStore.getState().candleValueArea.opacity).toBe(0.4);
+    expect(useUIStore.getState().candleValueArea.borderStyle).toBe("dashed");
+    expect(useUIStore.getState().candleValueArea.borderWidth).toBe(3);
+    expect(useUIStore.getState().candleValueArea.borderColor).toBe("#2fd897");
+
+    useUIStore.getState().resetCandleValueArea();
+    expect(useUIStore.getState().candleValueArea).toEqual(DEFAULT_CANDLE_VA);
+  });
+
+  it("persists order flow, chart, and absorption settings across reloads and module reloads", async () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, String(value)); },
+      removeItem: (key: string) => { map.delete(key); },
+    };
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      // Simulate module load before window/localStorage exist, then attach later.
+      delete (globalThis as { window?: unknown }).window;
+      jest.resetModules();
+      let storeMod = await import("@/lib/store/uiStore");
+
+      (globalThis as { window?: unknown }).window = { localStorage: storage };
+      storeMod.hydrateUIPreferences();
+      storeMod.useUIStore.getState().setIndicator("vwap", false);
+      storeMod.useUIStore.getState().setIndicator("candleFooter", false);
+      storeMod.useUIStore.getState().setIndicator("scaleTextWithZoom", true);
+      storeMod.useUIStore.getState().setHistoryCandles(1000);
+      storeMod.useUIStore.getState().setAbsorption("windowMs", 15_000);
+      storeMod.useUIStore.getState().setAbsorption("minRatio", 2.4);
+      storeMod.useUIStore.getState().setAbsorption("minShare", 0.65);
+      storeMod.useUIStore.getState().setAbsorption("slackTicks", 3);
+      storeMod.useUIStore.getState().setAbsorption("warmupWindows", 10);
+      storeMod.useUIStore.getState().setImbalance("mode", "diagonal");
+      storeMod.useUIStore.getState().setImbalance("minVolume", 2.5);
+      storeMod.useUIStore.getState().setImbalance("zeroAsImbalance", true);
+      storeMod.useUIStore.getState().setImbalance("buyColor", "#2fd897");
+      storeMod.useUIStore.getState().setImbalance("sellColor", "#ff5c74");
+
+      // Simulate browser refresh: fresh module instance hydrated on mount.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(false);
+      expect(storeMod.useUIStore.getState().indicators.scaleTextWithZoom).toBe(true);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(1000);
+      expect(storeMod.useUIStore.getState().absorption).toEqual({
+        windowMs: 15_000,
+        minRatio: 2.4,
+        minShare: 0.65,
+        slackTicks: 3,
+        warmupWindows: 10,
+      });
+      expect(storeMod.useUIStore.getState().imbalance).toEqual({
+        mode: "diagonal",
+        minVolume: 2.5,
+        zeroAsImbalance: true,
+        buyColor: "#2fd897",
+        sellColor: "#ff5c74",
+      });
+
+      // Simulate Fast Refresh: fresh module instance mutated BEFORE hydrateUIPreferences runs.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.useUIStore.getState().setIndicator("backgroundGrid", false);
+
+      // Refresh again: both prior saved preferences and the Fast Refresh edit must survive.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().indicators.backgroundGrid).toBe(false);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(1000);
+      expect(storeMod.useUIStore.getState().absorption.windowMs).toBe(15_000);
+    } finally {
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      jest.resetModules();
+    }
+  });
+
+  it("persists Order Flow, Imbalance, Absorption, and Chart settings per symbol (script)", async () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, String(value)); },
+      removeItem: (key: string) => { map.delete(key); },
+    };
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = { localStorage: storage };
+      jest.resetModules();
+      let storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+
+      // Configure BTCUSDT.
+      storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
+      storeMod.useUIStore.getState().setIndicator("vwap", false);
+      storeMod.useUIStore.getState().setIndicator("imbalanceRatio", 5);
+      storeMod.useUIStore.getState().setImbalance("minVolume", 10);
+      storeMod.useUIStore.getState().setAbsorption("minRatio", 2.5);
+      storeMod.useUIStore.getState().setHistoryCandles(500);
+
+      // Unconfigured ETHUSDT starts from factory defaults.
+      storeMod.useUIStore.getState().setActiveScript("ethusdt");
+      expect(storeMod.useUIStore.getState().activeScript).toBe("ETHUSDT");
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(true);
+      expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(DEFAULT_INDICATORS.imbalanceRatio);
+      expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(0);
+      expect(storeMod.useUIStore.getState().absorption.minRatio).toBe(DEFAULT_ABSORPTION.minRatio);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(2048);
+
+      // Configure ETHUSDT differently.
+      storeMod.useUIStore.getState().setIndicator("candleFooter", false);
+      storeMod.useUIStore.getState().setImbalance("mode", "diagonal");
+      storeMod.useUIStore.getState().setImbalance("minVolume", 50);
+      storeMod.useUIStore.getState().setAbsorption("windowMs", 30_000);
+      storeMod.useUIStore.getState().setHistoryCandles(1000);
+
+      // Unconfigured SOLUSDT starts from defaults without creating an entry.
+      storeMod.useUIStore.getState().setActiveScript("SOLUSDT");
+      expect(storeMod.useUIStore.getState().scriptSettings.SOLUSDT).toBeUndefined();
+      expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(true);
+
+      // Simulate browser refresh and verify both BTCUSDT and ETHUSDT restore independently.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(5);
+      expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(10);
+      expect(storeMod.useUIStore.getState().absorption.minRatio).toBe(2.5);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(500);
+
+      storeMod.useUIStore.getState().setActiveScript("ETHUSDT");
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(true);
+      expect(storeMod.useUIStore.getState().indicators.candleFooter).toBe(false);
+      expect(storeMod.useUIStore.getState().imbalance.mode).toBe("diagonal");
+      expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(50);
+      expect(storeMod.useUIStore.getState().absorption.windowMs).toBe(30_000);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(1000);
+
+      // Resetting ETHUSDT leaves BTCUSDT untouched and removes ETHUSDT's override.
+      storeMod.useUIStore.getState().resetIndicators();
+      expect(storeMod.useUIStore.getState().scriptSettings.ETHUSDT).toBeUndefined();
+      storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().imbalance.minVolume).toBe(10);
+    } finally {
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      jest.resetModules();
+    }
+  });
+
+  it("migrates legacy top-level preferences onto the default startup script once", async () => {
+    const map = new Map<string, string>();
+    map.set("oft-ui-preferences", JSON.stringify({
+      version: 4,
+      state: {
+        indicators: { ...DEFAULT_INDICATORS, vwap: false, imbalanceRatio: 7 },
+        absorption: { ...DEFAULT_ABSORPTION, minRatio: 2 },
+        imbalance: { ...DEFAULT_IMBALANCE, mode: "diagonal" },
+        historyCandles: 1500,
+      },
+    }));
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, String(value)); },
+      removeItem: (key: string) => { map.delete(key); },
+    };
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = { localStorage: storage };
+      jest.resetModules();
+      let storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(7);
+      expect(storeMod.useUIStore.getState().absorption.minRatio).toBe(2);
+      expect(storeMod.useUIStore.getState().imbalance.mode).toBe("diagonal");
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(1500);
+
+      // Resetting BTCUSDT back to defaults must stay reset after refresh.
+      storeMod.useUIStore.getState().resetIndicators();
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(true);
+      expect(storeMod.useUIStore.getState().indicators.imbalanceRatio).toBe(DEFAULT_INDICATORS.imbalanceRatio);
+      expect(storeMod.useUIStore.getState().historyCandles).toBe(2048);
+    } finally {
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      jest.resetModules();
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { DepthHistory, bookSides, depthPercentile } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
-import { AbsorptionDetector, IcebergDetector } from "@/lib/engine/microstructure";
+import { AbsorptionDetector, DEFAULT_ABSORPTION, IcebergDetector, sanitizeAbsorption } from "@/lib/engine/microstructure";
 import { laggedCorrelation, venueSummary, VenueTracker, VENUE_BUCKET_MS } from "@/lib/engine/venues";
 import { dayLevels, distributeVolume, nakedPocs, parseBinanceKlines, valueArea, DAY_MS, type Kline } from "@/lib/engine/priorSessions";
 import type { NormalizedOrderBook, NormalizedTrade, Venue } from "@/lib/types/market";
@@ -74,6 +74,44 @@ describe("AbsorptionDetector", () => {
     for (let i = 0; i < 30; i++) d.onTrade(trade(100, 1, "sell", 60_000 + i * 100));
     d.onTrade(trade(97, 1, "sell", 69_000)); // broke 3 ticks below
     expect(d.onTrade(trade(97, 1, "sell", 70_000))).toHaveLength(0);
+  });
+
+  it("sanitizes configured options and clamps out-of-range values", () => {
+    expect(sanitizeAbsorption({ windowMs: 15_400, minRatio: 2.34, minShare: 0.72, slackTicks: 3.6, warmupWindows: 12.2 })).toEqual({
+      windowMs: 15_000,
+      minRatio: 2.3,
+      minShare: 0.7,
+      slackTicks: 4,
+      warmupWindows: 12,
+    });
+    expect(sanitizeAbsorption({ windowMs: 100, minRatio: 0, minShare: 2, slackTicks: -1, warmupWindows: 99 })).toEqual({
+      windowMs: 1_000,
+      minRatio: 0.2,
+      minShare: 1,
+      slackTicks: 0,
+      warmupWindows: 30,
+    });
+    expect(sanitizeAbsorption({ windowMs: "bad", minRatio: NaN })).toEqual(DEFAULT_ABSORPTION);
+  });
+
+  it("applies threshold updates immediately and resets warm-up only when windowMs changes", () => {
+    const d = new AbsorptionDetector(1);
+    for (let w = 0; w < 6; w++) for (let i = 0; i < 10; i++) d.onTrade(trade(100 + (i % 2), 1, i % 2 ? "buy" : "sell", w * 10_000 + i * 500));
+    // Raise minRatio above 3 so the 30-unit window does not trigger, without losing warm-up.
+    d.setOptions({ ...DEFAULT_ABSORPTION, minRatio: 4 });
+    for (let i = 0; i < 30; i++) d.onTrade(trade(100, 1, "sell", 60_000 + i * 100));
+    d.onTrade(trade(101, 1, "buy", 69_000));
+    expect(d.onTrade(trade(101, 1, "buy", 70_000))).toHaveLength(0);
+    // Lower minRatio back below 3 and confirm it triggers immediately without re-warming.
+    d.setOptions({ ...DEFAULT_ABSORPTION, minRatio: 2 });
+    for (let i = 0; i < 30; i++) d.onTrade(trade(100, 1, "sell", 70_000 + i * 100));
+    d.onTrade(trade(101, 1, "buy", 79_000));
+    expect(d.onTrade(trade(101, 1, "buy", 80_000))).toHaveLength(1);
+    // Changing windowMs resets warm-up so the next window cannot trigger right away.
+    d.setOptions({ ...DEFAULT_ABSORPTION, windowMs: 20_000, minRatio: 0.5 });
+    for (let i = 0; i < 30; i++) d.onTrade(trade(100, 1, "sell", 80_000 + i * 100));
+    d.onTrade(trade(101, 1, "buy", 99_000));
+    expect(d.onTrade(trade(101, 1, "buy", 100_000))).toHaveLength(0);
   });
 });
 
