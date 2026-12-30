@@ -10,6 +10,7 @@ import { Button, Panel, Segmented } from "@/components/ui/Primitives";
 import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import ChartSettingsMenu from "./ChartSettingsMenu";
+import ChartContextMenu from "./ChartContextMenu";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
@@ -213,6 +214,8 @@ export default function FootprintChart() {
   const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, timeframe)) : "--:--";
   const showLiquidity = useUIStore((s) => s.heatmap.restingLiquidity);
   const [liquidity] = React.useState(() => new LiquidityHeatmapRenderer(DEPTH_CAPACITY));
+  const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const microRef = useRef<MicroHit[]>([]);
   const ind = useUIStore((s) => s.indicators);
   const absorption = useUIStore((s) => s.absorption);
@@ -411,7 +414,7 @@ export default function FootprintChart() {
 
         // Per-candle Value Area shading behind the footprint ladder, with configurable border on top.
         const showVaFill = candleVa.enabled && candleVa.opacity > 0;
-        const showVaBorder = candleVa.enabled && candleVa.borderStyle !== "none";
+        const showVaBorder = candleVa.enabled && candleVa.borderStyle !== "none" && candleVa.borderOpacity > 0;
         const va = showVaFill || showVaBorder ? computeCandleValueArea(candle, candleVa.pct) : null;
         const vaColor = candleVa.color ?? pocColor;
         const vaX = x + (colW >= 12 ? 2 : 0);
@@ -432,10 +435,9 @@ export default function FootprintChart() {
           const yBot = priceY(va.val) + rowH;
           if (yBot >= plotT && yTop <= plotB) {
             const borderColor = candleVa.borderColor ?? vaColor;
-            const borderAlpha = candleVa.borderColor ? 0.95 : Math.min(1, Math.max(0.55, candleVa.opacity + 0.35));
             const lw = candleVa.borderWidth;
             const half = lw / 2;
-            ctx.strokeStyle = withAlpha(borderColor, borderAlpha);
+            ctx.strokeStyle = withAlpha(borderColor, candleVa.borderOpacity);
             ctx.lineWidth = lw;
             ctx.setLineDash(
               candleVa.borderStyle === "dashed"
@@ -1442,6 +1444,13 @@ export default function FootprintChart() {
     ? (livePrice >= (liveCandle.open || livePrice) ? "is-up" : "is-down")
     : "";
 
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest(".chart-controls, .canvas-overlay")) return;
+    e.preventDefault();
+    hideTooltip();
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  };
+
   return (
     <Panel
       title="Footprint" icon={<Icon.Footprint />}
@@ -1547,6 +1556,7 @@ export default function FootprintChart() {
         onPointerMove={handleMouseMove}
         onPointerLeave={handleMouseLeave}
         onDoubleClick={handleDoubleClick}
+        onContextMenu={handleContextMenu}
       >
         <canvas ref={canvasRef} />
         {allCandles.length === 0 && (
@@ -1603,6 +1613,14 @@ export default function FootprintChart() {
           </div>
         )}
       </div>
+      <ChartContextMenu
+        position={contextMenu}
+        replaying={replaying}
+        onClose={closeContextMenu}
+        onResetView={resetView}
+        onResetChart={resetChart}
+        onReloadData={reloadChartData}
+      />
     </Panel>
   );
 }

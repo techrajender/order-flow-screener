@@ -155,6 +155,7 @@ describe("indicator settings", () => {
     useUIStore.getState().setCandleValueArea("borderStyle", "dashed");
     useUIStore.getState().setCandleValueArea("borderWidth", 3);
     useUIStore.getState().setCandleValueArea("borderColor", "#2fd897");
+    useUIStore.getState().setCandleValueArea("borderOpacity", 0.8);
     expect(useUIStore.getState().candleValueArea).toEqual({
       enabled: true,
       pct: 65,
@@ -163,6 +164,7 @@ describe("indicator settings", () => {
       borderStyle: "dashed",
       borderWidth: 3,
       borderColor: "#2fd897",
+      borderOpacity: 0.8,
     });
 
     useUIStore.getState().setActiveScript("XAUUSDT");
@@ -175,6 +177,7 @@ describe("indicator settings", () => {
     expect(useUIStore.getState().candleValueArea.borderStyle).toBe("dashed");
     expect(useUIStore.getState().candleValueArea.borderWidth).toBe(3);
     expect(useUIStore.getState().candleValueArea.borderColor).toBe("#2fd897");
+    expect(useUIStore.getState().candleValueArea.borderOpacity).toBe(0.8);
 
     useUIStore.getState().resetCandleValueArea();
     expect(useUIStore.getState().candleValueArea).toEqual(DEFAULT_CANDLE_VA);

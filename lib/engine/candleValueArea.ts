@@ -24,6 +24,8 @@ export interface CandleValueAreaOptions {
   borderWidth: number;
   /** Border hex colour "#rrggbb", or null to match the fill colour. */
   borderColor: string | null;
+  /** Border opacity in 0..1 (default 0.55). */
+  borderOpacity: number;
 }
 
 export const DEFAULT_CANDLE_VA: CandleValueAreaOptions = {
@@ -34,6 +36,7 @@ export const DEFAULT_CANDLE_VA: CandleValueAreaOptions = {
   borderStyle: "solid",
   borderWidth: 1,
   borderColor: null,
+  borderOpacity: 0.55,
 };
 
 export const CANDLE_VA_PCT_PRESETS = [60, 70, 80] as const;
@@ -49,6 +52,7 @@ export const CANDLE_VA_KEYS = [
   "borderStyle",
   "borderWidth",
   "borderColor",
+  "borderOpacity",
 ] as const satisfies readonly (keyof CandleValueAreaOptions)[];
 
 const BORDER_STYLE_SET = new Set<string>(CANDLE_VA_BORDER_STYLES);
@@ -63,8 +67,8 @@ export function clampCandleVaPct(value: unknown): number {
   return Math.min(CANDLE_VA_PCT_LIMITS.max, Math.max(CANDLE_VA_PCT_LIMITS.min, Math.round(value)));
 }
 
-export function clampCandleVaOpacity(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_CANDLE_VA.opacity;
+export function clampCandleVaOpacity(value: unknown, fallback = DEFAULT_CANDLE_VA.opacity): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   const snapped = Math.round(value / CANDLE_VA_OPACITY_LIMITS.step) * CANDLE_VA_OPACITY_LIMITS.step;
   return Math.min(CANDLE_VA_OPACITY_LIMITS.max, Math.max(CANDLE_VA_OPACITY_LIMITS.min, Number(snapped.toFixed(2))));
 }
@@ -87,6 +91,7 @@ export function sanitizeCandleVa(saved: unknown): CandleValueAreaOptions {
         : DEFAULT_CANDLE_VA.borderStyle,
     borderWidth: clampCandleVaBorderWidth(raw.borderWidth),
     borderColor: raw.borderColor === null ? null : sanitizeHexColor(raw.borderColor),
+    borderOpacity: clampCandleVaOpacity(raw.borderOpacity, DEFAULT_CANDLE_VA.borderOpacity),
   };
 }
 

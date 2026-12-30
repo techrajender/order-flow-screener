@@ -52,6 +52,9 @@ function Swatches({
   fallback,
   allowTheme = true,
   allowCustomPicker = false,
+  opacity,
+  onOpacityChange,
+  opacityLabel,
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
@@ -59,42 +62,64 @@ function Swatches({
   fallback: string;
   allowTheme?: boolean;
   allowCustomPicker?: boolean;
+  opacity?: number;
+  onOpacityChange?: (opacity: number) => void;
+  opacityLabel?: string;
 }) {
   const colors = allowTheme ? SWATCHES : SWATCHES.filter((color) => color !== null);
   const pickerValue = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : (DEFAULT_CANDLE_VA.color ?? "#4f8cff");
   const isCustomColor = Boolean(value && !(colors as readonly (string | null)[]).includes(value));
+  const hasOpacity = opacity !== undefined && onOpacityChange !== undefined;
+  const opacityPct = hasOpacity ? Math.round(opacity * 100) : 100;
   return (
-    <div className="menu-row">
-      <span>{label}</span>
-      <div className="swatches" role="radiogroup" aria-label={label}>
-        {colors.map((color) => (
-          <button
-            key={color ?? "theme"}
-            type="button"
-            role="radio"
-            aria-checked={value === color}
-            aria-label={color ?? "Theme default"}
-            title={color ?? "Theme default"}
-            className={`swatch ${value === color ? "is-active" : ""} ${color === null ? "is-theme" : ""}`}
-            style={{ background: color ?? fallback }}
-            onClick={() => onChange(color)}
-          />
-        ))}
-        {allowCustomPicker && (
-          <label
-            className={`swatch swatch-picker ${isCustomColor ? "is-active" : ""}`}
-            style={{ background: isCustomColor ? pickerValue : undefined }}
-            title="Pick custom colour"
-          >
-            <input
-              type="color"
-              aria-label={`Custom ${label.toLowerCase()}`}
-              value={pickerValue}
-              onChange={(event) => onChange(event.target.value)}
+    <div className={hasOpacity ? "menu-row menu-row-stack" : "menu-row"}>
+      <div className={hasOpacity ? "ratio-controls" : undefined} style={hasOpacity ? undefined : { display: "contents" }}>
+        <span>{label}</span>
+        <div className="swatches" role="radiogroup" aria-label={label}>
+          {colors.map((color) => (
+            <button
+              key={color ?? "theme"}
+              type="button"
+              role="radio"
+              aria-checked={value === color}
+              aria-label={color ?? "Theme default"}
+              title={color ?? "Theme default"}
+              className={`swatch ${value === color ? "is-active" : ""} ${color === null ? "is-theme" : ""}`}
+              style={{ background: color ?? fallback }}
+              onClick={() => onChange(color)}
             />
-          </label>
-        )}
+          ))}
+          {allowCustomPicker && (
+            <label
+              className={`swatch swatch-picker ${isCustomColor ? "is-active" : ""}`}
+              style={{ background: isCustomColor ? pickerValue : undefined }}
+              title="Pick custom colour"
+            >
+              <input
+                type="color"
+                aria-label={`Custom ${label.toLowerCase()}`}
+                value={pickerValue}
+                onChange={(event) => onChange(event.target.value)}
+              />
+            </label>
+          )}
+        </div>
       </div>
+      {hasOpacity && (
+        <div className="opacity-control opacity-control-full">
+          <span>Opacity</span>
+          <input
+            type="range"
+            min={Math.round(CANDLE_VA_OPACITY_LIMITS.min * 100)}
+            max={Math.round(CANDLE_VA_OPACITY_LIMITS.max * 100)}
+            step={Math.round(CANDLE_VA_OPACITY_LIMITS.step * 100)}
+            value={opacityPct}
+            onChange={(event) => onOpacityChange(Number(event.target.value) / 100)}
+            aria-label={opacityLabel ?? `${label} opacity`}
+          />
+          <span className="opacity-value">{opacityPct}%</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -425,21 +450,10 @@ export default function IndicatorsMenu() {
                 onChange={(v) => setCandleVa("color", v)}
                 fallback="var(--poc)"
                 allowCustomPicker
+                opacity={candleVa.opacity}
+                onOpacityChange={(v) => setCandleVa("opacity", v)}
+                opacityLabel="Candle value area opacity"
               />
-              <Row label="Opacity">
-                <div className="opacity-control">
-                  <input
-                    type="range"
-                    min={Math.round(CANDLE_VA_OPACITY_LIMITS.min * 100)}
-                    max={Math.round(CANDLE_VA_OPACITY_LIMITS.max * 100)}
-                    step={Math.round(CANDLE_VA_OPACITY_LIMITS.step * 100)}
-                    value={Math.round(candleVa.opacity * 100)}
-                    onChange={(event) => setCandleVa("opacity", Number(event.target.value) / 100)}
-                    aria-label="Candle value area opacity"
-                  />
-                  <span className="opacity-value">{Math.round(candleVa.opacity * 100)}%</span>
-                </div>
-              </Row>
               <div className="menu-row menu-row-stack">
                 <span>Border</span>
                 <Segmented<CandleVaBorderStyle>
@@ -472,6 +486,9 @@ export default function IndicatorsMenu() {
                     onChange={(v) => setCandleVa("borderColor", v)}
                     fallback={candleVa.color ?? "var(--poc)"}
                     allowCustomPicker
+                    opacity={candleVa.borderOpacity}
+                    onOpacityChange={(v) => setCandleVa("borderOpacity", v)}
+                    opacityLabel="Candle value area border opacity"
                   />
                 </>
               )}

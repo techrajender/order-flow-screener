@@ -75,6 +75,7 @@ describe("candleValueArea", () => {
         borderStyle: "dashed",
         borderWidth: 2,
         borderColor: "#ff5c74",
+        borderOpacity: 0.72,
       })
     ).toEqual({
       enabled: false,
@@ -84,6 +85,7 @@ describe("candleValueArea", () => {
       borderStyle: "dashed",
       borderWidth: 2,
       borderColor: "#ff5c74",
+      borderOpacity: 0.7,
     });
     expect(sanitizeCandleVa({ color: null, borderStyle: "dotted", borderColor: null })).toEqual({
       ...DEFAULT_CANDLE_VA,

@@ -613,6 +613,7 @@ export const useUIStore = create<UIStore>()(
             const next: CandleValueAreaOptions = { ...state.candleValueArea };
             if (key === "pct") next.pct = clampCandleVaPct(value);
             else if (key === "opacity") next.opacity = clampCandleVaOpacity(value);
+            else if (key === "borderOpacity") next.borderOpacity = clampCandleVaOpacity(value, DEFAULT_CANDLE_VA.borderOpacity);
             else if (key === "enabled") next.enabled = Boolean(value);
             else if (key === "borderStyle") {
               next.borderStyle =
