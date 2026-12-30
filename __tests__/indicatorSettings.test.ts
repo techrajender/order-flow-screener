@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { DEFAULT_INDICATORS, sanitizeIndicators } from "@/lib/store/uiStore";
+import { CHART_INDICATOR_KEYS, DEFAULT_INDICATORS, ORDER_FLOW_INDICATOR_KEYS, sanitizeIndicators, useUIStore } from "@/lib/store/uiStore";
 
 describe("indicator settings", () => {
   it("restores every saved indicator the user selected", () => {
@@ -25,6 +25,7 @@ describe("indicator settings", () => {
       ohlcStrip: false,
       summaryRows: false,
       deltaChange: false,
+      candleFooter: false,
       lastPrice: false,
       backgroundGrid: false,
       scaleTextWithZoom: true,
@@ -58,6 +59,7 @@ describe("indicator settings", () => {
       ohlcStrip: false,
       summaryRows: false,
       deltaChange: false,
+      candleFooter: false,
       lastPrice: false,
       backgroundGrid: false,
       scaleTextWithZoom: true,
@@ -88,5 +90,33 @@ describe("indicator settings", () => {
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 0.4 }).imbalanceRatio).toBe(1.5);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 40 }).imbalanceRatio).toBe(40);
     expect(sanitizeIndicators({ ...DEFAULT_INDICATORS, imbalanceRatio: 150 }).imbalanceRatio).toBe(100);
+  });
+
+  it("partitions every indicator key cleanly between order flow and chart settings", () => {
+    const combined = [...ORDER_FLOW_INDICATOR_KEYS, ...CHART_INDICATOR_KEYS];
+    const allKeys = Object.keys(DEFAULT_INDICATORS);
+    expect(new Set(combined).size).toBe(combined.length);
+    expect(combined.sort()).toEqual(allKeys.sort());
+  });
+
+  it("resets order flow and chart settings independently", () => {
+    useUIStore.setState({
+      indicators: {
+        ...DEFAULT_INDICATORS,
+        vwap: false,
+        imbalanceRatio: 7,
+        backgroundGrid: false,
+        candleFooter: false,
+      },
+    });
+    useUIStore.getState().resetOrderFlowIndicators();
+    expect(useUIStore.getState().indicators.vwap).toBe(true);
+    expect(useUIStore.getState().indicators.imbalanceRatio).toBe(DEFAULT_INDICATORS.imbalanceRatio);
+    expect(useUIStore.getState().indicators.backgroundGrid).toBe(false);
+    expect(useUIStore.getState().indicators.candleFooter).toBe(false);
+
+    useUIStore.getState().resetChartIndicators();
+    expect(useUIStore.getState().indicators.backgroundGrid).toBe(true);
+    expect(useUIStore.getState().indicators.candleFooter).toBe(true);
   });
 });

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES } from "@/lib/engine/ohlcHistory";
 import {
   DEFAULT_CANDLE_POC_COLOR,
   DEFAULT_INDICATORS,
@@ -9,8 +8,7 @@ import {
   IMBALANCE_RATIO_MIN,
   IMBALANCE_RATIO_PRESETS,
   IMBALANCE_RATIO_STEP,
-  TEXT_MAX_SIZES,
-  TEXT_MIN_SIZES,
+  ORDER_FLOW_INDICATOR_KEYS,
   clampImbalanceRatio,
   useUIStore,
   type IndicatorSettings,
@@ -132,28 +130,27 @@ function RatioStepper({ value, onChange }: { value: number; onChange: (value: nu
   );
 }
 
+/** Order-flow analytics and signal settings (VWAP, session levels, imbalances, bubbles, microstructure). */
 export default function IndicatorsMenu() {
   const ind = useUIStore((s) => s.indicators);
   const set = useUIStore((s) => s.setIndicator);
-  const reset = useUIStore((s) => s.resetIndicators);
-  const historyCandles = useUIStore((s) => s.historyCandles);
-  const setHistoryCandles = useUIStore((s) => s.setHistoryCandles);
+  const reset = useUIStore((s) => s.resetOrderFlowIndicators);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );
-  const changed = (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).filter((key) => {
-    if (!ind.scaleTextWithZoom && (key === "textSize" || key === "textMinSize" || key === "textMaxSize")) return false;
+  const changed = ORDER_FLOW_INDICATOR_KEYS.filter((key) => {
     if (!ind.candlePoc && key === "candlePocColor") return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
-  }).length + (historyCandles !== MAX_CHART_CANDLES ? 1 : 0);
+  }).length;
 
   return (
     <Menu
       buttonClassName="chip"
+      hint="Order flow settings"
       label={
         <>
           <Icon.Sliders />
-          Indicators
+          Order Flow
           {changed > 0 && <span className="chip-count">{changed}</span>}
         </>
       }
@@ -181,7 +178,7 @@ export default function IndicatorsMenu() {
           <Swatches label="POC colour" value={ind.pocColor} onChange={(v) => set("pocColor", v)} fallback="var(--poc)" />
         </MenuSection>
 
-        <MenuSection title="Footprint">
+        <MenuSection title="Order Flow">
           {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
           <div className="menu-row menu-row-stack">
             <span>Imbalance ratio</span>
@@ -217,56 +214,7 @@ export default function IndicatorsMenu() {
               allowTheme={false}
             />
           )}
-          {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
-          {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
           {toggle("deltaChange", "Change in delta", "This candle's delta minus the previous candle, at the top-middle of every candle")}
-          {toggle("lastPrice", "Last price line")}
-          {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
-          {toggle("scaleTextWithZoom", "Scale text with zoom", "Cell numbers and labels grow and shrink with candle size")}
-          {ind.scaleTextWithZoom && (
-            <>
-              <Row label="Text size">
-                <Segmented
-                  size="xs"
-                  value={ind.textSize}
-                  onChange={(v) => set("textSize", v)}
-                  options={[
-                    { value: "small", label: "S" },
-                    { value: "medium", label: "M" },
-                    { value: "large", label: "L" },
-                  ]}
-                  ariaLabel="Chart text size"
-                />
-              </Row>
-              <Row label="Min text size">
-                <Segmented
-                  size="xs"
-                  value={ind.textMinSize}
-                  onChange={(v) => set("textMinSize", v)}
-                  options={TEXT_MIN_SIZES.map((n) => ({ value: n, label: String(n) }))}
-                  ariaLabel="Minimum chart text size"
-                />
-              </Row>
-              <Row label="Max text size">
-                <Segmented
-                  size="xs"
-                  value={ind.textMaxSize}
-                  onChange={(v) => set("textMaxSize", v)}
-                  options={TEXT_MAX_SIZES.map((n) => ({ value: n, label: String(n) }))}
-                  ariaLabel="Maximum chart text size"
-                />
-              </Row>
-            </>
-          )}
-          <Row label="History candles">
-            <Segmented
-              size="xs"
-              value={historyCandles}
-              onChange={setHistoryCandles}
-              options={HISTORY_CANDLE_OPTIONS.map((n) => ({ value: n, label: n.toLocaleString() }))}
-              ariaLabel="Maximum candles to load"
-            />
-          </Row>
         </MenuSection>
 
         <MenuSection title="Bubbles">
@@ -296,7 +244,7 @@ export default function IndicatorsMenu() {
 
         <div className="menu-footer">
           <button type="button" className="ui-button chip" onClick={reset} disabled={!changed}>
-            Reset to defaults
+            Reset order flow
           </button>
         </div>
       </div>

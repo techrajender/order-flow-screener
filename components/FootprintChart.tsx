@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/Icons";
 import { Button, Panel, Segmented } from "@/components/ui/Primitives";
 import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
+import ChartSettingsMenu from "./ChartSettingsMenu";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
@@ -676,6 +677,21 @@ export default function FootprintChart() {
         ctx.setLineDash([]);
       }
 
+      // ── Per-candle Delta / Cum Δ above and Total Sell / Buy below (Cluster & Profile) ──
+      if (ind.candleFooter) {
+        const labelFont = scaledFont(colW * 0.08, 7, 10, ind);
+        const valueFont = scaledFont(colW * 0.095, 8, 12, ind);
+        const topReserve = ind.deltaChange ? scaledFont(colW * 0.14, 8, 16, ind) + 8 : 0;
+        for (let ci = startIndex; ci < allCandles.length; ci++) {
+          const candle = allCandles[ci];
+          const x = colX(ci);
+          if (x > plotR) break;
+          if (x + colW < plotL) continue;
+          if (candle.ohlcOnly || candle.tradeCount === 0) continue;
+          drawCandleFooter(ctx, candle, x, colW, rowH, priceY, plotT, plotB, topReserve, labelFont, valueFont, p);
+        }
+      }
+
       // ── Crosshair lines ──
       const mouse = mouseRef.current;
       const inPlot = mouse && mouse.x >= plotL && mouse.x <= plotR && mouse.y >= plotT && mouse.y <= plotB && !dragRef.current;
@@ -876,15 +892,21 @@ export default function FootprintChart() {
       edge(below, false);
       if (ind.sessionPoc && volumeProfile && volumeProfile.levels.length > 2) tag(volumeProfile.poc, withAlpha(pocColor, 0.9), "POC");
       if (ind.vwap && session) tag(session.vwap, withAlpha(vwapColor, 0.9), "VWAP");
-      tag(lastPrice, up ? p.buy : p.sell);
-      // Time left in the open candle, under the last-price tag.
-      const countdownY = Math.min(Math.max(lastY + 18, plotT + 12), plotB - 4);
+      const lastColor = up ? p.buy : p.sell;
+      const lastTextColor = p.light ? "#ffffff" : p.bgBase;
+      tag(lastPrice, lastColor);
+      // Time left in the open candle, under the last-price tag in the same colour.
+      const countdownY = Math.min(Math.max(Math.round(lastY) + 18, plotT + 8), plotB - 8);
       ctx.fillStyle = p.bgPanel;
-      ctx.fillRect(plotR, countdownY - 8, AXIS_W, 14);
-      ctx.fillStyle = p.textSecondary;
+      ctx.fillRect(plotR, countdownY - 9, AXIS_W, 18);
+      ctx.fillStyle = lastColor;
+      ctx.beginPath();
+      ctx.roundRect(plotR + 4, countdownY - 8, AXIS_W - 8, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = lastTextColor;
       ctx.font = monoFont(countdown.length > 8 ? 8 : 9, 700);
       ctx.textAlign = "center";
-      ctx.fillText(countdown, plotR + AXIS_W / 2, countdownY);
+      ctx.fillText(countdown, plotR + AXIS_W / 2, countdownY + 0.5);
 
       if (inPlot && mouse) {
         const price = yPrice(mouse.y);
@@ -1358,6 +1380,11 @@ export default function FootprintChart() {
 
   const tf = timeframe.toUpperCase();
   const venueLabel = marketType === "forex" ? "FX" : VENUE_LABEL[venue] ?? venue;
+  const liveCandle = allCandles[allCandles.length - 1];
+  const livePrice = ticker?.price ?? liveCandle?.close;
+  const countdownTone = liveCandle && livePrice !== undefined
+    ? (livePrice >= (liveCandle.open || livePrice) ? "is-up" : "is-down")
+    : "";
 
   return (
     <Panel
@@ -1384,7 +1411,7 @@ export default function FootprintChart() {
               <span className="actions-divider" />
             </>
           )}
-          <span className="candle-countdown" title="Time left in the current candle">{countdown}</span>
+          <span className={`candle-countdown ${countdownTone}`} title="Time left in the current candle">{countdown}</span>
           <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
           <Button
             className="chip is-active"
@@ -1396,6 +1423,7 @@ export default function FootprintChart() {
           </Button>
           <span className="actions-divider" />
           <IndicatorsMenu />
+          <ChartSettingsMenu />
           <Button
             className={`chip ${showProfile ? "is-active" : ""}`}
             onClick={() => setPanelVisible("volumeProfile", !showProfile)}
@@ -1700,6 +1728,134 @@ function drawOhlcStrip(
   ctx.beginPath();
   ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(3, Math.abs(yClose - yOpen) + 2), 1);
   ctx.fill();
+}
+
+function candleBuySell(candle: FootprintCandle): { buy: number; sell: number } {
+  let buy = 0;
+  let sell = 0;
+  for (const level of candle.levels.values()) {
+    buy += level.askVolume;
+    sell += level.bidVolume;
+  }
+  return { buy, sell };
+}
+
+/**
+ * Draw Delta / Cum Δ above each candle and Total Sell / Total Buy below it,
+ * shared by both Cluster and Profile views.
+ */
+function drawCandleFooter(
+  ctx: CanvasRenderingContext2D,
+  candle: FootprintCandle,
+  x: number,
+  colW: number,
+  rowH: number,
+  priceY: (price: number) => number,
+  plotT: number,
+  plotB: number,
+  topReserve: number,
+  labelFont: number,
+  valueFont: number,
+  p: Palette
+) {
+  if (colW < 40 || !Number.isFinite(candle.high) || !Number.isFinite(candle.low)) return;
+  const maxHalfW = colW / 2 - 3;
+  const { buy, sell } = candleBuySell(candle);
+
+  const pickValue = (text2: string, text1: string): string | null => {
+    ctx.font = monoFont(valueFont, 700);
+    if (ctx.measureText(text2).width <= maxHalfW) return text2;
+    if (ctx.measureText(text1).width <= maxHalfW) return text1;
+    return null;
+  };
+  const pickLabel = (full: string, short: string): string => {
+    ctx.font = monoFont(labelFont, 500);
+    return ctx.measureText(full).width <= maxHalfW ? full : short;
+  };
+
+  const deltaVal = pickValue(formatSigned(candle.delta, 2), formatSigned(candle.delta, 1));
+  const cvdVal = pickValue(formatSigned(candle.cumulativeDelta, 2), formatSigned(candle.cumulativeDelta, 1));
+  const sellVal = pickValue(formatCompact(sell, 2), formatCompact(sell, 1));
+  const buyVal = pickValue(formatCompact(buy, 2), formatCompact(buy, 1));
+  const showTop = deltaVal !== null && cvdVal !== null;
+  const showBot = sellVal !== null && buyVal !== null;
+  if (!showTop && !showBot) return;
+
+  const highPrice = candle.sortedPrices.length
+    ? Math.max(candle.high, candle.sortedPrices[candle.sortedPrices.length - 1])
+    : candle.high;
+  const lowPrice = candle.sortedPrices.length
+    ? Math.min(candle.low, candle.sortedPrices[0])
+    : candle.low;
+  const candleTopY = priceY(highPrice);
+  const candleBotY = priceY(lowPrice) + rowH;
+  const padY = 2;
+  const lineGap = 1;
+  const blockH = labelFont + lineGap + valueFont + padY * 2;
+  const edgeGap = 4;
+  const leftCx = x + colW * 0.25;
+  const rightCx = x + colW * 0.75;
+
+  const drawPair = (
+    topY: number,
+    leftLabel: string,
+    leftValue: string,
+    leftColor: string,
+    rightLabel: string,
+    rightValue: string,
+    rightColor: string
+  ) => {
+    ctx.fillStyle = withAlpha(p.bgPanel, 0.78);
+    ctx.beginPath();
+    ctx.roundRect(x + 2, topY, colW - 4, blockH, 3);
+    ctx.fill();
+
+    const labelY = topY + padY + labelFont / 2;
+    const valueY = topY + padY + labelFont + lineGap + valueFont / 2;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    ctx.font = monoFont(labelFont, 500);
+    ctx.fillStyle = p.textSecondary;
+    ctx.fillText(leftLabel, leftCx, labelY);
+    ctx.fillText(rightLabel, rightCx, labelY);
+
+    ctx.font = monoFont(valueFont, 700);
+    ctx.fillStyle = leftColor;
+    ctx.fillText(leftValue, leftCx, valueY);
+    ctx.fillStyle = rightColor;
+    ctx.fillText(rightValue, rightCx, valueY);
+  };
+
+  if (showTop) {
+    const topBlockY = candleTopY - edgeGap - blockH;
+    if (topBlockY >= plotT + topReserve && topBlockY + blockH <= plotB) {
+      drawPair(
+        topBlockY,
+        pickLabel("Delta", "Δ"),
+        deltaVal,
+        candle.delta >= 0 ? p.buy : p.sell,
+        pickLabel("Cum Δ", "CVD"),
+        cvdVal,
+        candle.cumulativeDelta >= 0 ? p.buy : p.sell
+      );
+    }
+  }
+
+  if (showBot) {
+    const botBlockY = candleBotY + edgeGap;
+    if (botBlockY >= plotT && botBlockY + blockH <= plotB) {
+      drawPair(
+        botBlockY,
+        pickLabel("Total Sell", "Sell"),
+        sellVal,
+        p.sell,
+        pickLabel("Total Buy", "Buy"),
+        buyVal,
+        p.buy
+      );
+    }
+  }
 }
 
 function drawSummary(

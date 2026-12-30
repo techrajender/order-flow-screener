@@ -475,6 +475,16 @@ button, select, input { font: inherit; color: inherit; }
   line-height: 24px;
   text-align: center;
 }
+.candle-countdown.is-up {
+  border-color: color-mix(in srgb, var(--buy) 45%, transparent);
+  background: color-mix(in srgb, var(--buy) 16%, transparent);
+  color: var(--buy);
+}
+.candle-countdown.is-down {
+  border-color: color-mix(in srgb, var(--sell) 45%, transparent);
+  background: color-mix(in srgb, var(--sell) 16%, transparent);
+  color: var(--sell);
+}
 .actions-divider { width: 1px; height: 16px; background: var(--glass-line); }
 .panel-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .panel-footer { flex-shrink: 0; padding: 10px 14px 12px; border-top: 1px solid var(--glass-line); }

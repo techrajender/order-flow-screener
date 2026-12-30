@@ -62,6 +62,7 @@ export interface IndicatorSettings {
   ohlcStrip: boolean;
   summaryRows: boolean;
   deltaChange: boolean; // candle delta minus the previous candle, under each column
+  candleFooter: boolean; // Delta / Cum Δ above and Total Sell / Buy below each candle (Cluster & Profile)
   lastPrice: boolean;
   backgroundGrid: boolean; // small boxes behind the footprint
   scaleTextWithZoom: boolean; // cell and label fonts follow candle size
@@ -97,6 +98,7 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   ohlcStrip: true,
   summaryRows: true,
   deltaChange: true,
+  candleFooter: true,
   lastPrice: true,
   backgroundGrid: true,
   scaleTextWithZoom: false,
@@ -114,10 +116,25 @@ export const DEFAULT_INDICATORS: IndicatorSettings = {
   nakedPocs: false,
 };
 
+export const ORDER_FLOW_INDICATOR_KEYS = [
+  "vwap", "vwapBands", "vwapColor",
+  "sessionPoc", "valueArea", "valueAreaPct", "sessionHighLow", "pocColor",
+  "imbalances", "imbalanceRatio", "stackedImbalances", "stackedLevels", "supportResistance",
+  "candlePoc", "candlePocColor", "deltaChange",
+  "liquidations", "bigTrades", "bigTradeRatio", "venueBadges",
+  "absorption", "icebergs",
+  "priorDay", "nakedPocs",
+] as const satisfies readonly (keyof IndicatorSettings)[];
+
+export const CHART_INDICATOR_KEYS = [
+  "ohlcStrip", "summaryRows", "candleFooter", "lastPrice", "backgroundGrid",
+  "scaleTextWithZoom", "textSize", "textMinSize", "textMaxSize",
+] as const satisfies readonly (keyof IndicatorSettings)[];
+
 const INDICATOR_BOOL_KEYS = [
   "vwap", "vwapBands", "sessionPoc", "valueArea", "sessionHighLow", "imbalances",
   "stackedImbalances", "supportResistance", "candlePoc", "ohlcStrip", "summaryRows",
-  "deltaChange", "lastPrice", "backgroundGrid", "scaleTextWithZoom", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
+  "deltaChange", "candleFooter", "lastPrice", "backgroundGrid", "scaleTextWithZoom", "liquidations", "bigTrades", "venueBadges", "absorption", "icebergs",
   "priorDay", "nakedPocs",
 ] as const satisfies readonly (keyof IndicatorSettings)[];
 
@@ -204,6 +221,8 @@ export interface UIStore {
   setStudiesCollapsed: (collapsed: boolean) => void;
   setIndicator: <K extends keyof IndicatorSettings>(key: K, value: IndicatorSettings[K]) => void;
   resetIndicators: () => void;
+  resetOrderFlowIndicators: () => void;
+  resetChartIndicators: () => void;
   setToolProfile: (profile: ToolProfile) => void;
   setPanelVisible: (panel: keyof PanelVisibility, visible: boolean) => void;
   setTheme: (theme: Theme) => void;
@@ -301,6 +320,24 @@ export const useUIStore = create<UIStore>()(
       resetIndicators: () => {
         setChartCandleLimit(MAX_CHART_CANDLES);
         set({ indicators: DEFAULT_INDICATORS, historyCandles: MAX_CHART_CANDLES });
+      },
+      resetOrderFlowIndicators: () =>
+        set((state) => {
+          const next: IndicatorSettings = { ...state.indicators };
+          for (const key of ORDER_FLOW_INDICATOR_KEYS) {
+            (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
+          }
+          return { indicators: next };
+        }),
+      resetChartIndicators: () => {
+        setChartCandleLimit(MAX_CHART_CANDLES);
+        set((state) => {
+          const next: IndicatorSettings = { ...state.indicators };
+          for (const key of CHART_INDICATOR_KEYS) {
+            (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
+          }
+          return { indicators: next, historyCandles: MAX_CHART_CANDLES };
+        });
       },
       setToolProfile: (toolProfile) => {
         const panels = PROFILE_PANELS[toolProfile];

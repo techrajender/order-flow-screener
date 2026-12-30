@@ -39,6 +39,7 @@ import {
   ReceiptText,
   Scale,
   Search,
+  Settings,
   SlidersHorizontal,
   type LucideProps,
 } from "lucide-react";
@@ -79,6 +80,7 @@ export const Icon = {
   Flame: () => <Flame {...base} />,
   Layers: () => <Layers2 {...base} />,
   Sliders: () => <SlidersHorizontal {...base} />,
+  Settings: () => <Settings {...base} />,
   Search: () => <Search {...base} size={14} />,
   Chevron: () => <ChevronDown {...base} size={14} />,
   Maximize: () => <Maximize2 {...base} size={14} />,
