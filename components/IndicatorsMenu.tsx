@@ -13,10 +13,14 @@ import {
 } from "@/lib/engine/microstructure";
 import {
   DEFAULT_IMBALANCE,
+  DEFAULT_SR_STYLE,
   IMBALANCE_KEYS,
   IMBALANCE_MIN_VOLUME_LIMITS,
   IMBALANCE_MIN_VOLUME_PRESETS,
+  SR_STYLE_KEYS,
+  ZONE_BORDER_WIDTHS,
   type ImbalanceMode,
+  type ZoneBorderStyle,
 } from "@/lib/engine/imbalance";
 import {
   CANDLE_VA_BORDER_WIDTHS,
@@ -277,6 +281,9 @@ export default function IndicatorsMenu() {
   const imbalance = useUIStore((s) => s.imbalance);
   const setImbalance = useUIStore((s) => s.setImbalance);
   const resetImbalance = useUIStore((s) => s.resetImbalance);
+  const srStyle = useUIStore((s) => s.supportResistanceStyle);
+  const setSrStyle = useUIStore((s) => s.setSupportResistanceStyle);
+  const resetSrStyle = useUIStore((s) => s.resetSupportResistanceStyle);
   const candleVa = useUIStore((s) => s.candleValueArea);
   const setCandleVa = useUIStore((s) => s.setCandleValueArea);
   const resetCandleVa = useUIStore((s) => s.resetCandleValueArea);
@@ -293,6 +300,7 @@ export default function IndicatorsMenu() {
     (ind.imbalanceRatio !== DEFAULT_INDICATORS.imbalanceRatio ? 1 : 0) +
     (ind.stackedLevels !== DEFAULT_INDICATORS.stackedLevels ? 1 : 0);
   const vaChanged = CANDLE_VA_KEYS.filter((key) => candleVa[key] !== DEFAULT_CANDLE_VA[key]).length;
+  const srChanged = SR_STYLE_KEYS.filter((key) => srStyle[key] !== DEFAULT_SR_STYLE[key]).length;
   const absChanged =
     ABSORPTION_KEYS.filter((key) => absorption[key] !== DEFAULT_ABSORPTION[key]).length +
     (ind.absorptionMaxAgeSec !== DEFAULT_INDICATORS.absorptionMaxAgeSec ? 1 : 0);
@@ -306,6 +314,7 @@ export default function IndicatorsMenu() {
   }).length
     + (ind.absorption ? ABSORPTION_KEYS.filter((key) => absorption[key] !== DEFAULT_ABSORPTION[key]).length : 0)
     + (anyImbalance ? imbOptChanged : 0)
+    + (ind.supportResistance ? srChanged : 0)
     + (candleVa.enabled ? vaChanged : 1);
 
   return (
@@ -351,6 +360,134 @@ export default function IndicatorsMenu() {
           {toggle("imbalances", "Imbalance highlights", "Bold bid/ask when one side dominates")}
           {toggle("stackedImbalances", "Stacked imbalances", "Consecutive imbalanced levels")}
           {toggle("supportResistance", "Support / resistance", "Stacked-imbalance zones drawn to the right until price breaks them")}
+          {ind.supportResistance && (
+            <div className="menu-subgroup">
+              <div className="menu-subgroup-header">
+                <span>S/R zone style</span>
+                <button
+                  type="button"
+                  className="ui-button menu-inline-reset"
+                  onClick={resetSrStyle}
+                  disabled={!srChanged}
+                >
+                  Default
+                </button>
+              </div>
+              <Swatches
+                label="Live support"
+                value={srStyle.supportColor}
+                onChange={(v) => setSrStyle("supportColor", v)}
+                fallback={imbalance.buyColor ?? "var(--buy)"}
+                allowCustomPicker
+              />
+              <Swatches
+                label="Live resistance"
+                value={srStyle.resistanceColor}
+                onChange={(v) => setSrStyle("resistanceColor", v)}
+                fallback={imbalance.sellColor ?? "var(--sell)"}
+                allowCustomPicker
+              />
+              <Swatches
+                label="Live fill"
+                value={null}
+                onChange={() => {}}
+                fallback="var(--buy)"
+                showPalette={false}
+                opacity={srStyle.liveOpacity}
+                onOpacityChange={(v) => setSrStyle("liveOpacity", v)}
+                opacityLabel="Live support and resistance fill opacity"
+              />
+              <div className="menu-row menu-row-stack">
+                <span>Live border</span>
+                <Segmented<ZoneBorderStyle>
+                  size="xs"
+                  value={srStyle.liveBorderStyle}
+                  onChange={(v) => setSrStyle("liveBorderStyle", v)}
+                  options={[
+                    { value: "solid", label: "Solid" },
+                    { value: "dashed", label: "Dashed" },
+                    { value: "dotted", label: "Dotted" },
+                    { value: "none", label: "None" },
+                  ]}
+                  ariaLabel="Live support and resistance border style"
+                />
+              </div>
+              {srStyle.liveBorderStyle !== "none" && (
+                <Swatches
+                  label="Live border"
+                  value={null}
+                  onChange={() => {}}
+                  fallback="var(--buy)"
+                  showPalette={false}
+                  opacity={srStyle.liveBorderOpacity}
+                  onOpacityChange={(v) => setSrStyle("liveBorderOpacity", v)}
+                  opacityLabel="Live support and resistance border opacity"
+                />
+              )}
+              <Swatches
+                label="Completed support"
+                value={srStyle.completedSupportColor}
+                onChange={(v) => setSrStyle("completedSupportColor", v)}
+                fallback={srStyle.supportColor ?? imbalance.buyColor ?? "var(--buy)"}
+                allowCustomPicker
+              />
+              <Swatches
+                label="Completed resistance"
+                value={srStyle.completedResistanceColor}
+                onChange={(v) => setSrStyle("completedResistanceColor", v)}
+                fallback={srStyle.resistanceColor ?? imbalance.sellColor ?? "var(--sell)"}
+                allowCustomPicker
+              />
+              <Swatches
+                label="Completed fill"
+                value={null}
+                onChange={() => {}}
+                fallback="var(--buy)"
+                showPalette={false}
+                opacity={srStyle.completedOpacity}
+                onOpacityChange={(v) => setSrStyle("completedOpacity", v)}
+                opacityLabel="Completed support and resistance fill opacity"
+              />
+              <div className="menu-row menu-row-stack">
+                <span>Completed border</span>
+                <Segmented<ZoneBorderStyle>
+                  size="xs"
+                  value={srStyle.completedBorderStyle}
+                  onChange={(v) => setSrStyle("completedBorderStyle", v)}
+                  options={[
+                    { value: "solid", label: "Solid" },
+                    { value: "dashed", label: "Dashed" },
+                    { value: "dotted", label: "Dotted" },
+                    { value: "none", label: "None" },
+                  ]}
+                  ariaLabel="Completed support and resistance border style"
+                />
+              </div>
+              {srStyle.completedBorderStyle !== "none" && (
+                <Swatches
+                  label="Completed border"
+                  value={null}
+                  onChange={() => {}}
+                  fallback="var(--buy)"
+                  showPalette={false}
+                  opacity={srStyle.completedBorderOpacity}
+                  onOpacityChange={(v) => setSrStyle("completedBorderOpacity", v)}
+                  opacityLabel="Completed support and resistance border opacity"
+                />
+              )}
+              {(srStyle.liveBorderStyle !== "none" || srStyle.completedBorderStyle !== "none") && (
+                <Row label="Border width">
+                  <Segmented
+                    size="xs"
+                    value={srStyle.borderWidth}
+                    onChange={(v) => setSrStyle("borderWidth", v)}
+                    options={ZONE_BORDER_WIDTHS.map((n) => ({ value: n, label: `${n}px` }))}
+                    ariaLabel="Support and resistance border width"
+                  />
+                </Row>
+              )}
+            </div>
+          )}
           {anyImbalance && (
             <div className="menu-subgroup">
               <div className="menu-subgroup-header">

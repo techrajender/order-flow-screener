@@ -14,10 +14,18 @@ import {
 } from "@/lib/engine/microstructure";
 import {
   DEFAULT_IMBALANCE,
+  DEFAULT_SR_STYLE,
+  ZONE_BORDER_STYLES,
   clampImbalanceMinVolume,
+  clampZoneBorderWidth,
+  clampZoneOpacity,
   sameImbalanceOptions,
+  sameSupportResistanceStyle,
   sanitizeImbalance,
+  sanitizeSupportResistanceStyle,
   type ImbalanceOptions,
+  type SupportResistanceStyle,
+  type ZoneBorderStyle,
 } from "@/lib/engine/imbalance";
 import {
   DEFAULT_CANDLE_VA,
@@ -273,6 +281,7 @@ export interface ScriptSettings {
   indicators: IndicatorSettings;
   absorption: AbsorptionOptions;
   imbalance: ImbalanceOptions;
+  supportResistanceStyle: SupportResistanceStyle;
   candleValueArea: CandleValueAreaOptions;
   historyCandles: HistoryCandleLimit;
 }
@@ -290,6 +299,7 @@ function defaultScriptSettings(): ScriptSettings {
     indicators: { ...DEFAULT_INDICATORS },
     absorption: { ...DEFAULT_ABSORPTION },
     imbalance: { ...DEFAULT_IMBALANCE },
+    supportResistanceStyle: { ...DEFAULT_SR_STYLE },
     candleValueArea: { ...DEFAULT_CANDLE_VA },
     historyCandles: MAX_CHART_CANDLES,
   };
@@ -301,6 +311,7 @@ function sanitizeScriptSettings(saved: unknown): ScriptSettings {
     indicators: sanitizeIndicators(raw.indicators),
     absorption: sanitizeAbsorption(raw.absorption),
     imbalance: sanitizeImbalance(raw.imbalance),
+    supportResistanceStyle: sanitizeSupportResistanceStyle(raw.supportResistanceStyle),
     candleValueArea: sanitizeCandleVa(raw.candleValueArea),
     historyCandles: sanitizeHistoryCandles(raw.historyCandles),
   };
@@ -311,6 +322,7 @@ function sameScriptSettings(a: ScriptSettings, b: ScriptSettings): boolean {
     a.historyCandles === b.historyCandles &&
     sameAbsorptionOptions(a.absorption, b.absorption) &&
     sameImbalanceOptions(a.imbalance, b.imbalance) &&
+    sameSupportResistanceStyle(a.supportResistanceStyle, b.supportResistanceStyle) &&
     sameCandleVaOptions(a.candleValueArea, b.candleValueArea) &&
     (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).every(
       (key) => a.indicators[key] === b.indicators[key]
@@ -343,6 +355,7 @@ function withScriptSnapshot(
     indicators: patch.indicators ?? state.indicators,
     absorption: patch.absorption ?? state.absorption,
     imbalance: patch.imbalance ?? state.imbalance,
+    supportResistanceStyle: patch.supportResistanceStyle ?? state.supportResistanceStyle,
     candleValueArea: patch.candleValueArea ?? state.candleValueArea,
     historyCandles: patch.historyCandles ?? state.historyCandles,
   };
@@ -392,6 +405,8 @@ export interface UIStore {
   absorption: AbsorptionOptions;
   /** Imbalance calculation mode, filter, zero-side handling, and colours. */
   imbalance: ImbalanceOptions;
+  /** Support / resistance zone colours, opacities, and border styles (live & completed). */
+  supportResistanceStyle: SupportResistanceStyle;
   /** Per-candle Value Area toggle, percentage (default 70%), colour, and opacity. */
   candleValueArea: CandleValueAreaOptions;
   /** Symbol ("script") whose Order Flow, Imbalance, Absorption, and Chart settings are currently active. */
@@ -417,6 +432,8 @@ export interface UIStore {
   resetAbsorption: () => void;
   setImbalance: <K extends keyof ImbalanceOptions>(key: K, value: ImbalanceOptions[K]) => void;
   resetImbalance: () => void;
+  setSupportResistanceStyle: <K extends keyof SupportResistanceStyle>(key: K, value: SupportResistanceStyle[K]) => void;
+  resetSupportResistanceStyle: () => void;
   setCandleValueArea: <K extends keyof CandleValueAreaOptions>(key: K, value: CandleValueAreaOptions[K]) => void;
   resetCandleValueArea: () => void;
   setToolProfile: (profile: ToolProfile) => void;
@@ -515,6 +532,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       indicators: saved.indicators,
       absorption: saved.absorption,
       imbalance: saved.imbalance,
+      supportResistanceStyle: saved.supportResistanceStyle,
       candleValueArea: saved.candleValueArea,
       historyCandles: saved.historyCandles,
     });
@@ -546,6 +564,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     indicators: active.indicators,
     absorption: active.absorption,
     imbalance: active.imbalance,
+    supportResistanceStyle: active.supportResistanceStyle,
     candleValueArea: active.candleValueArea,
     historyCandles: active.historyCandles,
   };
@@ -581,6 +600,7 @@ export const useUIStore = create<UIStore>()(
         historyCandles: MAX_CHART_CANDLES,
         absorption: DEFAULT_ABSORPTION,
         imbalance: DEFAULT_IMBALANCE,
+        supportResistanceStyle: DEFAULT_SR_STYLE,
         candleValueArea: DEFAULT_CANDLE_VA,
         activeScript: DEFAULT_SCRIPT_KEY,
         lastSymbol: null,
@@ -601,6 +621,7 @@ export const useUIStore = create<UIStore>()(
                 indicators: state.indicators,
                 absorption: state.absorption,
                 imbalance: state.imbalance,
+                supportResistanceStyle: state.supportResistanceStyle,
                 candleValueArea: state.candleValueArea,
                 historyCandles: state.historyCandles,
               })
@@ -655,6 +676,7 @@ export const useUIStore = create<UIStore>()(
                 indicators: next,
                 absorption: { ...DEFAULT_ABSORPTION },
                 imbalance: { ...DEFAULT_IMBALANCE },
+                supportResistanceStyle: { ...DEFAULT_SR_STYLE },
                 candleValueArea: { ...DEFAULT_CANDLE_VA },
               },
               false
@@ -716,6 +738,37 @@ export const useUIStore = create<UIStore>()(
               },
             })
           ),
+        setSupportResistanceStyle: (key, value) =>
+          persistSet((state) => {
+            const next: SupportResistanceStyle = { ...state.supportResistanceStyle };
+            if (key === "liveOpacity") next.liveOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.liveOpacity);
+            else if (key === "liveBorderOpacity") next.liveBorderOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.liveBorderOpacity);
+            else if (key === "completedOpacity") next.completedOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.completedOpacity);
+            else if (key === "completedBorderOpacity") next.completedBorderOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.completedBorderOpacity);
+            else if (key === "borderWidth") next.borderWidth = clampZoneBorderWidth(value);
+            else if (key === "liveBorderStyle") {
+              next.liveBorderStyle =
+                typeof value === "string" && (ZONE_BORDER_STYLES as readonly string[]).includes(value)
+                  ? (value as ZoneBorderStyle)
+                  : DEFAULT_SR_STYLE.liveBorderStyle;
+            } else if (key === "completedBorderStyle") {
+              next.completedBorderStyle =
+                typeof value === "string" && (ZONE_BORDER_STYLES as readonly string[]).includes(value)
+                  ? (value as ZoneBorderStyle)
+                  : DEFAULT_SR_STYLE.completedBorderStyle;
+            } else if (key === "supportColor") {
+              next.supportColor = typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
+            } else if (key === "resistanceColor") {
+              next.resistanceColor = typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
+            } else if (key === "completedSupportColor") {
+              next.completedSupportColor = typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
+            } else if (key === "completedResistanceColor") {
+              next.completedResistanceColor = typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
+            }
+            return withScriptSnapshot(state, { supportResistanceStyle: next });
+          }),
+        resetSupportResistanceStyle: () =>
+          persistSet((state) => withScriptSnapshot(state, { supportResistanceStyle: { ...DEFAULT_SR_STYLE } })),
         setCandleValueArea: (key, value) =>
           persistSet((state) => {
             const next: CandleValueAreaOptions = { ...state.candleValueArea };
@@ -810,6 +863,7 @@ export const useUIStore = create<UIStore>()(
         historyCandles: state.historyCandles,
         absorption: state.absorption,
         imbalance: state.imbalance,
+        supportResistanceStyle: state.supportResistanceStyle,
         candleValueArea: state.candleValueArea,
         activeScript: state.activeScript,
         lastSymbol: state.lastSymbol,

@@ -1,8 +1,11 @@
 import {
   DEFAULT_IMBALANCE,
+  DEFAULT_SR_STYLE,
   imbalanceForLevel,
   imbalanceOf,
+  resolveZoneDash,
   sanitizeImbalance,
+  sanitizeSupportResistanceStyle,
   stackedRuns,
   stackedZoneBroken,
   stackedZones,
@@ -100,6 +103,37 @@ describe("stacked imbalance zones", () => {
     const ohlc = { ...rangeCandle(300_000, 130, 90), ohlcOnly: true, tradeCount: 0, sortedPrices: [], levels: new Map() };
     expect(stackedZoneBroken({ dir: "buy", start: 100, end: 120 }, ohlc)).toBe(true);
   });
+
+  test("marks an older active zone as overlapped when a newer active zone overlaps its price and time", () => {
+    const newerOverlap = candleWithStacks(300_000, [
+      { price: 110, dir: "sell" },
+      { price: 120, dir: "sell" },
+      { price: 130, dir: "sell" },
+    ]);
+    const zones = stackedZones([buyStack, newerOverlap], 3, 3);
+    expect(zones).toHaveLength(2);
+    expect(zones[0]).toMatchObject({ fromIndex: 0, broken: false, overlapped: true });
+    expect(zones[1]).toMatchObject({ fromIndex: 1, broken: false, overlapped: false });
+  });
+
+  test("keeps disjoint active zones and zones unaffected by a broken later zone un-overlapped", () => {
+    const disjoint = candleWithStacks(300_000, [
+      { price: 200, dir: "buy" },
+      { price: 210, dir: "buy" },
+      { price: 220, dir: "buy" },
+    ]);
+    expect(stackedZones([buyStack, disjoint], 3, 3).map((z) => z.overlapped)).toEqual([false, false]);
+
+    const higherSell = candleWithStacks(300_000, [
+      { price: 120, dir: "sell" },
+      { price: 130, dir: "sell" },
+      { price: 140, dir: "sell" },
+    ]);
+    const breakUp = rangeCandle(600_000, 150, 115);
+    const zones = stackedZones([buyStack, higherSell, breakUp], 3, 3);
+    expect(zones[0]).toMatchObject({ dir: "buy", broken: false, overlapped: false });
+    expect(zones[1]).toMatchObject({ dir: "sell", broken: true, overlapped: false });
+  });
 });
 
 describe("imbalance options", () => {
@@ -179,5 +213,40 @@ describe("imbalance options", () => {
     expect(stackedRuns(candle, 3, 2, { mode: "diagonal", zeroAsImbalance: false }, 10)).toEqual([
       { dir: "buy", start: 110, end: 130 },
     ]);
+  });
+
+  test("sanitizes support/resistance zone style and resolves border dashes", () => {
+    expect(
+      sanitizeSupportResistanceStyle({
+        supportColor: "#2fd897",
+        resistanceColor: "bad",
+        liveOpacity: 0.23,
+        liveBorderStyle: "dashed",
+        liveBorderOpacity: 1.4,
+        completedSupportColor: "#4f8cff",
+        completedResistanceColor: "#ff9f43",
+        completedOpacity: -0.1,
+        completedBorderStyle: "dotted",
+        completedBorderOpacity: 0.32,
+        borderWidth: 9,
+      })
+    ).toEqual({
+      supportColor: "#2fd897",
+      resistanceColor: null,
+      liveOpacity: 0.25,
+      liveBorderStyle: "dashed",
+      liveBorderOpacity: 1,
+      completedSupportColor: "#4f8cff",
+      completedResistanceColor: "#ff9f43",
+      completedOpacity: 0,
+      completedBorderStyle: "dotted",
+      completedBorderOpacity: 0.3,
+      borderWidth: 4,
+    });
+    expect(sanitizeSupportResistanceStyle(null)).toEqual(DEFAULT_SR_STYLE);
+    expect(resolveZoneDash("solid")).toEqual([]);
+    expect(resolveZoneDash("none")).toEqual([]);
+    expect(resolveZoneDash("dashed")).toEqual([5, 3]);
+    expect(resolveZoneDash("dotted")).toEqual([1.5, 2.5]);
   });
 });

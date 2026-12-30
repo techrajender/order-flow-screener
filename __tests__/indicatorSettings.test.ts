@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { DEFAULT_CANDLE_VA } from "@/lib/engine/candleValueArea";
-import { DEFAULT_IMBALANCE } from "@/lib/engine/imbalance";
+import { DEFAULT_IMBALANCE, DEFAULT_SR_STYLE } from "@/lib/engine/imbalance";
 import { DEFAULT_ABSORPTION } from "@/lib/engine/microstructure";
 import { CHART_INDICATOR_KEYS, DEFAULT_INDICATORS, ORDER_FLOW_INDICATOR_KEYS, sanitizeIndicators, useUIStore } from "@/lib/store/uiStore";
 
@@ -226,6 +226,38 @@ describe("indicator settings", () => {
     useUIStore.getState().setCandleValueArea("colorMode", "custom");
     expect(useUIStore.getState().candleValueArea.borderColorMode).toBe("custom");
     expect(useUIStore.getState().candleValueArea.borderColor).toBeNull();
+  });
+
+  it("persists support/resistance zone style per script and resets cleanly", () => {
+    useUIStore.getState().setActiveScript("BTCUSDT");
+    useUIStore.getState().setSupportResistanceStyle("supportColor", "#2fd897");
+    useUIStore.getState().setSupportResistanceStyle("resistanceColor", "#ff5c74");
+    useUIStore.getState().setSupportResistanceStyle("liveBorderStyle", "dashed");
+    useUIStore.getState().setSupportResistanceStyle("completedSupportColor", "#4f8cff");
+    useUIStore.getState().setSupportResistanceStyle("completedResistanceColor", "#ff9f43");
+    useUIStore.getState().setSupportResistanceStyle("completedBorderStyle", "dotted");
+    useUIStore.getState().setSupportResistanceStyle("borderWidth", 2);
+    expect(useUIStore.getState().supportResistanceStyle).toMatchObject({
+      supportColor: "#2fd897",
+      resistanceColor: "#ff5c74",
+      liveBorderStyle: "dashed",
+      completedSupportColor: "#4f8cff",
+      completedResistanceColor: "#ff9f43",
+      completedBorderStyle: "dotted",
+      borderWidth: 2,
+    });
+
+    useUIStore.getState().setActiveScript("SOLUSDT");
+    expect(useUIStore.getState().supportResistanceStyle.liveBorderStyle).toBe("dashed");
+    expect(useUIStore.getState().supportResistanceStyle.completedBorderStyle).toBe("dotted");
+
+    useUIStore.getState().resetSupportResistanceStyle();
+    expect(useUIStore.getState().supportResistanceStyle).toEqual(DEFAULT_SR_STYLE);
+
+    // Resetting SOLUSDT leaves BTCUSDT intact.
+    useUIStore.getState().setActiveScript("BTCUSDT");
+    expect(useUIStore.getState().supportResistanceStyle.supportColor).toBe("#2fd897");
+    expect(useUIStore.getState().supportResistanceStyle.completedBorderStyle).toBe("dotted");
   });
 
   it("persists order flow, chart, and absorption settings across reloads and module reloads", async () => {

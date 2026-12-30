@@ -14,7 +14,7 @@ import ChartContextMenu from "./ChartContextMenu";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
-import { imbalanceForLevel, stackedRuns, stackedZones, type ImbalanceOptions } from "@/lib/engine/imbalance";
+import { imbalanceForLevel, resolveZoneDash, stackedRuns, stackedZones, type ImbalanceOptions } from "@/lib/engine/imbalance";
 import { computeCandleValueArea, resolveCandleVaBorderColor, resolveCandleVaColor } from "@/lib/engine/candleValueArea";
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
@@ -227,6 +227,7 @@ export default function FootprintChart() {
       : 0;
   const absorption = useUIStore((s) => s.absorption);
   const imbOpt = useUIStore((s) => s.imbalance);
+  const srStyle = useUIStore((s) => s.supportResistanceStyle);
   const candleVa = useUIStore((s) => s.candleValueArea);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
   const mode = useUIStore((s) => s.footprintMode);
@@ -480,24 +481,61 @@ export default function FootprintChart() {
       // Each rectangle starts at the vertical middle of its origin candle,
       // on the right side, and runs forward until a later candle trades through it.
       if (ind.supportResistance) {
-        for (const zone of stackedZones(allCandles, ind.imbalanceRatio, ind.stackedLevels, imbOpt, tick)) {
+        const zones = stackedZones(allCandles, ind.imbalanceRatio, ind.stackedLevels, imbOpt, tick);
+        // Draw completed/broken and overlapped zones first so fresh active zones stay crisp on top.
+        const drawZone = (zone: (typeof zones)[number]) => {
           const x0 = colX(zone.fromIndex) + colW / 2;
           const x1 = zone.broken ? colX(zone.toIndex) + colW : plotR;
-          if (x1 <= plotL || x0 >= plotR) continue;
+          if (x1 <= plotL || x0 >= plotR) return;
           const yTop = priceY(zone.end);
           const yBot = priceY(zone.start) + rowH;
-          if (yBot < plotT || yTop > plotB) continue;
+          if (yBot < plotT || yTop > plotB) return;
           const left = Math.max(plotL, x0);
           const right = Math.min(plotR, x1);
           const height = Math.max(1, yBot - yTop);
-          if (right - left < 1) continue;
-          const color = zone.dir === "buy" ? (imbOpt.buyColor ?? p.buy) : (imbOpt.sellColor ?? p.sell);
-          ctx.fillStyle = withAlpha(color, zone.broken ? 0.1 : 0.16);
-          ctx.fillRect(left, yTop, right - left, height);
-          ctx.strokeStyle = withAlpha(color, zone.broken ? 0.45 : 0.85);
-          ctx.lineWidth = 1;
-          ctx.strokeRect(Math.round(left) + 0.5, Math.round(yTop) + 0.5, Math.max(0, right - left - 1), Math.max(0, height - 1));
-        }
+          if (right - left < 1) return;
+          const isMuted = zone.broken || zone.overlapped;
+          const liveColor =
+            zone.dir === "buy"
+              ? (srStyle.supportColor ?? imbOpt.buyColor ?? p.buy)
+              : (srStyle.resistanceColor ?? imbOpt.sellColor ?? p.sell);
+          const color = isMuted
+            ? (zone.dir === "buy"
+                ? (srStyle.completedSupportColor ?? liveColor)
+                : (srStyle.completedResistanceColor ?? liveColor))
+            : liveColor;
+          const fillAlpha = zone.broken
+            ? srStyle.completedOpacity
+            : zone.overlapped
+              ? Math.min(1, srStyle.completedOpacity * 1.5)
+              : srStyle.liveOpacity;
+          const borderStyle = isMuted ? srStyle.completedBorderStyle : srStyle.liveBorderStyle;
+          const strokeAlpha = zone.broken
+            ? srStyle.completedBorderOpacity
+            : zone.overlapped
+              ? Math.min(1, srStyle.completedBorderOpacity * 1.4)
+              : srStyle.liveBorderOpacity;
+          if (fillAlpha > 0) {
+            ctx.fillStyle = withAlpha(color, fillAlpha);
+            ctx.fillRect(left, yTop, right - left, height);
+          }
+          if (borderStyle !== "none" && strokeAlpha > 0) {
+            const lw = srStyle.borderWidth;
+            const half = lw / 2;
+            ctx.strokeStyle = withAlpha(color, strokeAlpha);
+            ctx.lineWidth = lw;
+            ctx.setLineDash(resolveZoneDash(borderStyle));
+            ctx.strokeRect(
+              left + half,
+              yTop + half,
+              Math.max(0, right - left - lw),
+              Math.max(0, height - lw)
+            );
+            ctx.setLineDash([]);
+          }
+        };
+        for (const zone of zones) if (zone.broken || zone.overlapped) drawZone(zone);
+        for (const zone of zones) if (!zone.broken && !zone.overlapped) drawZone(zone);
       }
 
       // ── Session POC / VAH / VAL / high / low lines ──
@@ -1022,7 +1060,7 @@ export default function FootprintChart() {
       ctx.textAlign = "center";
       ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1570,7 +1608,7 @@ export default function FootprintChart() {
               : <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Candle VA {candleVa.pct}% ({candleVa.colorMode})</span>
           )}
           {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
-          {ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
+          {ind.supportResistance && <span><i className="lg lg-stack-buy" style={(srStyle.supportColor ?? imbOpt.buyColor) ? { background: srStyle.supportColor ?? imbOpt.buyColor ?? undefined } : undefined} /><i className="lg lg-stack-sell" style={(srStyle.resistanceColor ?? imbOpt.sellColor) ? { background: srStyle.resistanceColor ?? imbOpt.sellColor ?? undefined } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
           {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
           {(ind.absorption || ind.icebergs) && (
             <span>

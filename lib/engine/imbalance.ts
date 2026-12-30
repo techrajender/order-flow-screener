@@ -180,6 +180,8 @@ export interface StackedZone {
   /** Last candle the zone is drawn through: the break candle, or the latest candle. */
   toIndex: number;
   broken: boolean;
+  /** True when an unbroken zone is overlapped in price and time by a newer unbroken zone. */
+  overlapped: boolean;
 }
 
 /** Buy stacks hold as support until a later low trades below them; sell stacks hold as resistance until a later high trades above them. */
@@ -216,8 +218,128 @@ export function stackedZones(
         broken = true;
         break;
       }
-      zones.push({ ...stack, fromIndex: i, toIndex, broken });
+      zones.push({ ...stack, fromIndex: i, toIndex, broken, overlapped: false });
+    }
+  }
+  for (let i = 0; i < zones.length; i++) {
+    const a = zones[i];
+    if (a.broken) continue;
+    for (let j = i + 1; j < zones.length; j++) {
+      const b = zones[j];
+      if (b.broken || b.fromIndex <= a.fromIndex) continue;
+      if (b.fromIndex <= a.toIndex && a.start <= b.end && b.start <= a.end) {
+        a.overlapped = true;
+        break;
+      }
     }
   }
   return zones;
+}
+
+export type ZoneBorderStyle = "solid" | "dashed" | "dotted" | "none";
+
+export interface SupportResistanceStyle {
+  /** Live support (buy stack) colour, or null to follow imbalance/theme buy colour. */
+  supportColor: string | null;
+  /** Live resistance (sell stack) colour, or null to follow imbalance/theme sell colour. */
+  resistanceColor: string | null;
+  /** Live zone fill opacity in 0..1. */
+  liveOpacity: number;
+  /** Border line style for live zones. */
+  liveBorderStyle: ZoneBorderStyle;
+  /** Border opacity for live zones in 0..1. */
+  liveBorderOpacity: number;
+  /** Completed/overlapped support colour, or null to follow live support colour. */
+  completedSupportColor: string | null;
+  /** Completed/overlapped resistance colour, or null to follow live resistance colour. */
+  completedResistanceColor: string | null;
+  /** Completed/broken zone fill opacity in 0..1. */
+  completedOpacity: number;
+  /** Border line style for completed/overlapped zones. */
+  completedBorderStyle: ZoneBorderStyle;
+  /** Border opacity for completed/broken zones in 0..1. */
+  completedBorderOpacity: number;
+  /** Border stroke width in pixels (1..4). */
+  borderWidth: number;
+}
+
+export const DEFAULT_SR_STYLE: SupportResistanceStyle = {
+  supportColor: null,
+  resistanceColor: null,
+  liveOpacity: 0.16,
+  liveBorderStyle: "solid",
+  liveBorderOpacity: 0.85,
+  completedSupportColor: null,
+  completedResistanceColor: null,
+  completedOpacity: 0.04,
+  completedBorderStyle: "solid",
+  completedBorderOpacity: 0.2,
+  borderWidth: 1,
+};
+
+export const ZONE_BORDER_STYLES = ["solid", "dashed", "dotted", "none"] as const;
+export const ZONE_BORDER_WIDTHS = [1, 2, 3, 4] as const;
+export const ZONE_OPACITY_LIMITS = { min: 0, max: 1, step: 0.05 } as const;
+export const SR_STYLE_KEYS = [
+  "supportColor",
+  "resistanceColor",
+  "liveOpacity",
+  "liveBorderStyle",
+  "liveBorderOpacity",
+  "completedSupportColor",
+  "completedResistanceColor",
+  "completedOpacity",
+  "completedBorderStyle",
+  "completedBorderOpacity",
+  "borderWidth",
+] as const satisfies readonly (keyof SupportResistanceStyle)[];
+
+const ZONE_BORDER_STYLE_SET = new Set<string>(ZONE_BORDER_STYLES);
+
+function sanitizeZoneHex(value: unknown): string | null {
+  return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
+}
+
+export function clampZoneOpacity(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  const snapped = Math.round(value / ZONE_OPACITY_LIMITS.step) * ZONE_OPACITY_LIMITS.step;
+  return Math.min(ZONE_OPACITY_LIMITS.max, Math.max(ZONE_OPACITY_LIMITS.min, Number(snapped.toFixed(2))));
+}
+
+export function clampZoneBorderWidth(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_SR_STYLE.borderWidth;
+  return Math.min(4, Math.max(1, Math.round(value)));
+}
+
+export function sanitizeSupportResistanceStyle(saved: unknown): SupportResistanceStyle {
+  const raw = (saved ?? {}) as Partial<Record<keyof SupportResistanceStyle, unknown>>;
+  return {
+    supportColor: sanitizeZoneHex(raw.supportColor),
+    resistanceColor: sanitizeZoneHex(raw.resistanceColor),
+    liveOpacity: clampZoneOpacity(raw.liveOpacity, DEFAULT_SR_STYLE.liveOpacity),
+    liveBorderStyle:
+      typeof raw.liveBorderStyle === "string" && ZONE_BORDER_STYLE_SET.has(raw.liveBorderStyle)
+        ? (raw.liveBorderStyle as ZoneBorderStyle)
+        : DEFAULT_SR_STYLE.liveBorderStyle,
+    liveBorderOpacity: clampZoneOpacity(raw.liveBorderOpacity, DEFAULT_SR_STYLE.liveBorderOpacity),
+    completedSupportColor: sanitizeZoneHex(raw.completedSupportColor),
+    completedResistanceColor: sanitizeZoneHex(raw.completedResistanceColor),
+    completedOpacity: clampZoneOpacity(raw.completedOpacity, DEFAULT_SR_STYLE.completedOpacity),
+    completedBorderStyle:
+      typeof raw.completedBorderStyle === "string" && ZONE_BORDER_STYLE_SET.has(raw.completedBorderStyle)
+        ? (raw.completedBorderStyle as ZoneBorderStyle)
+        : DEFAULT_SR_STYLE.completedBorderStyle,
+    completedBorderOpacity: clampZoneOpacity(raw.completedBorderOpacity, DEFAULT_SR_STYLE.completedBorderOpacity),
+    borderWidth: clampZoneBorderWidth(raw.borderWidth),
+  };
+}
+
+export function sameSupportResistanceStyle(a: SupportResistanceStyle, b: SupportResistanceStyle): boolean {
+  return SR_STYLE_KEYS.every((key) => a[key] === b[key]);
+}
+
+export function resolveZoneDash(style: ZoneBorderStyle): number[] {
+  if (style === "dashed") return [5, 3];
+  if (style === "dotted") return [1.5, 2.5];
+  return [];
 }
