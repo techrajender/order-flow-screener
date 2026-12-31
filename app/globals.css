@@ -293,8 +293,33 @@ button, select, input { font: inherit; color: inherit; }
 .menu-item input:checked + .menu-check::after { transform: translateX(12px); background: var(--on-accent); }
 .menu-item input:focus-visible + .menu-check { outline: 2px solid var(--accent); outline-offset: 2px; }
 .menu-item-text { display: flex; flex-direction: column; }
+.menu-item-label-row { display: inline-flex; align-items: center; gap: 5px; }
 .menu-item-text span { font-size: 13px; color: var(--text-primary); }
 .menu-item-text small { font-size: 11.5px; color: var(--text-muted); }
+.info-tip-btn { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-muted); cursor: pointer; flex: none; transition: color 0.12s ease, background 0.12s ease; }
+.info-tip-btn:hover,
+.info-tip-btn.is-open,
+.info-tip-btn:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); outline: none; }
+.info-tip-popover { z-index: 1200; width: 284px; max-width: calc(100vw - 24px); max-height: min(76vh, 560px); overflow-y: auto; padding: 11px 13px; border: 1px solid var(--glass-line-strong); border-radius: var(--radius); background: var(--glass-overlay); box-shadow: 0 16px 40px -8px var(--shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); pointer-events: auto; }
+.info-tip-popover.is-rich { width: min(520px, calc(100vw - 24px)); padding: 13px 15px; }
+.info-tip-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+.info-tip-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); line-height: 1.3; }
+.info-tip-close { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; flex: none; }
+.info-tip-close:hover { background: var(--glass-fill-hover); color: var(--text-primary); }
+.info-tip-body { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
+.info-tip-steps { display: flex; flex-direction: column; gap: 8px; margin-top: 9px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--glass-line), transparent 35%); }
+.info-tip-step-title { font-size: 11.5px; font-weight: 600; color: var(--text-primary); margin-bottom: 3px; }
+.info-tip-step ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2.5px; font-size: 11.2px; line-height: 1.45; color: var(--text-secondary); }
+.info-tip-table-wrap { margin-top: 8px; border: 1px solid var(--glass-line); border-radius: var(--radius-sm); overflow: hidden; }
+.info-tip-table { width: 100%; border-collapse: collapse; font-size: 11px; line-height: 1.42; }
+.info-tip-table th { text-align: left; padding: 6px 8px; background: color-mix(in srgb, var(--bg-panel-alt), transparent 20%); color: var(--text-muted); font-weight: 600; font-size: 10.5px; border-bottom: 1px solid var(--glass-line); }
+.info-tip-table td { padding: 7px 8px; vertical-align: top; color: var(--text-secondary); border-bottom: 1px solid color-mix(in srgb, var(--glass-line), transparent 45%); }
+.info-tip-table tr:last-child td { border-bottom: 0; }
+.info-tip-table td.tone-buy strong { color: var(--buy); }
+.info-tip-table td.tone-sell strong { color: var(--sell); }
+.info-tip-strategy { margin: 8px 0 0; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--glass-line), transparent 35%); font-size: 11.5px; line-height: 1.48; color: var(--text-secondary); }
+.info-tip-strategy strong { color: var(--accent); font-weight: 600; }
+.info-tip-note { margin: 8px 0 0; padding: 6px 8px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 10.8px; line-height: 1.42; color: var(--text-muted); }
 
 /* ─── Cards ─── */
 /* Glass cards: a solid base the canvases can match, a sheen that fades out
@@ -724,7 +749,28 @@ button, select, input { font: inherit; color: inherit; }
 .tooltip-row strong { color: var(--text-primary); font-family: var(--font-mono); font-weight: 500; text-align: right; }
 .tooltip-note { color: var(--text-secondary); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; }
 .tooltip-gap { height: 6px; }
-.tooltip-explain { padding: 8px 12px 10px; border-top: 1px solid var(--glass-line); color: var(--text-muted); font-size: 11.5px; line-height: 1.5; }
+.tooltip-explain { padding: 8px 12px 10px; border-top: 1px solid var(--glass-line); color: var(--text-muted); font-size: 11.5px; line-height: 1.5; white-space: pre-line; }
+.tooltip-insight { padding: 9px 12px 10px; border-top: 1px solid var(--glass-line); display: flex; flex-direction: column; gap: 7px; }
+.tooltip-insight-heading { color: var(--text-primary); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.tooltip-insight-summary { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
+.tooltip-steps { display: flex; flex-direction: column; gap: 5px; }
+.tooltip-step { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; font-size: 11.5px; line-height: 1.45; }
+.tooltip-step-label { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--text-secondary); padding-top: 1px; }
+.tooltip-step-label.is-buy { color: var(--buy); }
+.tooltip-step-label.is-sell { color: var(--sell); }
+.tooltip-step-label.is-warn { color: var(--warn); }
+.tooltip-step-label.is-muted { color: var(--text-muted); }
+.tooltip-step-text { color: var(--text-secondary); }
+.tooltip-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-top: 2px; }
+.tooltip-pair-card { padding: 6px 8px; border: 1px solid var(--glass-line); border-radius: var(--radius-sm); background: var(--glass-fill); display: flex; flex-direction: column; gap: 3px; }
+.tooltip-pair-card.is-buy { border-color: color-mix(in srgb, var(--buy), transparent 72%); background: color-mix(in srgb, var(--buy-bg), transparent 35%); }
+.tooltip-pair-card.is-sell { border-color: color-mix(in srgb, var(--sell), transparent 72%); background: color-mix(in srgb, var(--sell-bg), transparent 35%); }
+.tooltip-pair-title { font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.02em; }
+.tooltip-pair-card.is-buy .tooltip-pair-title { color: var(--buy); }
+.tooltip-pair-card.is-sell .tooltip-pair-title { color: var(--sell); }
+.tooltip-pair-line { color: var(--text-secondary); font-size: 10.5px; line-height: 1.38; }
+.tooltip-pair-line b { color: var(--text-primary); font-weight: 600; }
+.tooltip-footnote { padding-top: 6px; border-top: 1px solid var(--glass-line); color: var(--text-muted); font-size: 10.5px; line-height: 1.4; }
 
 /* ─── Resize handles (centered in the gutters between cards) ─── */
 .resize-handle { position: absolute; z-index: 5; display: block; }

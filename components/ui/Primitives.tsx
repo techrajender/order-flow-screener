@@ -268,23 +268,233 @@ export function Menu({
   );
 }
 
+export interface InfoTipTableRow {
+  scenario: string;
+  tone?: "buy" | "sell";
+  footprint: string;
+  direction: string;
+}
+
+export interface InfoTipContent {
+  title: string;
+  summary: string;
+  strategy?: string;
+  steps?: { heading: string; bullets: string[] }[];
+  table?: InfoTipTableRow[];
+  note?: string;
+}
+
+/** Compact `(i)` icon button showing setting meaning & trading strategy in a viewport-safe portal popover. */
+export function InfoTip({ info }: { info: InfoTipContent }) {
+  const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
+  const isRich = Boolean(info.steps?.length || info.table?.length);
+
+  const cancelHide = () => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  };
+
+  const scheduleHide = () => {
+    if (pinned) return;
+    cancelHide();
+    hideTimerRef.current = window.setTimeout(() => {
+      setOpen(false);
+      hideTimerRef.current = null;
+    }, 120);
+  };
+
+  useEffect(() => () => cancelHide(), []);
+
+  useLayoutEffect(() => {
+    if (!open || !btnRef.current || !popRef.current) return;
+    const place = () => {
+      if (!btnRef.current || !popRef.current) return;
+      const b = btnRef.current.getBoundingClientRect();
+      const p = popRef.current.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let left = b.right + 10;
+      if (left + p.width > vw - 12) left = Math.max(12, b.left - p.width - 10);
+      if (left < 12) left = Math.max(12, Math.min(vw - p.width - 12, b.left));
+      let top = b.top - 12;
+      if (top + p.height > vh - 12) top = Math.max(12, vh - p.height - 12);
+      if (top < 12) top = 12;
+      setPos({ position: "fixed", top, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setPinned(false);
+      }
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || popRef.current?.contains(target)) return;
+      setOpen(false);
+      setPinned(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={`info-tip-btn ${open ? "is-open" : ""}`}
+        aria-label={`About ${info.title}`}
+        aria-expanded={open}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelHide();
+          setPinned((prev) => {
+            const next = !prev;
+            setOpen(next);
+            return next;
+          });
+        }}
+        onMouseEnter={() => {
+          cancelHide();
+          if (!pinned) setOpen(true);
+        }}
+        onMouseLeave={scheduleHide}
+        onFocus={() => {
+          cancelHide();
+          setOpen(true);
+        }}
+        onBlur={() => {
+          if (!pinned) scheduleHide();
+        }}
+      >
+        <Icon.Info />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={popRef}
+            className={`info-tip-popover ${isRich ? "is-rich" : ""}`}
+            role="tooltip"
+            style={pos ?? { position: "fixed", visibility: "hidden" }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onMouseEnter={cancelHide}
+            onMouseLeave={scheduleHide}
+          >
+            <div className="info-tip-header">
+              <div className="info-tip-title">{info.title}</div>
+              {pinned && (
+                <button
+                  type="button"
+                  className="info-tip-close"
+                  aria-label="Close guide"
+                  onClick={() => {
+                    setPinned(false);
+                    setOpen(false);
+                  }}
+                >
+                  <Icon.Close />
+                </button>
+              )}
+            </div>
+            <p className="info-tip-body">{info.summary}</p>
+            {info.steps && info.steps.length > 0 && (
+              <div className="info-tip-steps">
+                {info.steps.map((step) => (
+                  <div key={step.heading} className="info-tip-step">
+                    <div className="info-tip-step-title">{step.heading}</div>
+                    <ul>
+                      {step.bullets.map((b) => (
+                        <li key={b}>{b}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+            {info.table && info.table.length > 0 && (
+              <div className="info-tip-table-wrap">
+                <table className="info-tip-table">
+                  <thead>
+                    <tr>
+                      <th>Scenario</th>
+                      <th>What you see on Footprint</th>
+                      <th>Likely direction</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {info.table.map((row) => (
+                      <tr key={row.scenario}>
+                        <td className={row.tone ? `tone-${row.tone}` : undefined}>
+                          <strong>{row.scenario}</strong>
+                        </td>
+                        <td>{row.footprint}</td>
+                        <td>{row.direction}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {info.strategy && (
+              <p className="info-tip-strategy">
+                <strong>Strategy:</strong> {info.strategy}
+              </p>
+            )}
+            {info.note && <p className="info-tip-note">{info.note}</p>}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 export function MenuCheckbox({
   checked,
   onChange,
   label,
   hint,
+  info,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
   hint?: string;
+  info?: InfoTipContent;
 }) {
   return (
     <label className="menu-item" role="menuitemcheckbox" aria-checked={checked}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="menu-check" aria-hidden />
       <span className="menu-item-text">
-        <span>{label}</span>
+        <span className="menu-item-label-row">
+          <span>{label}</span>
+          {info && <InfoTip info={info} />}
+        </span>
         {hint && <small>{hint}</small>}
       </span>
     </label>

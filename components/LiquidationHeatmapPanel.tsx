@@ -13,6 +13,11 @@ import {
   type LevelBar,
   type LiquidationMap,
 } from "@/lib/engine/liquidationLevels";
+import {
+  LIQUIDATION_TOOLTIP_WIDTH,
+  buildHeatmapLiquidationInsight,
+  heatmapClusterStrength,
+} from "@/lib/engine/liquidationInsight";
 import { heatColour, paintLiquidationMap } from "@/lib/render/liquidationHeatmap";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { STUDY_AXIS_W, STUDY_TIME_H, drawAxisTag, drawEmpty, drawTimeAxis, drawValueAxis } from "@/lib/chartUtils";
@@ -200,16 +205,28 @@ export default function LiquidationHeatmapPanel({ viewToggle }: { viewToggle: Re
       sv += shown.short[col * shown.bins + b];
     }
     const close = shown.closes[col];
+    const total = lv + sv;
+    const share = (v: number) => (total > 0 ? ` (${Math.round((v / total) * 100)}%)` : "");
+    const strength = heatmapClusterStrength(total, shown.scale);
     showTooltip(
       `≈ ${formatPriceValue(priceOfBin(bin, range, shown.bins), decimals)} · ${x > heatR ? "now" : formatClock(shown.times[col])}`,
       [
-        `Long liquidations waiting: ${usd(lv, 2)}`,
-        `Short liquidations waiting: ${usd(sv, 2)}`,
+        `Shorts waiting (forced buys): ${usd(sv, 2)}${share(sv)}`,
+        `Longs waiting (forced sells): ${usd(lv, 2)}${share(lv)}`,
         `Distance from price: ${pct(close, price)}`,
-        "",
-        `What this means: Estimated from Binance open interest changes and taker flow, spread over ${LEVERAGE_TIERS.map((t) => `${t.leverage}×`).join(" / ")} leverage. Price tends to be pulled toward large clusters, and running through one triggers forced orders: long clusters below price become sells, short clusters above become buys.`,
+        `Cluster strength: ${strength}`,
       ].join("\n"),
-      e
+      e,
+      {
+        width: LIQUIDATION_TOOLTIP_WIDTH,
+        insight: buildHeatmapLiquidationInsight({
+          longNotional: lv,
+          shortNotional: sv,
+          price,
+          close,
+          scale: shown.scale,
+        }),
+      }
     );
   };
 
@@ -235,14 +252,14 @@ export default function LiquidationHeatmapPanel({ viewToggle }: { viewToggle: Re
             value={clusters?.above ? usd(clusters.above.notional) : "—"}
             sub={clusters?.above ? `${formatPriceValue(clusters.above.price, decimals)} · ${pct(lastPrice, clusters.above.price)}` : undefined}
             tone="buy"
-            title="Largest short-liquidation cluster above price: forced buys if price rises into it"
+            title="Largest short-liquidation cluster above price: forced buys push price up during the sweep; price can drop afterward once buy fuel runs out"
           />
           <Stat
             label="Longs below"
             value={clusters?.below ? usd(clusters.below.notional) : "—"}
             sub={clusters?.below ? `${formatPriceValue(clusters.below.price, decimals)} · ${pct(lastPrice, clusters.below.price)}` : undefined}
             tone="sell"
-            title="Largest long-liquidation cluster below price: forced sells if price falls into it"
+            title="Largest long-liquidation cluster below price: forced sells push price down during the sweep; price can bounce afterward once sell fuel runs out"
           />
           <Stat
             label="At risk"

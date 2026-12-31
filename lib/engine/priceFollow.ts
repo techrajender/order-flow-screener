@@ -105,7 +105,10 @@ export function followPriceScroll(args: FollowPriceScroll): number {
   let scrollY = args.scrollY;
 
   if (lowY - highY > plotH - margin * 2) {
-    scrollY = rowTop(lastPrice) + rowH / 2 - plotH / 2;
+    const lastTop = rowTop(lastPrice);
+    const lastBot = lastTop + rowH;
+    if (lastTop < scrollY + margin) scrollY = lastTop - margin;
+    if (lastBot > scrollY + plotH - margin) scrollY = lastBot - (plotH - margin);
   } else {
     if (highY < scrollY + margin) scrollY = highY - margin;
     if (lowY > scrollY + plotH - margin) scrollY = lowY - (plotH - margin);

@@ -130,7 +130,8 @@ export function fitVisiblePriceView(
   startIndex: number,
   maxPrice: number,
   tick: number,
-  plotH: number
+  plotH: number,
+  maxRowH = 24
 ): { rowH: number; scrollY: number } | null {
   if (!candles.length || !(tick > 0) || !(plotH > 0)) return null;
   let hi = -Infinity;
@@ -143,7 +144,7 @@ export function fitVisiblePriceView(
   }
   if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null;
   const spanRows = Math.max(6, (hi - lo) / tick);
-  const rowH = clampTo((plotH * 0.78) / spanRows, ROW_H);
+  const rowH = clampTo((plotH * 0.78) / spanRows, { min: ROW_H.min, max: Math.min(ROW_H.max, maxRowH) });
   const midPrice = (hi + lo) / 2;
   const midRow = (maxPrice - midPrice) / tick;
   const scrollY = midRow * rowH - plotH / 2 + rowH / 2;

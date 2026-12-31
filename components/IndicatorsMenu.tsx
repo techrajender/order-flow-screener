@@ -59,7 +59,131 @@ import {
 } from "@/lib/store/uiStore";
 import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
-import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
+import { Menu, MenuCheckbox, MenuSection, Segmented, type InfoTipContent } from "@/components/ui/Primitives";
+
+const ORDER_FLOW_INFO: Partial<Record<keyof IndicatorSettings, InfoTipContent>> = {
+  vwap: {
+    title: "Session VWAP",
+    summary: "Volume-weighted average price calculated across the current UTC session.",
+    strategy: "Institutional fair-value benchmark. Above VWAP favors buyers on pullbacks; below VWAP favors sellers on retests.",
+  },
+  vwapBands: {
+    title: "VWAP Deviation Bands (±1σ / ±2σ)",
+    summary: "Standard-deviation envelopes around Session VWAP showing how stretched price is.",
+    strategy: "In ranges, ±2σ often marks mean-reversion extremes back toward VWAP. In strong trends, price walks along ±1σ.",
+  },
+  sessionPoc: {
+    title: "Session Point of Control (POC)",
+    summary: "The single price level with the highest executed volume in the current session.",
+    strategy: "Acts as a magnet when price is balancing and a key flip level when price breaks away with delta.",
+  },
+  valueArea: {
+    title: "Session Value Area (VAH / VAL)",
+    summary: "Price range holding 60%, 70%, or 80% of the session's total volume.",
+    strategy: "Mean reversion looks for failed breaks outside VAH/VAL returning to POC; acceptance outside suggests trend continuation.",
+  },
+  sessionHighLow: {
+    title: "Session High / Low",
+    summary: "Current session extreme high and low reference lines.",
+    strategy: "Stops and liquidity cluster just beyond session extremes — watch for sweeps + absorption or clean breakouts.",
+  },
+  supportResistance: {
+    title: "Support / Resistance Zones",
+    summary: "Zones projected from stacked imbalances until a later candle trades through them. Broken zones fade.",
+    strategy: "Fresh active zones mark aggressive demand/supply. Look for absorption or rejection when price retests an unbroken zone.",
+  },
+  imbalances: {
+    title: "Imbalance Highlights",
+    summary: "Highlights bid or ask volume when one side dominates by your configured ratio (e.g. 3×).",
+    strategy: "Shows aggressive conviction. Imbalances that immediately fail (price reverses through them) often signal trapped traders.",
+  },
+  stackedImbalances: {
+    title: "Stacked Imbalances",
+    summary: "Marks 2+ consecutive price levels dominated by the same aggressive side inside one candle.",
+    strategy: "Strong directional push. Often acts as short-term support (buy stack) or resistance (sell stack) on pullback.",
+  },
+  candlePoc: {
+    title: "Candle POC",
+    summary: "Outlines each candle's busiest individual price level.",
+    strategy: "POC near a wick extreme often shows trapped breakout traders or absorption; rising POCs confirm bullish control.",
+  },
+  deltaChange: {
+    title: "Change in Delta (Δ Delta)",
+    summary: "Current candle's delta minus the previous candle's delta, shown above each candle.",
+    strategy: "Tracks momentum acceleration. A sharp flip from negative to positive delta signals buyers seizing control.",
+  },
+  bigTrades: {
+    title: "Big Prints",
+    summary: "Bubbles marking single aggressive market orders far larger than the average print, sized by notional.",
+    strategy: "Watch reaction: big prints at highs/lows that fail to move price signal passive absorption; big prints breaking levels confirm impulse.",
+  },
+  liquidations: {
+    title: "Liquidations (Long & Short) — How It Works",
+    summary:
+      "Yes — price can go down after a short liquidation cluster, though during the liquidation itself the forced orders push price up (and vice versa for longs).",
+    steps: [
+      {
+        heading: "1. During the Short Liquidation (Fuel Up)",
+        bullets: [
+          "A short trader borrowed/sold high and needs to buy back to close.",
+          "When price spikes into their liquidation price, the exchange submits a forced market BUY.",
+          "That buying pushes price up (green liquidation bubbles). Long liquidations are the mirror: forced market SELLs pushing price down (red bubbles).",
+        ],
+      },
+      {
+        heading: "2. What Happens After the Shorts Are Wiped Out",
+        bullets: [
+          "Watch reaction, not just the bubble — compare exhaustion vs continuation below.",
+        ],
+      },
+    ],
+    table: [
+      {
+        scenario: "Exhaustion / Sweep (Price drops)",
+        tone: "sell",
+        footprint:
+          "Big green short-liq bubbles print above a prior high or swing high → heavy selling absorption (ABS) holds the price → candles leave a top wick → delta turns negative / close drops back below the level",
+        direction:
+          "Price goes down (the forced buyers are spent; smart sellers filled their shorts into the squeeze)",
+      },
+      {
+        scenario: "Continuation / Squeeze (Price keeps going up)",
+        tone: "buy",
+        footprint:
+          "Green short-liq bubbles keep printing and candles keep closing higher with strong positive delta and thin selling",
+        direction:
+          "Price stays up / pushes higher (still triggering more shorts & breakout buyers)",
+      },
+    ],
+    note: "Hide after timer: 30s suits scalping fresh flow · 5m (300s) keeps recent flush clusters visible for context · Off keeps all loaded bubbles. Mirror the same logic for long liquidations (red).",
+  },
+  absorption: {
+    title: "Absorption",
+    summary: "Flags heavy aggressive buying or selling hitting a single level that refuses to break.",
+    strategy: "Bid absorption at support suggests buyers absorbing sellers (potential bounce); offer absorption at resistance suggests capped upside.",
+  },
+  icebergs: {
+    title: "Icebergs",
+    summary: "Diamond markers showing a resting order level that kept refilling far beyond its displayed book size.",
+    strategy: "Signals hidden institutional limit orders defending a price. Trade with the defending side once aggressive flow slows.",
+  },
+  priorDay: {
+    title: "Previous Day Levels",
+    summary: "Yesterday's UTC session POC, VAH, VAL, and VWAP reference lines.",
+    strategy: "High-timeframe magnets and bounce/rejection levels — especially pPOC and pVAH/pVAL at the new day open.",
+  },
+  nakedPocs: {
+    title: "Naked POCs",
+    summary: "Older daily POCs that price has never traded back to touch.",
+    strategy: "Price often gravitates back to fill untested liquidity at naked POCs; watch for reactions on first touch.",
+  },
+};
+
+const CANDLE_VA_INFO: InfoTipContent = {
+  title: "Candle Value Area",
+  summary: "Highlights the price band containing your chosen percentage (default 70%) of each candle's volume.",
+  strategy: "Shows where most business happened inside each bar. Breakouts away from overlapping value areas signal imbalance and trend.",
+};
 
 const SWATCHES = [null, "#1e40af", "#a68bff", "#4f8cff", "#2fd897", "#ff9f43", "#ff5c74", "#f2f3f5"] as const;
 
@@ -331,7 +455,13 @@ export default function IndicatorsMenu() {
   const reset = useUIStore((s) => s.resetOrderFlowIndicators);
   const scriptLabel = paneLabel ? `${displaySymbol(activeScript)} · ${paneLabel}` : displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
-    <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
+    <MenuCheckbox
+      checked={Boolean(ind[key])}
+      onChange={(v) => set(key, v as never)}
+      label={label}
+      hint={hint}
+      info={ORDER_FLOW_INFO[key]}
+    />
   );
   const anyImbalance = ind.imbalances || ind.stackedImbalances || ind.supportResistance;
   const imbOptChanged = IMBALANCE_KEYS.filter((key) => imbalance[key] !== DEFAULT_IMBALANCE[key]).length;
@@ -623,6 +753,7 @@ export default function IndicatorsMenu() {
             checked={candleVa.enabled}
             onChange={(v) => setCandleVa("enabled", v)}
             label="Candle value area"
+            info={CANDLE_VA_INFO}
             hint="Per-candle VAH / VAL band around each candle's POC"
           />
           {candleVa.enabled && (

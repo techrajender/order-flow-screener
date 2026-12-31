@@ -54,6 +54,22 @@ describe("price follow", () => {
     })).toBe(scrollY);
   });
 
+  it("holds the view steady on a tall live candle while last price stays inside the margins", () => {
+    const totalH = 100 * rowH;
+    const scrollY = 300;
+    expect(followPriceScroll({
+      scrollY,
+      maxPrice: 200,
+      tick,
+      rowH,
+      plotH,
+      totalH,
+      lastPrice: 175,
+      liveHigh: 198,
+      liveLow: 150,
+    })).toBe(scrollY);
+  });
+
   it("shifts just enough when price runs into the top margin", () => {
     const totalH = 40 * rowH;
     const scrollY = 80;

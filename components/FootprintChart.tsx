@@ -1761,6 +1761,7 @@ function FootprintLeafPane({
           : 0;
       if (drag.kind === "price") {
         // Drag down to compress the ladder, up to stretch it; the centre price stays put.
+        view.followY = false;
         view.rowH = clampTo(drag.rowH * Math.exp(-(y - drag.y) / AXIS_DRAG_SCALE), ROW_H);
         view.scrollY = (drag.centerRow + ladderShiftRows) * view.rowH - drag.plotH / 2;
       } else if (drag.kind === "time") {

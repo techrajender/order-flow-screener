@@ -10,6 +10,10 @@ import {
   summarizeLiquidations,
   type LiquidationBucket,
 } from "@/lib/engine/derivatives";
+import {
+  LIQUIDATION_TOOLTIP_WIDTH,
+  buildTimelineLiquidationInsight,
+} from "@/lib/engine/liquidationInsight";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { useMarketNow } from "@/hooks/useMarketNow";
 import { STUDY_AXIS_W, STUDY_TIME_H, drawEmpty, drawTimeAxis, drawValueAxis } from "@/lib/chartUtils";
@@ -155,17 +159,27 @@ function LiquidationsTimeline({ viewToggle }: { viewToggle: React.ReactNode }) {
     const b = shown[i];
     if (!b) return hideTooltip();
     const price = prices[i];
+    const total = b.longNotional + b.shortNotional;
+    const share = (v: number) => (total > 0 ? ` · ${Math.round((v / total) * 100)}%` : "");
+    const bucketCascade = isLiquidationCascade(shown.slice(0, i + 1), 5);
     showTooltip(
-      `Liquidations ${formatClock(b.time)}`,
+      `Liquidations ${formatClock(b.time)}${bucketCascade ? " · Cascade" : ""}`,
       [
-        `Longs: ${usd(b.longNotional, 2)} (${formatCompact(b.longQty, 3)})`,
-        `Shorts: ${usd(b.shortNotional, 2)} (${formatCompact(b.shortQty, 3)})`,
+        `Shorts (forced buys): ${usd(b.shortNotional, 2)} (${formatCompact(b.shortQty, 3)}${share(b.shortNotional)})`,
+        `Longs (forced sells): ${usd(b.longNotional, 2)} (${formatCompact(b.longQty, 3)}${share(b.longNotional)})`,
         `Orders: ${b.count}`,
         ...(price !== undefined ? [`Price: ${formatPriceValue(price, decimals)}`] : []),
-        "",
-        "What this means: Long liquidations are forced sells and push price down; short liquidations are forced buys. Clusters often mark exhaustion of a move.",
       ].join("\n"),
-      e
+      e,
+      {
+        width: LIQUIDATION_TOOLTIP_WIDTH,
+        insight: buildTimelineLiquidationInsight({
+          longNotional: b.longNotional,
+          shortNotional: b.shortNotional,
+          count: b.count,
+          isCascade: bucketCascade,
+        }),
+      }
     );
   };
 
