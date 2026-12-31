@@ -26,7 +26,11 @@ import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
+import ChartOrderPanel from "./ChartOrderPanel";
 import SmcSettingsMenu from "./SmcSettingsMenu";
+import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, type OrderHandleKind } from "@/lib/engine/chartOrders";
+import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
+import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import SplitCandlestickPane from "./SplitCandlestickPane";
 import ChartPaneBadge from "./ChartPaneBadge";
 import { usePaneCandles } from "@/hooks/usePaneCandles";
@@ -186,6 +190,11 @@ function volumeHeat(ink: string, t: number): string {
 function containsLeaf(node: ChartLayoutNode, leafId: string): boolean {
   if (node.type === "leaf") return node.id === leafId;
   return containsLeaf(node.first, leafId) || containsLeaf(node.second, leafId);
+}
+
+function hasCandleLeaf(node: ChartLayoutNode): boolean {
+  if (node.type === "leaf") return node.view === "candle";
+  return hasCandleLeaf(node.first) || hasCandleLeaf(node.second);
 }
 
 interface PaneActions {
@@ -398,8 +407,15 @@ export default function FootprintChart() {
   const closeChartPane = useUIStore((s) => s.closeChartPane);
   const updateChartPane = useUIStore((s) => s.updateChartPane);
   const setChartSplitRatio = useUIStore((s) => s.setChartSplitRatio);
+  const orderPanelOpen = useChartOrderStore((s) => s.panelOpen);
+  const setOrderPanelOpen = useChartOrderStore((s) => s.setPanelOpen);
+  const toggleOrderPanel = useChartOrderStore((s) => s.togglePanel);
 
   const paneCount = useMemo(() => countLeaves(chartLayout), [chartLayout]);
+  const showOrderToggle = useMemo(
+    () => (paneCount === 1 ? cellView === "candle" : hasCandleLeaf(chartLayout)),
+    [paneCount, cellView, chartLayout]
+  );
   const primaryLeafId = useMemo(() => {
     const first = (n: ChartLayoutNode): string => (n.type === "leaf" ? n.id : first(n.first));
     return first(chartLayout);
@@ -523,6 +539,15 @@ export default function FootprintChart() {
           <span className="actions-divider" />
           {(paneCount > 1 || cellView !== "candle") && <IndicatorsMenu />}
           {(paneCount > 1 || cellView === "candle") && <SmcSettingsMenu />}
+          {showOrderToggle && (
+            <Button
+              className={`chip ${orderPanelOpen ? "is-active" : ""}`}
+              onClick={toggleOrderPanel}
+              title="On-chart manual order planner (Candles view only · simulated)"
+            >
+              Order
+            </Button>
+          )}
           <ChartSettingsMenu />
           {(paneCount > 1 || cellView !== "candle") && (
             <>
@@ -630,21 +655,26 @@ export default function FootprintChart() {
       }
     >
       <div style={{ display: "flex", flex: 1, minWidth: 0, minHeight: 0, width: "100%", height: "100%" }}>
-        <SplitTreeNode
-          node={chartLayout}
-          paneCount={paneCount}
-          expandedPaneId={activeExpandedPaneId}
-          activePaneId={activePaneId}
-          onFocusPane={setActivePaneId}
-          onToggleExpand={(id) => setExpandedPaneId((prev) => (prev === id ? null : id))}
-          onSplit={splitChartPane}
-          onClose={closeChartPane}
-          onUpdate={updateChartPane}
-          onResize={setChartSplitRatio}
-          onContextMenu={handleContextMenu}
-          primaryLeafId={primaryLeafId}
-          onRegisterPrimaryActions={handleRegisterPrimaryActions}
-        />
+        <div style={{ display: "flex", flex: 1, minWidth: 0, minHeight: 0 }}>
+          <SplitTreeNode
+            node={chartLayout}
+            paneCount={paneCount}
+            expandedPaneId={activeExpandedPaneId}
+            activePaneId={activePaneId}
+            onFocusPane={setActivePaneId}
+            onToggleExpand={(id) => setExpandedPaneId((prev) => (prev === id ? null : id))}
+            onSplit={splitChartPane}
+            onClose={closeChartPane}
+            onUpdate={updateChartPane}
+            onResize={setChartSplitRatio}
+            onContextMenu={handleContextMenu}
+            primaryLeafId={primaryLeafId}
+            onRegisterPrimaryActions={handleRegisterPrimaryActions}
+          />
+        </div>
+        {showOrderToggle && orderPanelOpen && (
+          <ChartOrderPanel onClose={() => setOrderPanelOpen(false)} />
+        )}
       </div>
       <ChartContextMenu
         position={contextMenu}
@@ -736,6 +766,71 @@ function FootprintLeafPane({
   const showProfile = useUIStore((s) => s.panels.volumeProfile);
   const showHeatmap = useUIStore((s) => s.heatmap.tradedVolume);
   const historyCandles = useUIStore((s) => s.historyCandles);
+  const orderBook = useSessionStore((s) => s.orderBook);
+  const aggregatedBook = useSessionStore((s) => s.aggregatedBook);
+  const chartOrders = useChartOrderStore((s) => s.orders);
+  const orderDraft = useChartOrderStore((s) => s.drafts[symbol]);
+  const draftHidden = useChartOrderStore((s) => Boolean(s.hiddenDrafts[symbol]));
+  const orderPanelOpen = useChartOrderStore((s) => s.panelOpen);
+  const pillDisplay = useChartOrderStore((s) => s.pillDisplay);
+  const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
+  const selectedOrderId = useChartOrderStore((s) => s.selectedOrderId);
+  const orderHitsRef = useRef<OrderHit[]>([]);
+  const orderDragRef = useRef<{ orderId: string; isDraft: boolean; kind: OrderHandleKind } | null>(null);
+  const isCandleLeaf = splitView === "off" && cellView === "candle";
+  const orderPipSize = getPipSize(symbol, marketType, tickSize);
+  const orderContractSize = getContractSize(symbol, marketType);
+  const orderPriceStep = getOrderPriceStep(symbol, marketType, tickSize);
+
+  const orderTargets = useMemo<OrderOverlayTarget[]>(() => {
+    if (!isCandleLeaf) return [];
+    const bids = aggregatedBook?.bids.length ? aggregatedBook.bids : orderBook?.bids ?? [];
+    const asks = aggregatedBook?.asks.length ? aggregatedBook.asks : orderBook?.asks ?? [];
+    const bid = bids[0]?.price ?? 0;
+    const ask = asks[0]?.price ?? 0;
+    const last = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? 0;
+    const out: OrderOverlayTarget[] = [];
+    for (const ord of chartOrders) {
+      if (ord.symbol !== symbol) continue;
+      // Exit quote for live floating PnL: bid for a long position, ask for a short position.
+      const exitPrice = ord.side === "buy" ? (bid > 0 ? bid : last) : (ask > 0 ? ask : last);
+      out.push({
+        orderId: ord.id,
+        isDraft: false,
+        side: ord.side,
+        label: ord.orderTypeLabel,
+        qty: ord.qty,
+        entryPrice: ord.entryPrice,
+        tpPrice: ord.tpPrice,
+        slPrice: ord.slPrice,
+        pipSize: orderPipSize,
+        contractSize: orderContractSize,
+        pillDisplay,
+        livePrice: ord.status === "active" && exitPrice > 0 ? exitPrice : undefined,
+        focused: selectedOrderId === ord.id,
+      });
+    }
+    if (orderPanelOpen && orderDraft && !draftHidden) {
+      const entry = effectiveEntryPrice(orderDraft, bid, ask, last);
+      if (entry > 0) {
+        out.push({
+          orderId: "draft",
+          isDraft: true,
+          side: orderDraft.side,
+          label: getOrderTypeLabel(orderDraft.kind, orderDraft.side, entry, last || entry),
+          qty: orderDraft.qty,
+          entryPrice: entry,
+          tpPrice: orderDraft.tpslEnabled ? orderDraft.tpPrice : null,
+          slPrice: orderDraft.tpslEnabled ? orderDraft.slPrice : null,
+          pipSize: orderPipSize,
+          contractSize: orderContractSize,
+          pillDisplay,
+          focused: selectedOrderId === "draft" || !selectedOrderId,
+        });
+      }
+    }
+    return out;
+  }, [isCandleLeaf, chartOrders, symbol, selectedOrderId, orderPanelOpen, orderDraft, draftHidden, aggregatedBook, orderBook, ticker?.price, allCandles, orderPipSize, orderContractSize, pillDisplay]);
 
   // SMC runs only on the Candlestick ("candle") chart view.
   const smcBarSig = useMemo(() => {
@@ -1352,6 +1447,31 @@ function FootprintLeafPane({
       const up = lastPrice >= (allCandles[allCandles.length - 1].open || lastPrice);
       if (ind.lastPrice) drawLastPriceLine(ctx, plotL, plotR, lastY, up, p);
 
+      // ── On-chart manual order overlays (Candles view only) ──
+      let orderAxisTags: PriceAxisTag[] = [];
+      orderHitsRef.current = [];
+      if (isCandleChart && orderTargets.length) {
+        const boxStartX = Math.max(plotL + 12, colX(Math.max(0, allCandles.length - 12)));
+        const boxEndX = Math.min(plotR - 8, colX(allCandles.length - 1) + colW * 12);
+        const overlay = drawChartOrderOverlays(ctx, {
+          targets: orderTargets,
+          plotL,
+          plotR,
+          plotT,
+          plotB,
+          rowH,
+          priceY,
+          boxStartX,
+          boxEndX,
+          showZoneFill,
+          buyColor: candleStyle.upColor ?? p.buy,
+          sellColor: candleStyle.downColor ?? p.sell,
+          p,
+        });
+        orderHitsRef.current = overlay.hits;
+        orderAxisTags = overlay.axisTags;
+      }
+
       // ── Per-candle Delta / Cum Δ above and Total Sell / Buy below (Cluster & Profile) ──
       if (!isCandleChart && ind.candleFooter) {
         const { labelFont, valueFont } = candleFooterFonts(colW, ind);
@@ -1450,7 +1570,7 @@ function FootprintLeafPane({
 
       // ── Price axis (shared; order-flow tags passed only in footprint views) ──
       const edgeTags: PriceAxisTag[] = [];
-      const extraTags: PriceAxisTag[] = [];
+      const extraTags: PriceAxisTag[] = [...orderAxisTags];
       if (!isCandleChart) {
         if (ind.nakedPocs) for (const day of prior.naked) edgeTags.push([day.poc, withAlpha(pocColor, 0.45), `nPOC ${shortDay(day.day)}`]);
         if (ind.priorDay && prior.previous) {
@@ -1490,7 +1610,7 @@ function FootprintLeafPane({
         extraTags,
       });
     },
-    [allCandles, symbol, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
+    [allCandles, symbol, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying, orderTargets, showZoneFill]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1744,6 +1864,22 @@ function FootprintLeafPane({
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     mouseRef.current = { x, y };
+    const orderDrag = orderDragRef.current;
+    if (orderDrag) {
+      const layout = layoutRef.current;
+      const view = viewRef.current;
+      if (layout) {
+        const nextPrice = layout.maxPrice - ((y - layout.plotT + view.scrollY) / view.rowH) * layout.tick;
+        const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? nextPrice;
+        useChartOrderStore
+          .getState()
+          .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, nextPrice, refPrice, orderPriceStep);
+      }
+      containerRef.current!.style.cursor = "ns-resize";
+      hideTooltip();
+      redraw();
+      return;
+    }
     const drag = dragRef.current;
     if (drag) {
       if (!drag.moved) {
@@ -1794,8 +1930,21 @@ function FootprintLeafPane({
       return;
     }
     const zone = zoneAt(x, y);
+    const layoutForOrder = layoutRef.current;
+    const orderHover =
+      isCandleLeaf && layoutForOrder && orderHitsRef.current.length
+        ? hitTestOrderOverlay(orderHitsRef.current, x, y, layoutForOrder.plotL, layoutForOrder.plotR)
+        : null;
+    if (orderHover) {
+      containerRef.current!.style.cursor = orderHover.action === "close" ? "pointer" : "ns-resize";
+      hideTooltip();
+      redraw();
+      return;
+    }
     if (zone !== zoneRef.current) {
       zoneRef.current = zone;
+      containerRef.current!.style.cursor = zone === "price" ? "ns-resize" : zone === "time" ? "ew-resize" : "";
+    } else if (containerRef.current!.style.cursor === "pointer" || (containerRef.current!.style.cursor === "ns-resize" && zone !== "price")) {
       containerRef.current!.style.cursor = zone === "price" ? "ns-resize" : zone === "time" ? "ew-resize" : "";
     }
     redraw();
@@ -1948,6 +2097,24 @@ function FootprintLeafPane({
     const y = e.clientY - rect.top;
     const view = viewRef.current;
     const layout = layoutRef.current;
+    if (e.button === 0 && isCandleLeaf && layout && orderHitsRef.current.length) {
+      const hit = hitTestOrderOverlay(orderHitsRef.current, x, y, layout.plotL, layout.plotR);
+      if (hit) {
+        e.stopPropagation();
+        const store = useChartOrderStore.getState();
+        if (hit.action === "close") {
+          store.clearOrderLeg(symbol, hit.orderId, hit.isDraft, hit.kind);
+        } else {
+          store.selectOrder(hit.orderId);
+          orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          containerRef.current!.style.cursor = "ns-resize";
+        }
+        hideTooltip();
+        redraw();
+        return;
+      }
+    }
     const zone = e.button === 1 ? "pan" : zoneAt(x, y);
     userInteractedRef.current = true;
     getAnimator().sync(view);
@@ -1969,6 +2136,12 @@ function FootprintLeafPane({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (orderDragRef.current) {
+      orderDragRef.current = null;
+      containerRef.current!.style.cursor = "";
+      redraw();
+      return;
+    }
     const drag = dragRef.current;
     const vel = panVelRef.current;
     panVelRef.current = null;

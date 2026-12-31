@@ -1,0 +1,347 @@
+// ============================================================
+// MANUAL ON-CHART ORDER PLANNING (SIMULATED / PAPER)
+// Pure math and types for Candlestick-only order tickets and
+// draggable Entry / Take Profit / Stop Loss overlays.
+// ============================================================
+
+import { roundToTick, getTickDecimals } from "@/lib/engine/orderFlowEngine";
+import type { MarketType } from "@/lib/types/market";
+
+export type OrderKind = "market" | "pending";
+export type OrderSide = "buy" | "sell";
+export type TriggerInputMode = "price" | "pips";
+export type TargetInputMode = "price" | "pips" | "usd" | "pct";
+export type PillDisplayMode = "usd" | "pips";
+export type OrderHandleKind = "entry" | "tp" | "sl";
+export type PendingOrderType = "Buy Limit" | "Buy Stop" | "Sell Limit" | "Sell Stop";
+
+export const LEVERAGE_OPTIONS = [1, 5, 10, 20, 50, 100] as const;
+
+/**
+ * Standard pip size for order calculations:
+ * - Gold (XAU*) and Silver (XAG*): 0.01
+ * - Forex JPY pairs: 0.01; other forex pairs: 0.0001
+ * - Crypto / stocks fallback: chart tickSize
+ */
+export function getPipSize(symbol: string, marketType: MarketType, tickSize: number): number {
+  const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+  if (clean.startsWith("XAU") || clean.startsWith("XAG")) return 0.01;
+  if (marketType === "forex") return clean.includes("JPY") ? 0.01 : 0.0001;
+  return Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01;
+}
+
+/**
+ * Units per 1 lot for lot-based order calculations:
+ * - Gold (XAU*): 100 oz per lot (0.20 lots = 20 units)
+ * - Crypto / stocks / other: 1 unit per qty (direct base quantity)
+ */
+export function getContractSize(symbol: string, marketType: MarketType): number {
+  const clean = symbol.toUpperCase().replace(/[^A-Z]/g, "");
+  if (clean.startsWith("XAU")) return 100;
+  if (marketType === "forex") return 100_000;
+  return 1;
+}
+
+/** Total base units represented by `qty` (lots × contractSize). */
+export function orderUnits(qty: number, contractSize = 1): number {
+  if (!(qty > 0)) return 0;
+  return qty * (contractSize > 0 ? contractSize : 1);
+}
+
+/** Default order quantity in lots (when contractSize > 1) or units. */
+export function defaultOrderQty(price: number, contractSize = 1): number {
+  if (contractSize === 100) return 0.2;
+  if (contractSize >= 100_000) return 0.01;
+  return defaultQtyForPrice(price);
+}
+
+export function orderQtyStep(price: number, contractSize = 1): number {
+  if (contractSize >= 100) return 0.01;
+  return qtyStepForPrice(price);
+}
+
+/** Price step used for rounding order prices without destroying pip precision. */
+export function getOrderPriceStep(symbol: string, marketType: MarketType, tickSize: number): number {
+  const pip = getPipSize(symbol, marketType, tickSize);
+  if (Number.isFinite(tickSize) && tickSize > 0) return Math.min(tickSize, pip);
+  return pip;
+}
+
+export interface ChartOrder {
+  id: string;
+  symbol: string;
+  side: OrderSide;
+  kind: OrderKind;
+  orderTypeLabel: string;
+  entryPrice: number;
+  qty: number;
+  tpPrice: number | null;
+  slPrice: number | null;
+  leverage: number;
+  status: "pending" | "active";
+  createdAt: number;
+}
+
+export interface OrderDraft {
+  side: OrderSide;
+  kind: OrderKind;
+  triggerMode: TriggerInputMode;
+  entryPrice: number;
+  qty: number;
+  tpslEnabled: boolean;
+  targetMode: TargetInputMode;
+  tpPrice: number | null;
+  slPrice: number | null;
+  leverage: number;
+  showDetails: boolean;
+}
+
+/** Round an arbitrary price onto the chart tick grid while stripping float drift. */
+export function roundOrderPrice(price: number, tickSize: number): number {
+  if (!Number.isFinite(price)) return 0;
+  const safeTick = Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01;
+  const rounded = roundToTick(Math.max(safeTick, price), safeTick);
+  return rounded > 0 ? rounded : safeTick;
+}
+
+/** Determine Limit vs Stop for a pending order relative to the current market price. */
+export function resolvePendingOrderType(side: OrderSide, entryPrice: number, refPrice: number): PendingOrderType {
+  if (side === "buy") {
+    return entryPrice <= refPrice ? "Buy Limit" : "Buy Stop";
+  }
+  return entryPrice >= refPrice ? "Sell Limit" : "Sell Stop";
+}
+
+export function getOrderTypeLabel(kind: OrderKind, side: OrderSide, entryPrice: number, refPrice: number): string {
+  if (kind === "market") return side === "buy" ? "Market Buy" : "Market Sell";
+  return resolvePendingOrderType(side, entryPrice, refPrice);
+}
+
+/** Effective execution/entry price for market orders (ask for buy, bid for sell) or pending trigger. */
+export function effectiveEntryPrice(
+  draft: Pick<OrderDraft, "kind" | "side" | "entryPrice">,
+  bid: number,
+  ask: number,
+  lastPrice: number
+): number {
+  if (draft.kind === "pending" && draft.entryPrice > 0) return draft.entryPrice;
+  if (draft.side === "buy") return ask > 0 ? ask : lastPrice > 0 ? lastPrice : draft.entryPrice;
+  return bid > 0 ? bid : lastPrice > 0 ? lastPrice : draft.entryPrice;
+}
+
+/** Signed PnL in quote currency (USD) for an exit price relative to entry. */
+export function computeOrderPnl(
+  side: OrderSide,
+  entryPrice: number,
+  exitPrice: number,
+  qty: number,
+  contractSize = 1
+): number {
+  const units = orderUnits(qty, contractSize);
+  if (!(entryPrice > 0) || !(exitPrice > 0) || !(units > 0)) return 0;
+  return side === "buy" ? (exitPrice - entryPrice) * units : (entryPrice - exitPrice) * units;
+}
+
+export interface RiskRewardSummary {
+  tpPnl: number | null;
+  slPnl: number | null;
+  rr: number | null;
+}
+
+export function computeOrderRiskReward(
+  side: OrderSide,
+  entryPrice: number,
+  tpPrice: number | null,
+  slPrice: number | null,
+  qty: number,
+  contractSize = 1
+): RiskRewardSummary {
+  const tpPnl = tpPrice && tpPrice > 0 ? computeOrderPnl(side, entryPrice, tpPrice, qty, contractSize) : null;
+  const slPnl = slPrice && slPrice > 0 ? computeOrderPnl(side, entryPrice, slPrice, qty, contractSize) : null;
+  let rr: number | null = null;
+  if (tpPnl !== null && slPnl !== null && tpPnl > 0 && slPnl < 0) {
+    rr = tpPnl / Math.abs(slPnl);
+  }
+  return { tpPnl, slPnl, rr };
+}
+
+export function computeOrderMargin(entryPrice: number, qty: number, leverage: number, contractSize = 1): number {
+  const units = orderUnits(qty, contractSize);
+  if (!(entryPrice > 0) || !(units > 0)) return 0;
+  return (entryPrice * units) / Math.max(1, leverage);
+}
+
+/** Signed pip distance from `entryPrice` to `targetPrice`. */
+export function priceToPips(targetPrice: number, entryPrice: number, pipSize: number): number {
+  if (!(pipSize > 0)) return 0;
+  return Math.round((targetPrice - entryPrice) / pipSize);
+}
+
+/** Value of a 1-pip move for `qty` lots/units (`qty × contractSize × pipSize`). */
+export function computePipValue(qty: number, pipSize: number, contractSize = 1): number {
+  const units = orderUnits(qty, contractSize);
+  if (!(units > 0) || !(pipSize > 0)) return 0;
+  return units * pipSize;
+}
+
+export function formatPipValue(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "$0.00";
+  const digits = value < 0.01 ? 4 : value < 0.1 ? 3 : 2;
+  return `$${value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+/** Step size for quantity controls scaled neatly to the asset's price magnitude. */
+export function defaultQtyForPrice(price: number): number {
+  if (!(price > 0)) return 0.1;
+  if (price >= 10_000) return 0.1;
+  if (price >= 1_000) return 0.2;
+  if (price >= 100) return 1;
+  if (price >= 10) return 10;
+  if (price >= 1) return 50;
+  return 100;
+}
+
+export function qtyStepForPrice(price: number): number {
+  if (!(price > 0)) return 0.01;
+  if (price >= 10_000) return 0.01;
+  if (price >= 1_000) return 0.05;
+  if (price >= 100) return 0.1;
+  if (price >= 10) return 1;
+  if (price >= 1) return 5;
+  return 10;
+}
+
+export function qtyDecimals(qty: number): number {
+  if (!Number.isFinite(qty)) return 2;
+  if (qty >= 10) return 2;
+  if (qty >= 1) return 2;
+  if (qty >= 0.01) return 3;
+  return 4;
+}
+
+export function formatOrderQty(qty: number): string {
+  if (!Number.isFinite(qty) || qty <= 0) return "0";
+  const text = qty.toFixed(qtyDecimals(qty));
+  return text.replace(/\.?0+$/, "");
+}
+
+export function formatOrderUsd(value: number, signed = false): string {
+  if (!Number.isFinite(value)) return "$0.00";
+  const abs = Math.abs(value);
+  const formatted = abs.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (!signed) return `$${formatted}`;
+  return value > 0 ? `+$${formatted}` : value < 0 ? `−$${formatted}` : `$${formatted}`;
+}
+
+export function formatOrderPillPnl(value: number, pips?: number | null, mode: PillDisplayMode = "usd"): string {
+  if (mode === "pips" && pips !== undefined && pips !== null && Number.isFinite(pips)) {
+    const pipSign = pips > 0 ? "+" : pips < 0 ? "−" : "";
+    return `${pipSign}${Math.abs(pips)} pips`;
+  }
+  if (!Number.isFinite(value)) return "0.00 USD";
+  const abs = Math.abs(value).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  return `${sign}${abs} USD`;
+}
+
+/** Convert a TP/SL field value in `mode` to a pip-rounded target price. */
+export function convertTargetInputToPrice(
+  mode: TargetInputMode,
+  rawValue: number,
+  isTp: boolean,
+  side: OrderSide,
+  entryPrice: number,
+  qty: number,
+  pipSize: number,
+  contractSize = 1
+): number {
+  if (!(entryPrice > 0) || !Number.isFinite(rawValue)) return entryPrice;
+  const dir = side === "buy" ? (isTp ? 1 : -1) : isTp ? -1 : 1;
+  const mag = Math.abs(rawValue);
+  const units = orderUnits(qty, contractSize);
+  let target = entryPrice;
+  if (mode === "price") {
+    target = rawValue;
+  } else if (mode === "pips") {
+    target = entryPrice + dir * mag * pipSize;
+  } else if (mode === "usd") {
+    if (units > 0) target = entryPrice + (dir * mag) / units;
+  } else if (mode === "pct") {
+    target = entryPrice * (1 + (dir * mag) / 100);
+  }
+  return roundOrderPrice(target, pipSize);
+}
+
+/** Display value for the TP/SL input box in the selected unit mode. */
+export function convertPriceToTargetInput(
+  mode: TargetInputMode,
+  targetPrice: number,
+  side: OrderSide,
+  entryPrice: number,
+  qty: number,
+  pipSize: number,
+  contractSize = 1
+): number {
+  if (!(entryPrice > 0) || !(targetPrice > 0)) return 0;
+  if (mode === "price") return Number(targetPrice.toFixed(getTickDecimals(pipSize)));
+  if (mode === "pips") return Math.abs(priceToPips(targetPrice, entryPrice, pipSize));
+  if (mode === "usd") return Number(Math.abs(computeOrderPnl(side, entryPrice, targetPrice, qty, contractSize)).toFixed(2));
+  const pct = (Math.abs(targetPrice - entryPrice) / entryPrice) * 100;
+  return Number(pct.toFixed(2));
+}
+
+/** Create a clean default draft around the live price for immediate on-chart dragging. */
+export function createDefaultDraft(
+  refPrice: number,
+  tickSize: number,
+  side: OrderSide = "buy",
+  leverage = 100,
+  contractSize = 1
+): OrderDraft {
+  const safeTick = Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01;
+  const safePrice = Number.isFinite(refPrice) && refPrice > 0 ? refPrice : safeTick * 100;
+  const sign = side === "buy" ? 1 : -1;
+  const entryOffsetTicks = Math.max(2, Math.round((safePrice * 0.002) / safeTick));
+  const entryPrice = roundOrderPrice(safePrice - sign * entryOffsetTicks * safeTick, safeTick);
+  return {
+    side,
+    kind: "pending",
+    triggerMode: "price",
+    entryPrice,
+    qty: defaultOrderQty(safePrice, contractSize),
+    tpslEnabled: false,
+    targetMode: "price",
+    tpPrice: null,
+    slPrice: null,
+    leverage,
+    showDetails: true,
+  };
+}
+
+/** Flip TP/SL cleanly to the opposite side of entry when the user switches Buy <-> Sell. */
+export function flipDraftTargets(draft: OrderDraft, refPrice: number, tickSize: number, nextSide: OrderSide): OrderDraft {
+  if (draft.side === nextSide) return draft;
+  const sign = nextSide === "buy" ? 1 : -1;
+  const safeTick = Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01;
+  const entryRef = draft.kind === "pending" ? draft.entryPrice : refPrice;
+  const tpDist = draft.tpPrice ? Math.max(safeTick * 4, Math.abs(draft.tpPrice - entryRef)) : Math.max(safeTick * 6, entryRef * 0.008);
+  const slDist = draft.slPrice ? Math.max(safeTick * 2, Math.abs(draft.slPrice - entryRef)) : Math.max(safeTick * 3, entryRef * 0.003);
+  const nextEntry =
+    draft.kind === "pending"
+      ? roundOrderPrice(refPrice - sign * Math.max(safeTick * 2, Math.abs(refPrice - draft.entryPrice)), safeTick)
+      : draft.entryPrice;
+  const base = draft.kind === "pending" ? nextEntry : refPrice;
+  return {
+    ...draft,
+    side: nextSide,
+    entryPrice: nextEntry,
+    tpPrice: draft.tpPrice ? roundOrderPrice(base + sign * tpDist, safeTick) : null,
+    slPrice: draft.slPrice ? roundOrderPrice(base - sign * slDist, safeTick) : null,
+  };
+}

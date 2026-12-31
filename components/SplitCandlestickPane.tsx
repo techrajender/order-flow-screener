@@ -14,6 +14,9 @@ import type { ChartLeafNode, ChartPaneView, SplitDirection } from "@/lib/engine/
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
+import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, type OrderHandleKind } from "@/lib/engine/chartOrders";
+import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
+import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import {
   AXIS_DRAG_SCALE,
   AXIS_W,
@@ -40,6 +43,7 @@ import {
   type ChartLayout,
   type ChartView,
   type ChartZone,
+  type PriceAxisTag,
 } from "@/lib/render/priceChart";
 import type { Timeframe } from "@/lib/types/market";
 
@@ -72,6 +76,7 @@ export default function SplitCandlestickPane({
   onUpdate?: (patch: Partial<Pick<ChartLeafNode, "view" | "timeframe">>) => void;
 }) {
   const symbol = useSessionStore((s) => s.symbol);
+  const marketType = useSessionStore((s) => s.marketType);
   const ticker = useSessionStore((s) => s.ticker);
   const tickSize = useSessionStore((s) => s.tickSize);
   const mainTimeframe = useSessionStore((s) => s.timeframe);
@@ -85,9 +90,73 @@ export default function SplitCandlestickPane({
   const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, leaf.id));
   const smcSettings = useUIStore((s) => selectPaneSmc(s, leaf.id));
   const syncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
+  const orderBook = useSessionStore((s) => s.orderBook);
+  const aggregatedBook = useSessionStore((s) => s.aggregatedBook);
+  const chartOrders = useChartOrderStore((s) => s.orders);
+  const orderDraft = useChartOrderStore((s) => s.drafts[symbol]);
+  const draftHidden = useChartOrderStore((s) => Boolean(s.hiddenDrafts[symbol]));
+  const orderPanelOpen = useChartOrderStore((s) => s.panelOpen);
+  const pillDisplay = useChartOrderStore((s) => s.pillDisplay);
+  const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
+  const selectedOrderId = useChartOrderStore((s) => s.selectedOrderId);
+  const orderHitsRef = useRef<OrderHit[]>([]);
+  const orderDragRef = useRef<{ orderId: string; isDraft: boolean; kind: OrderHandleKind } | null>(null);
 
   const { allCandles, effectiveTf, ownLoading, ownOhlcCount, now } = usePaneCandles(leaf.timeframe);
   const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, effectiveTf)) : "--:--";
+
+  const orderPipSize = getPipSize(symbol, marketType, tickSize);
+  const orderContractSize = getContractSize(symbol, marketType);
+  const orderPriceStep = getOrderPriceStep(symbol, marketType, tickSize);
+
+  const orderTargets = useMemo<OrderOverlayTarget[]>(() => {
+    const bids = aggregatedBook?.bids.length ? aggregatedBook.bids : orderBook?.bids ?? [];
+    const asks = aggregatedBook?.asks.length ? aggregatedBook.asks : orderBook?.asks ?? [];
+    const bid = bids[0]?.price ?? 0;
+    const ask = asks[0]?.price ?? 0;
+    const last = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? 0;
+    const out: OrderOverlayTarget[] = [];
+    for (const ord of chartOrders) {
+      if (ord.symbol !== symbol) continue;
+      // Exit quote for live floating PnL: bid for a long position, ask for a short position.
+      const exitPrice = ord.side === "buy" ? (bid > 0 ? bid : last) : (ask > 0 ? ask : last);
+      out.push({
+        orderId: ord.id,
+        isDraft: false,
+        side: ord.side,
+        label: ord.orderTypeLabel,
+        qty: ord.qty,
+        entryPrice: ord.entryPrice,
+        tpPrice: ord.tpPrice,
+        slPrice: ord.slPrice,
+        pipSize: orderPipSize,
+        contractSize: orderContractSize,
+        pillDisplay,
+        livePrice: ord.status === "active" && exitPrice > 0 ? exitPrice : undefined,
+        focused: selectedOrderId === ord.id,
+      });
+    }
+    if (orderPanelOpen && orderDraft && !draftHidden) {
+      const entry = effectiveEntryPrice(orderDraft, bid, ask, last);
+      if (entry > 0) {
+        out.push({
+          orderId: "draft",
+          isDraft: true,
+          side: orderDraft.side,
+          label: getOrderTypeLabel(orderDraft.kind, orderDraft.side, entry, last || entry),
+          qty: orderDraft.qty,
+          entryPrice: entry,
+          tpPrice: orderDraft.tpslEnabled ? orderDraft.tpPrice : null,
+          slPrice: orderDraft.tpslEnabled ? orderDraft.slPrice : null,
+          pipSize: orderPipSize,
+          contractSize: orderContractSize,
+          pillDisplay,
+          focused: selectedOrderId === "draft" || !selectedOrderId,
+        });
+      }
+    }
+    return out;
+  }, [chartOrders, symbol, selectedOrderId, orderPanelOpen, orderDraft, draftHidden, aggregatedBook, orderBook, ticker?.price, allCandles, orderPipSize, orderContractSize, pillDisplay]);
 
   const smcBarSig = useMemo(() => {
     if (!smcSettings.enabled || allCandles.length < 6) return "";
@@ -255,6 +324,30 @@ export default function SplitCandlestickPane({
       const up = lastPrice >= (lastCandle.open || lastPrice);
       if (ind.lastPrice) drawLastPriceLine(ctx, plotL, plotR, lastY, up, p);
 
+      let orderAxisTags: PriceAxisTag[] = [];
+      orderHitsRef.current = [];
+      if (orderTargets.length) {
+        const boxStartX = Math.max(plotL + 12, colX(Math.max(0, allCandles.length - 12)));
+        const boxEndX = Math.min(plotR - 8, colX(allCandles.length - 1) + colW * 12);
+        const overlay = drawChartOrderOverlays(ctx, {
+          targets: orderTargets,
+          plotL,
+          plotR,
+          plotT,
+          plotB,
+          rowH,
+          priceY,
+          boxStartX,
+          boxEndX,
+          showZoneFill,
+          buyColor: candleStyle.upColor ?? p.buy,
+          sellColor: candleStyle.downColor ?? p.sell,
+          p,
+        });
+        orderHitsRef.current = overlay.hits;
+        orderAxisTags = overlay.axisTags;
+      }
+
       // Prefer local pointer crosshair; otherwise mirror the synced crosshair from Footprint.
       let chMouse = mouseRef.current;
       if (!chMouse && syncCrosshair && crosshairTime !== null) {
@@ -307,9 +400,10 @@ export default function SplitCandlestickPane({
         mouse: inPlot && chMouse ? chMouse : null,
         ind,
         p,
+        extraTags: orderAxisTags,
       });
     },
-    [allCandles, symbol, tickSize, ticker, ind, candleStyle, smcSettings, smcResult, effectiveTf, decimals, countdown, syncCrosshair, crosshairTime, crosshairPrice]
+    [allCandles, symbol, tickSize, ticker, ind, candleStyle, smcSettings, smcResult, effectiveTf, decimals, countdown, syncCrosshair, crosshairTime, crosshairPrice, orderTargets, showZoneFill]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -451,6 +545,23 @@ export default function SplitCandlestickPane({
         const y = e.clientY - rect.top;
         const view = viewRef.current;
         const layout = layoutRef.current;
+        if (e.button === 0 && layout && orderHitsRef.current.length) {
+          const hit = hitTestOrderOverlay(orderHitsRef.current, x, y, layout.plotL, layout.plotR);
+          if (hit) {
+            e.stopPropagation();
+            const store = useChartOrderStore.getState();
+            if (hit.action === "close") {
+              store.clearOrderLeg(symbol, hit.orderId, hit.isDraft, hit.kind);
+            } else {
+              store.selectOrder(hit.orderId);
+              orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind };
+              e.currentTarget.setPointerCapture(e.pointerId);
+              containerRef.current!.style.cursor = "ns-resize";
+            }
+            redraw();
+            return;
+          }
+        }
         const zone = e.button === 1 ? "pan" : zoneAt(x, y);
         userInteractedRef.current = true;
         getAnimator().sync(view);
@@ -469,6 +580,13 @@ export default function SplitCandlestickPane({
         }
       }}
       onPointerUp={(e) => {
+        if (orderDragRef.current) {
+          orderDragRef.current = null;
+          if (containerRef.current) containerRef.current.style.cursor = "";
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          redraw();
+          return;
+        }
         const drag = dragRef.current;
         const vel = panVelRef.current;
         panVelRef.current = null;
@@ -491,6 +609,7 @@ export default function SplitCandlestickPane({
         if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
       }}
       onPointerCancel={() => {
+        orderDragRef.current = null;
         panVelRef.current = null;
         dragRef.current = null;
         if (containerRef.current) containerRef.current.style.cursor = "";
@@ -499,6 +618,21 @@ export default function SplitCandlestickPane({
         const rect = containerRef.current!.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
+        const orderDrag = orderDragRef.current;
+        if (orderDrag) {
+          const layout = layoutRef.current;
+          const view = viewRef.current;
+          if (layout) {
+            const nextPrice = layout.maxPrice - ((y - layout.plotT + view.scrollY) / view.rowH) * layout.tick;
+            const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? nextPrice;
+            useChartOrderStore
+              .getState()
+              .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, nextPrice, refPrice, orderPriceStep);
+          }
+          containerRef.current!.style.cursor = "ns-resize";
+          redraw();
+          return;
+        }
         const drag = dragRef.current;
         const view = viewRef.current;
         if (drag) {
@@ -535,10 +669,19 @@ export default function SplitCandlestickPane({
           return;
         }
         const z = zoneAt(x, y);
+        const layout = layoutRef.current;
+        const orderHover =
+          layout && orderHitsRef.current.length
+            ? hitTestOrderOverlay(orderHitsRef.current, x, y, layout.plotL, layout.plotR)
+            : null;
+        if (orderHover) {
+          containerRef.current!.style.cursor = orderHover.action === "close" ? "pointer" : "ns-resize";
+          redraw();
+          return;
+        }
         zoneRef.current = z;
         containerRef.current!.style.cursor = z === "price" ? "ns-resize" : z === "time" ? "ew-resize" : "crosshair";
         mouseRef.current = { x, y };
-        const layout = layoutRef.current;
         if (syncCrosshair && layout && x < layout.plotR && y >= layout.plotT && y <= layout.plotB && allCandles.length) {
           const ci = Math.min(allCandles.length - 1, Math.max(0, Math.floor((x - layout.colX(0)) / view.colW)));
           const price = layout.yPrice(y);
