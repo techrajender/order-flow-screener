@@ -346,6 +346,16 @@ describe("indicator settings", () => {
       storeMod.useUIStore.getState().setImbalance("zeroAsImbalance", true);
       storeMod.useUIStore.getState().setImbalance("buyColor", "#2fd897");
       storeMod.useUIStore.getState().setImbalance("sellColor", "#ff5c74");
+      storeMod.useUIStore.getState().setFootprintView("candle");
+      storeMod.useUIStore.getState().setCandleStyle("upColor", "#3ecf8e");
+      storeMod.useUIStore.getState().setCandleStyle("downColor", "#f4566b");
+      storeMod.useUIStore.getState().setCandleStyle("wickUpColor", "#4f8cff");
+      storeMod.useUIStore.getState().setCandleStyle("wickDownColor", "#f5a524");
+      storeMod.useUIStore.getState().setCandleStyle("hollowBull", true);
+      storeMod.useUIStore.getState().setCandleStyle("showWicks", false);
+      storeMod.useUIStore.getState().setCandleStyle("widthPct", 80);
+      storeMod.useUIStore.getState().setSupportResistanceStyle("liveBorderStyle", "dashed");
+      storeMod.useUIStore.getState().setSupportResistanceStyle("completedSupportColor", "#4f8cff");
 
       // Simulate browser refresh: fresh module instance hydrated on mount.
       jest.resetModules();
@@ -369,6 +379,18 @@ describe("indicator settings", () => {
         buyColor: "#2fd897",
         sellColor: "#ff5c74",
       });
+      expect(storeMod.useUIStore.getState().footprintView).toBe("candle");
+      expect(storeMod.useUIStore.getState().candleStyle).toEqual({
+        upColor: "#3ecf8e",
+        downColor: "#f4566b",
+        wickUpColor: "#4f8cff",
+        wickDownColor: "#f5a524",
+        hollowBull: true,
+        showWicks: false,
+        widthPct: 80,
+      });
+      expect(storeMod.useUIStore.getState().supportResistanceStyle.liveBorderStyle).toBe("dashed");
+      expect(storeMod.useUIStore.getState().supportResistanceStyle.completedSupportColor).toBe("#4f8cff");
 
       // Simulate Fast Refresh: fresh module instance mutated BEFORE hydrateUIPreferences runs.
       jest.resetModules();
