@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import { DEFAULT_CANDLE_VA } from "@/lib/engine/candleValueArea";
+import { DEFAULT_CANDLE_STYLE, sanitizeCandleStyle } from "@/lib/engine/candleStyle";
 import { DEFAULT_IMBALANCE, DEFAULT_SR_STYLE } from "@/lib/engine/imbalance";
 import { DEFAULT_ABSORPTION } from "@/lib/engine/microstructure";
 import { CHART_INDICATOR_KEYS, DEFAULT_INDICATORS, ORDER_FLOW_INDICATOR_KEYS, sanitizeIndicators, useUIStore } from "@/lib/store/uiStore";
@@ -277,6 +278,42 @@ describe("indicator settings", () => {
     expect(useUIStore.getState().historyCandles).toBe(5116);
     useUIStore.getState().resetChartIndicators();
     expect(useUIStore.getState().historyCandles).toBe(2048);
+  });
+
+  it("sanitizes and persists candlestick style per script", () => {
+    expect(
+      sanitizeCandleStyle({
+        upColor: "#2fd897",
+        downColor: "bad",
+        wickUpColor: "#4f8cff",
+        wickDownColor: "#ff5c74",
+        hollowBull: true,
+        showWicks: false,
+        widthPct: 200,
+      })
+    ).toEqual({
+      upColor: "#2fd897",
+      downColor: null,
+      wickUpColor: "#4f8cff",
+      wickDownColor: "#ff5c74",
+      hollowBull: true,
+      showWicks: false,
+      widthPct: 95,
+    });
+    expect(sanitizeCandleStyle(null)).toEqual(DEFAULT_CANDLE_STYLE);
+
+    useUIStore.getState().setActiveScript("BTCUSDT");
+    useUIStore.getState().setCandleStyle("upColor", "#2fd897");
+    useUIStore.getState().setCandleStyle("hollowBull", true);
+    useUIStore.getState().setCandleStyle("widthPct", 80);
+    expect(useUIStore.getState().candleStyle).toMatchObject({
+      upColor: "#2fd897",
+      hollowBull: true,
+      widthPct: 80,
+    });
+
+    useUIStore.getState().resetCandleStyle();
+    expect(useUIStore.getState().candleStyle).toEqual(DEFAULT_CANDLE_STYLE);
   });
 
   it("persists order flow, chart, and absorption settings across reloads and module reloads", async () => {

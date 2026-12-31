@@ -2,17 +2,74 @@
 
 import { useState } from "react";
 import { DEFAULT_CHART_CANDLES, HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES, MIN_CHART_CANDLES, sanitizeHistoryCandles } from "@/lib/engine/ohlcHistory";
+import { CANDLE_STYLE_KEYS, CANDLE_WIDTH_PRESETS, DEFAULT_CANDLE_STYLE } from "@/lib/engine/candleStyle";
 import {
   CHART_INDICATOR_KEYS,
   DEFAULT_INDICATORS,
   TEXT_MAX_SIZES,
   TEXT_MIN_SIZES,
   useUIStore,
+  type FootprintView,
   type IndicatorSettings,
 } from "@/lib/store/uiStore";
+
+const CHART_VIEWS: { value: FootprintView; label: string; title: string }[] = [
+  { value: "cluster", label: "Cluster", title: "Equal-width footprint cells" },
+  { value: "profile", label: "Profile", title: "Volume-profile width footprint cells" },
+  { value: "candle", label: "Candles", title: "Plain candlestick chart only" },
+];
 import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
+
+const CANDLE_SWATCHES = [null, "#2fd897", "#3ecf8e", "#4f8cff", "#f5a524", "#ff5c74", "#f4566b", "#f2f3f5"] as const;
+
+function CandleColorRow({
+  label,
+  value,
+  fallback,
+  onChange,
+}: {
+  label: string;
+  value: string | null;
+  fallback: string;
+  onChange: (value: string | null) => void;
+}) {
+  const pickerValue = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : "#4f8cff";
+  const isCustom = Boolean(value && !(CANDLE_SWATCHES as readonly (string | null)[]).includes(value));
+  return (
+    <div className="menu-row">
+      <span>{label}</span>
+      <div className="swatches" role="radiogroup" aria-label={label}>
+        {CANDLE_SWATCHES.map((color) => (
+          <button
+            key={color ?? "theme"}
+            type="button"
+            role="radio"
+            aria-checked={value === color}
+            aria-label={color ?? "Theme default"}
+            title={color ?? "Theme default"}
+            className={`swatch ${value === color ? "is-active" : ""} ${color === null ? "is-theme" : ""}`}
+            style={{ background: color ?? fallback }}
+            onClick={() => onChange(color)}
+          />
+        ))}
+        <label
+          className={`swatch swatch-picker ${isCustom ? "is-active" : ""}`}
+          style={{ background: isCustom ? pickerValue : undefined }}
+          title="Pick custom colour"
+        >
+          <input
+            type="color"
+            aria-label={`Custom ${label.toLowerCase()}`}
+            value={pickerValue}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -98,16 +155,23 @@ export default function ChartSettingsMenu() {
   const set = useUIStore((s) => s.setIndicator);
   const reset = useUIStore((s) => s.resetChartIndicators);
   const activeScript = useUIStore((s) => s.activeScript);
+  const footprintView = useUIStore((s) => s.footprintView);
+  const setFootprintView = useUIStore((s) => s.setFootprintView);
+  const isCandleChart = footprintView === "candle";
   const historyCandles = useUIStore((s) => s.historyCandles);
   const setHistoryCandles = useUIStore((s) => s.setHistoryCandles);
+  const candleStyle = useUIStore((s) => s.candleStyle);
+  const setCandleStyle = useUIStore((s) => s.setCandleStyle);
+  const resetCandleStyle = useUIStore((s) => s.resetCandleStyle);
   const scriptLabel = displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );
+  const candleStyleChanged = CANDLE_STYLE_KEYS.filter((key) => candleStyle[key] !== DEFAULT_CANDLE_STYLE[key]).length;
   const changed = CHART_INDICATOR_KEYS.filter((key) => {
     if (!ind.scaleTextWithZoom && (key === "textSize" || key === "textMinSize" || key === "textMaxSize")) return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
-  }).length + (historyCandles !== DEFAULT_CHART_CANDLES ? 1 : 0);
+  }).length + candleStyleChanged + (historyCandles !== DEFAULT_CHART_CANDLES ? 1 : 0);
 
   return (
     <Menu
@@ -126,10 +190,79 @@ export default function ChartSettingsMenu() {
           <span>Saved for</span>
           <strong>{scriptLabel}</strong>
         </div>
+        <div className="menu-row menu-row-stack">
+          <span>Chart type</span>
+          <Segmented
+            size="xs"
+            value={footprintView}
+            onChange={setFootprintView}
+            options={CHART_VIEWS}
+            ariaLabel="Chart type"
+          />
+        </div>
+        <MenuSection title="Candles" collapsible>
+          <div className="menu-subgroup">
+            <div className="menu-subgroup-header">
+              <span>Candle style</span>
+              <button
+                type="button"
+                className="ui-button menu-inline-reset"
+                onClick={resetCandleStyle}
+                disabled={!candleStyleChanged}
+              >
+                Default
+              </button>
+            </div>
+            <CandleColorRow
+              label="Bullish body"
+              value={candleStyle.upColor}
+              fallback="var(--buy)"
+              onChange={(v) => setCandleStyle("upColor", v)}
+            />
+            <CandleColorRow
+              label="Bearish body"
+              value={candleStyle.downColor}
+              fallback="var(--sell)"
+              onChange={(v) => setCandleStyle("downColor", v)}
+            />
+            <CandleColorRow
+              label="Bullish wick"
+              value={candleStyle.wickUpColor}
+              fallback={candleStyle.upColor ?? "var(--buy)"}
+              onChange={(v) => setCandleStyle("wickUpColor", v)}
+            />
+            <CandleColorRow
+              label="Bearish wick"
+              value={candleStyle.wickDownColor}
+              fallback={candleStyle.downColor ?? "var(--sell)"}
+              onChange={(v) => setCandleStyle("wickDownColor", v)}
+            />
+            <Row label="Body width">
+              <Segmented
+                size="xs"
+                value={candleStyle.widthPct}
+                onChange={(v) => setCandleStyle("widthPct", v)}
+                options={CANDLE_WIDTH_PRESETS.map((n) => ({ value: n, label: `${n}%` }))}
+                ariaLabel="Candlestick body width"
+              />
+            </Row>
+            <MenuCheckbox
+              checked={candleStyle.showWicks}
+              onChange={(v) => setCandleStyle("showWicks", v)}
+              label="Show wicks"
+            />
+            <MenuCheckbox
+              checked={candleStyle.hollowBull}
+              onChange={(v) => setCandleStyle("hollowBull", v)}
+              label="Hollow bullish candles"
+            />
+          </div>
+        </MenuSection>
+
         <MenuSection title="Display" collapsible>
-          {toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
-          {toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
-          {toggle("candleFooter", "Candle footer", "Delta / Cum Δ above and Total Sell / Buy below each candle (Cluster & Profile)")}
+          {!isCandleChart && toggle("ohlcStrip", "Candlestick", "Centred in Bid × Ask; on the left in Delta, Δ Delta and Volume")}
+          {!isCandleChart && toggle("summaryRows", "Summary rows", "Volume, delta, CVD and trades per candle")}
+          {!isCandleChart && toggle("candleFooter", "Candle footer", "Delta / Cum Δ above and Total Sell / Buy below each candle (Cluster & Profile)")}
           {toggle("lastPrice", "Last price line")}
           {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
         </MenuSection>

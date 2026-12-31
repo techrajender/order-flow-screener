@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { DEFAULT_CANDLE_POC_COLOR, formatBubbleAge, useUIStore, type ChartTextSize, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
+import { DEFAULT_CANDLE_POC_COLOR, formatBubbleAge, useUIStore, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
@@ -19,6 +19,37 @@ import { computeCandleValueArea, resolveCandleVaBorderColor, resolveCandleVaColo
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
+import {
+  AXIS_DRAG_SCALE,
+  AXIS_W,
+  COL_W,
+  DRAG_THRESHOLD,
+  HEADER_H,
+  RIGHT_PAD,
+  ROW_H,
+  STRIP_W,
+  ZOOM_STEP,
+  candleIndexAt,
+  clampText,
+  clampTo,
+  computePriceBounds,
+  drawCandlestick,
+  drawChartGrid,
+  drawCrosshair,
+  drawLastPriceLine,
+  drawOhlcStrip,
+  drawPriceAxis,
+  drawTimeAxisHeader,
+  nearLiveEdge,
+  scaledFont,
+  textScale,
+  wheelZoomFactor,
+  type ChartDragState as DragState,
+  type ChartLayout as Layout,
+  type ChartView as View,
+  type ChartZone as Zone,
+  type PriceAxisTag,
+} from "@/lib/render/priceChart";
 import { drawVenueBadge, onVenueLogosReady, preloadVenueLogos, selectBadged } from "@/lib/render/venueBadges";
 import type { MicroEvent } from "@/lib/engine/microstructure";
 import { useMarketSession } from "@/lib/session/SessionContext";
@@ -46,27 +77,11 @@ const shortDay = (day: number) => {
   return `${(d.getUTCMonth() + 1).toString().padStart(2, "0")}/${d.getUTCDate().toString().padStart(2, "0")}`;
 };
 
-/** Index of the candle whose [openTime, closeTime] contains `time`, or -1. */
-function candleIndexAt(candles: FootprintCandle[], time: number): number {
-  let lo = 0;
-  let hi = candles.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const c = candles[mid];
-    if (time < c.openTime) hi = mid - 1;
-    else if (time > c.closeTime) lo = mid + 1;
-    else return mid;
-  }
-  return -1;
-}
-
 // ─── Footprint Chart ─────────────────────────────────────────────
 // Price × time × executed volume. Each column is one candle; each row is
 // one tick-sized price level on a contiguous ladder shared with the
 // attached session volume profile on the left.
 
-const AXIS_W = 76;
-const HEADER_H = 20;
 const SUMMARY_ROWS = ["Volume", "Delta", "CVD", "Trades"] as const;
 const SUMMARY_ROW_H = 15;
 
@@ -84,9 +99,11 @@ function candleDeltaChange(candle: FootprintCandle, prev: FootprintCandle | unde
 function levelDeltaChange(level: { price: number; delta: number }, prev: FootprintCandle | undefined): number {
   return level.delta - (prev?.levels.get(level.price)?.delta ?? 0);
 }
-const RIGHT_PAD = 28;
-const nearLiveEdge = (scrollX: number) => scrollX >= -0.5 && scrollX <= 0.5;
-const STRIP_W = 7; // OHLC strip at the left of each column
+const VIEWS: { value: FootprintView; label: string; title: string }[] = [
+  { value: "cluster", label: "Cluster", title: "Equal-width footprint cells" },
+  { value: "profile", label: "Profile", title: "Volume-profile width footprint cells" },
+  { value: "candle", label: "Candles", title: "Candlestick chart only (no footprint ladder)" },
+];
 
 const MODES: { value: FootprintMode; label: string; title: string }[] = [
   { value: "bidask", label: "Bid × Ask", title: "Sell volume (hit bid) × buy volume (lifted ask)" },
@@ -94,43 +111,6 @@ const MODES: { value: FootprintMode; label: string; title: string }[] = [
   { value: "deltachange", label: "Δ Delta", title: "Change in delta versus the previous candle, per level" },
   { value: "volume", label: "Volume", title: "Total volume per level" },
 ];
-
-interface View {
-  scrollX: number; // px scrolled back in time from the live edge
-  scrollY: number; // px from top of ladder to top of plot
-  rowH: number;
-  colW: number;
-  followX: boolean;
-  followY: boolean;
-  maxScrollX: number;
-  ladderMax: number;
-}
-
-// Dragging the price axis scales rows, the time header / summary scales
-// columns, and anywhere else on the plot pans — as on TradingView.
-type DragState =
-  | { kind: "pan"; x: number; y: number; scrollX: number; scrollY: number; ladderMax: number; moved: boolean }
-  | { kind: "price"; x: number; y: number; rowH: number; centerRow: number; plotH: number; ladderMax: number; moved: boolean }
-  | { kind: "time"; x: number; y: number; colW: number; scrollX: number; moved: boolean };
-type Zone = "pan" | "price" | "time";
-
-const ROW_H = { min: 0.5, max: 120, initial: 18 };
-const COL_W = { min: 2, max: 480, initial: 112 };
-const AXIS_DRAG_SCALE = 160; // px of drag for an e-fold change in scale
-const DRAG_THRESHOLD = 4;
-const ZOOM_STEP = 1.2;
-const clampTo = (value: number, range: { min: number; max: number }) => Math.min(range.max, Math.max(range.min, value));
-const clampNum = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-/** TradingView-style wheel zoom: scroll up zooms in, scroll down zooms out. */
-const wheelZoomFactor = (deltaY: number) => Math.exp(-clampNum(deltaY, -120, 120) * 0.0022);
-
-function textScale(size: ChartTextSize): number {
-  return size === "small" ? 0.85 : size === "large" ? 1.2 : 1;
-}
-
-function clampText(value: number, ind: IndicatorSettings): number {
-  return clampNum(value, ind.textMinSize, ind.textMaxSize);
-}
 
 /** Cell numbers follow candle size so zoom in and zoom out stay readable. */
 function cellFontSize(rowH: number, colW: number, mode: FootprintMode, ind: IndicatorSettings): number {
@@ -146,12 +126,6 @@ function cellTextVisible(rowH: number, colW: number, fontSize: number, mode: Foo
   return colW >= (mode === "bidask" ? Math.max(36, fontSize * 5) : Math.max(24, fontSize * 3.2));
 }
 
-function scaledFont(value: number, min: number, max: number, ind: IndicatorSettings): number {
-  if (!ind.scaleTextWithZoom) return (min + max) / 2;
-  const scale = textScale(ind.textSize);
-  return clampText(clampNum(value * scale, min * scale, max * scale), ind);
-}
-
 /** Candle footer fonts follow column zoom and honor textSize / min / max limits. */
 function candleFooterFonts(colW: number, ind: IndicatorSettings): { labelFont: number; valueFont: number } {
   if (!ind.scaleTextWithZoom) return { labelFont: 8.5, valueFont: 10 };
@@ -159,23 +133,6 @@ function candleFooterFonts(colW: number, ind: IndicatorSettings): { labelFont: n
   const valueFont = clampText(colW * 0.095 * scale, ind);
   const labelFont = Math.min(clampText(colW * 0.078 * scale, ind), Math.max(ind.textMinSize, valueFont * 0.85));
   return { labelFont, valueFont };
-}
-
-interface Layout {
-  W: number;
-  H: number;
-  profileW: number;
-  plotL: number;
-  plotR: number;
-  plotT: number;
-  plotB: number;
-  maxPrice: number;
-  minPrice: number;
-  tick: number;
-  rows: number;
-  colX: (index: number) => number;
-  priceY: (price: number) => number;
-  yPrice: (y: number) => number;
 }
 
 /**
@@ -229,6 +186,7 @@ export default function FootprintChart() {
   const imbOpt = useUIStore((s) => s.imbalance);
   const srStyle = useUIStore((s) => s.supportResistanceStyle);
   const candleVa = useUIStore((s) => s.candleValueArea);
+  const candleStyle = useUIStore((s) => s.candleStyle);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
   const mode = useUIStore((s) => s.footprintMode);
   const setMode = useUIStore((s) => s.setFootprintMode);
@@ -271,26 +229,17 @@ export default function FootprintChart() {
 
       // ── Price ladder bounds ──
       const tick = tickSize;
-      let maxPrice = -Infinity;
-      let minPrice = Infinity;
-      for (const candle of allCandles) {
-        const prices = candle.sortedPrices;
-        if (prices.length) {
-          if (prices[prices.length - 1] > maxPrice) maxPrice = prices[prices.length - 1];
-          if (prices[0] < minPrice) minPrice = prices[0];
-        } else if (Number.isFinite(candle.high) && Number.isFinite(candle.low)) {
-          if (candle.high > maxPrice) maxPrice = candle.high;
-          if (candle.low < minPrice) minPrice = candle.low;
-        }
-      }
-      if (!Number.isFinite(maxPrice)) return;
+      const bounds = computePriceBounds(allCandles);
+      if (!bounds) return;
+      const { maxPrice, minPrice } = bounds;
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
 
-      const profileW = showProfile ? Math.round(Math.min(150, Math.max(78, W * 0.12))) : 0;
+      const isCandleChart = cellView === "candle";
+      const profileW = !isCandleChart && showProfile ? Math.round(Math.min(150, Math.max(78, W * 0.12))) : 0;
       const plotL = profileW;
       const plotR = W - AXIS_W;
       const plotT = HEADER_H;
-      const summaryH = summaryLabels(ind).length * SUMMARY_ROW_H;
+      const summaryH = isCandleChart ? 0 : summaryLabels(ind).length * SUMMARY_ROW_H;
       const plotB = H - summaryH;
       const vwapColor = ind.vwapColor ?? p.vwap;
       const pocColor = ind.pocColor ?? p.poc;
@@ -339,7 +288,7 @@ export default function FootprintChart() {
 
       // ── Resting-liquidity heatmap (order-book depth over time) ──
       // depthVersion changes when the history gains a snapshot; it is what redraws this layer.
-      if (showLiquidity && depthVersion >= 0) {
+      if (!isCandleChart && showLiquidity && depthVersion >= 0) {
         const history = marketSession.manager.depthHistory;
         liquidity.setLight(p.light);
         liquidity.update(history);
@@ -348,7 +297,7 @@ export default function FootprintChart() {
       }
 
       // ── Traded-volume heatmap (session volume by price) ──
-      if (showHeatmap && volumeProfile && volumeProfile.levels.length) {
+      if (!isCandleChart && showHeatmap && volumeProfile && volumeProfile.levels.length) {
         const sorted = volumeProfile.levels.map((l) => l.totalVolume).sort((a, b) => a - b);
         const cap = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] || 1;
         for (const level of volumeProfile.levels) {
@@ -366,7 +315,7 @@ export default function FootprintChart() {
       }
 
       // ── Value area band ──
-      if (ind.valueArea && volumeProfile && volumeProfile.levels.length > 2) {
+      if (!isCandleChart && ind.valueArea && volumeProfile && volumeProfile.levels.length > 2) {
         const yTop = priceY(volumeProfile.vah);
         const yBot = priceY(volumeProfile.val) + rowH;
         ctx.fillStyle = withAlpha(pocColor, 0.05);
@@ -375,35 +324,18 @@ export default function FootprintChart() {
 
       // ── Grid: small boxes aligned to the price ladder ──
       if (ind.backgroundGrid) {
-        const box = rowH >= 8 ? rowH : Math.max(8, rowH * Math.ceil(8 / Math.max(rowH, 0.5)));
-        ctx.strokeStyle = p.grid;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        if (rowH >= 8) {
-          for (let r = viewFirstRow; r <= viewLastRow + 1; r++) {
-            const y = Math.round(plotT + r * rowH - view.scrollY) + 0.5;
-            if (y < plotT - 1 || y > plotB + 1) continue;
-            ctx.moveTo(plotL, y);
-            ctx.lineTo(plotR, y);
-          }
-        } else {
-          const yOff = ((view.scrollY % box) + box) % box;
-          for (let y = plotT - yOff; y <= plotB + 1; y += box) {
-            const yy = Math.round(y) + 0.5;
-            if (yy < plotT - 1 || yy > plotB + 1) continue;
-            ctx.moveTo(plotL, yy);
-            ctx.lineTo(plotR, yy);
-          }
-        }
-        const originX = colX(allCandles.length);
-        const firstX = originX - Math.ceil((originX - plotL) / box) * box;
-        for (let x = firstX; x <= plotR + 1; x += box) {
-          if (x < plotL - 1) continue;
-          const xx = Math.round(x) + 0.5;
-          ctx.moveTo(xx, plotT);
-          ctx.lineTo(xx, plotB);
-        }
-        ctx.stroke();
+        drawChartGrid(ctx, {
+          plotL,
+          plotR,
+          plotT,
+          plotB,
+          rowH,
+          scrollY: view.scrollY,
+          viewFirstRow,
+          viewLastRow,
+          originX: colX(allCandles.length),
+          p,
+        });
       }
 
       // ── Candle columns ──
@@ -413,66 +345,68 @@ export default function FootprintChart() {
       ctx.font = monoFont(fontSize);
       ctx.textBaseline = "middle";
 
-      for (let ci = startIndex; ci < allCandles.length; ci++) {
-        const candle = allCandles[ci];
-        const x = colX(ci);
-        if (x > plotR) break;
-        if (x + colW < plotL) continue;
-        if (candle.ohlcOnly || candle.tradeCount === 0) continue;
+      if (!isCandleChart) {
+        for (let ci = startIndex; ci < allCandles.length; ci++) {
+          const candle = allCandles[ci];
+          const x = colX(ci);
+          if (x > plotR) break;
+          if (x + colW < plotL) continue;
+          if (candle.ohlcOnly || candle.tradeCount === 0) continue;
 
-        // Per-candle Value Area shading behind the footprint ladder, with configurable border on top.
-        const showVaFill = candleVa.enabled && candleVa.opacity > 0;
-        const showVaBorder = candleVa.enabled && candleVa.borderStyle !== "none" && candleVa.borderOpacity > 0;
-        const va = showVaFill || showVaBorder ? computeCandleValueArea(candle, candleVa.pct) : null;
-        const vaColor = va ? resolveCandleVaColor(candle, candleVa, p, pocColor) : pocColor;
-        const vaX = x + (colW >= 12 ? 2 : 0);
-        const vaW = Math.max(1, colW - (colW >= 12 ? 4 : 0));
-        if (va && showVaFill) {
-          const yTop = priceY(va.vah);
-          const yBot = priceY(va.val) + rowH;
-          if (yBot >= plotT && yTop <= plotB) {
-            ctx.fillStyle = withAlpha(vaColor, candleVa.opacity);
-            ctx.fillRect(vaX, yTop, vaW, Math.max(1, yBot - yTop));
+          // Per-candle Value Area shading behind the footprint ladder, with configurable border on top.
+          const showVaFill = candleVa.enabled && candleVa.opacity > 0;
+          const showVaBorder = candleVa.enabled && candleVa.borderStyle !== "none" && candleVa.borderOpacity > 0;
+          const va = showVaFill || showVaBorder ? computeCandleValueArea(candle, candleVa.pct) : null;
+          const vaColor = va ? resolveCandleVaColor(candle, candleVa, p, pocColor) : pocColor;
+          const vaX = x + (colW >= 12 ? 2 : 0);
+          const vaW = Math.max(1, colW - (colW >= 12 ? 4 : 0));
+          if (va && showVaFill) {
+            const yTop = priceY(va.vah);
+            const yBot = priceY(va.val) + rowH;
+            if (yBot >= plotT && yTop <= plotB) {
+              ctx.fillStyle = withAlpha(vaColor, candleVa.opacity);
+              ctx.fillRect(vaX, yTop, vaW, Math.max(1, yBot - yTop));
+            }
           }
-        }
 
-        drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, imbOpt, tick, pocColor, false);
+          drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, imbOpt, tick, pocColor, false);
 
-        if (va && showVaBorder) {
-          const yTop = priceY(va.vah);
-          const yBot = priceY(va.val) + rowH;
-          if (yBot >= plotT && yTop <= plotB) {
-            const borderColor = resolveCandleVaBorderColor(candle, candleVa, vaColor, p);
-            const lw = candleVa.borderWidth;
-            const half = lw / 2;
-            ctx.strokeStyle = withAlpha(borderColor, candleVa.borderOpacity);
-            ctx.lineWidth = lw;
-            ctx.setLineDash(
-              candleVa.borderStyle === "dashed"
-                ? [5, 3]
-                : candleVa.borderStyle === "dotted"
-                  ? [1.5, 2.5]
-                  : []
-            );
-            ctx.strokeRect(
-              vaX + half,
-              yTop + half,
-              Math.max(0, vaW - lw),
-              Math.max(0, yBot - yTop - lw)
-            );
-            ctx.setLineDash([]);
+          if (va && showVaBorder) {
+            const yTop = priceY(va.vah);
+            const yBot = priceY(va.val) + rowH;
+            if (yBot >= plotT && yTop <= plotB) {
+              const borderColor = resolveCandleVaBorderColor(candle, candleVa, vaColor, p);
+              const lw = candleVa.borderWidth;
+              const half = lw / 2;
+              ctx.strokeStyle = withAlpha(borderColor, candleVa.borderOpacity);
+              ctx.lineWidth = lw;
+              ctx.setLineDash(
+                candleVa.borderStyle === "dashed"
+                  ? [5, 3]
+                  : candleVa.borderStyle === "dotted"
+                    ? [1.5, 2.5]
+                    : []
+              );
+              ctx.strokeRect(
+                vaX + half,
+                yTop + half,
+                Math.max(0, vaW - lw),
+                Math.max(0, yBot - yTop - lw)
+              );
+              ctx.setLineDash([]);
+            }
           }
-        }
 
-        // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
-        if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
-          for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, imbOpt, tick)) {
-            const yTop = priceY(stack.end);
-            const yBot = priceY(stack.start) + rowH;
-            ctx.fillStyle = stack.dir === "buy" ? (imbOpt.buyColor ?? p.buy) : (imbOpt.sellColor ?? p.sell);
-            ctx.beginPath();
-            ctx.roundRect(x + colW - 4.5, yTop + 1, 3, Math.max(1, yBot - yTop - 2), 1.5);
-            ctx.fill();
+          // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
+          if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
+            for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, imbOpt, tick)) {
+              const yTop = priceY(stack.end);
+              const yBot = priceY(stack.start) + rowH;
+              ctx.fillStyle = stack.dir === "buy" ? (imbOpt.buyColor ?? p.buy) : (imbOpt.sellColor ?? p.sell);
+              ctx.beginPath();
+              ctx.roundRect(x + colW - 4.5, yTop + 1, 3, Math.max(1, yBot - yTop - 2), 1.5);
+              ctx.fill();
+            }
           }
         }
       }
@@ -480,7 +414,7 @@ export default function FootprintChart() {
       // Support (buy) and resistance (sell) zones from stacked imbalances.
       // Each rectangle starts at the vertical middle of its origin candle,
       // on the right side, and runs forward until a later candle trades through it.
-      if (ind.supportResistance) {
+      if (!isCandleChart && ind.supportResistance) {
         const zones = stackedZones(allCandles, ind.imbalanceRatio, ind.stackedLevels, imbOpt, tick);
         // Draw completed/broken and overlapped zones first so fresh active zones stay crisp on top.
         const drawZone = (zone: (typeof zones)[number]) => {
@@ -540,16 +474,16 @@ export default function FootprintChart() {
 
       // ── Session POC / VAH / VAL / high / low lines ──
       const sessionLines: [number, string, number][] = [];
-      if (volumeProfile && volumeProfile.levels.length > 2) {
+      if (!isCandleChart && volumeProfile && volumeProfile.levels.length > 2) {
         if (ind.sessionPoc) sessionLines.push([volumeProfile.poc, pocColor, 0.85]);
         if (ind.valueArea) sessionLines.push([volumeProfile.vah, pocColor, 0.4], [volumeProfile.val, pocColor, 0.4]);
       }
-      if (ind.sessionHighLow && session) {
+      if (!isCandleChart && ind.sessionHighLow && session) {
         sessionLines.push([session.high, p.textSecondary, 0.45], [session.low, p.textSecondary, 0.45]);
       }
       // Prior sessions: long dashes for yesterday, fine dots for naked POCs.
       const priorLines: [number, string, number[]][] = [];
-      if (ind.priorDay && prior.previous) {
+      if (!isCandleChart && ind.priorDay && prior.previous) {
         priorLines.push(
           [prior.previous.poc, withAlpha(pocColor, 0.6), [10, 5]],
           [prior.previous.vah, withAlpha(pocColor, 0.32), [10, 5]],
@@ -557,7 +491,7 @@ export default function FootprintChart() {
           [prior.previous.vwap, withAlpha(vwapColor, 0.5), [10, 5]]
         );
       }
-      if (ind.nakedPocs) for (const day of prior.naked) priorLines.push([day.poc, withAlpha(pocColor, 0.5), [1.5, 3]]);
+      if (!isCandleChart && ind.nakedPocs) for (const day of prior.naked) priorLines.push([day.poc, withAlpha(pocColor, 0.5), [1.5, 3]]);
       for (const [price, color, dash] of priorLines) {
         const y = Math.round(priceY(price) + rowH / 2) + 0.5;
         if (y < plotT || y > plotB) continue;
@@ -599,7 +533,7 @@ export default function FootprintChart() {
         }
         return started;
       };
-      if (ind.vwap && ind.vwapBands) {
+      if (!isCandleChart && ind.vwap && ind.vwapBands) {
         ctx.lineWidth = 1;
         for (const k of [2, 1, -1, -2]) {
           ctx.strokeStyle = withAlpha(vwapColor, Math.abs(k) === 1 ? 0.55 : 0.32);
@@ -608,7 +542,7 @@ export default function FootprintChart() {
         }
         ctx.setLineDash([]);
       }
-      if (ind.vwap) {
+      if (!isCandleChart && ind.vwap) {
         ctx.strokeStyle = vwapColor;
         ctx.lineWidth = 1.75;
         if (vwapPath(0)) ctx.stroke();
@@ -661,7 +595,7 @@ export default function FootprintChart() {
         return age > maxAgeMs - fadeWindow ? Math.max(0, (maxAgeMs - age) / fadeWindow) : 1;
       };
 
-      if (ind.bigTrades && bigTrades.length) {
+      if (!isCandleChart && ind.bigTrades && bigTrades.length) {
         const maxAgeMs = ind.bigTradeMaxAgeSec > 0 ? ind.bigTradeMaxAgeSec * 1000 : 0;
         const { visible, max } = collect(
           bigTrades,
@@ -684,7 +618,7 @@ export default function FootprintChart() {
         }
       }
 
-      if (ind.liquidations && marketType === "perpetual" && liquidations.length) {
+      if (!isCandleChart && ind.liquidations && marketType === "perpetual" && liquidations.length) {
         const longMaxAgeMs = ind.longLiquidationMaxAgeSec > 0 ? ind.longLiquidationMaxAgeSec * 1000 : 0;
         const shortMaxAgeMs = ind.shortLiquidationMaxAgeSec > 0 ? ind.shortLiquidationMaxAgeSec * 1000 : 0;
         const maxAgeOf = (side: "long" | "short") => (side === "long" ? longMaxAgeMs : shortMaxAgeMs);
@@ -711,7 +645,7 @@ export default function FootprintChart() {
       // Venue badges go on top of the bubbles, so none is hidden by a later one.
       // Only useful when several venues are aggregated; crowded candles badge
       // liquidations and the largest prints without overlapping.
-      if (ind.venueBadges && selectedVenues.length > 1) {
+      if (!isCandleChart && ind.venueBadges && selectedVenues.length > 1) {
         for (const bubble of selectBadged(bubbles, (b) => (b.kind === "trade" ? b.trade.venue : b.liq.venue))) {
           const venue = bubble.kind === "trade" ? bubble.trade.venue : bubble.liq.venue;
           bubble.badge = drawVenueBadge(ctx, venue, bubble.x, bubble.y, bubble.r, p);
@@ -722,7 +656,7 @@ export default function FootprintChart() {
       // ── Absorption and iceberg markers ──
       // Absorption: an outlined band across the candle at the level that held.
       // Iceberg: an ice-blue diamond at the refilling level and time.
-      if ((ind.absorption || ind.icebergs) && microEvents.length) {
+      if (!isCandleChart && (ind.absorption || ind.icebergs) && microEvents.length) {
         const hits: MicroHit[] = [];
         for (let i = microEvents.length - 1; i >= 0 && hits.length < MAX_BUBBLES; i--) {
           const ev = microEvents[i];
@@ -786,9 +720,8 @@ export default function FootprintChart() {
         microRef.current = hits;
       }
 
-      // Draw the candlestick after cluster cells and S/R zones so OHLC stays
-      // visible in Cluster the same way it does in Profile.
-      if (ind.ohlcStrip) {
+      // Draw full candlesticks in Candles-only view, or the OHLC strip after cluster cells and S/R zones.
+      if (isCandleChart || ind.ohlcStrip) {
         for (let ci = startIndex; ci < allCandles.length; ci++) {
           const candle = allCandles[ci];
           const x = colX(ci);
@@ -796,25 +729,18 @@ export default function FootprintChart() {
           if (x + colW < plotL) continue;
           if (!candle.ohlcOnly && candle.tradeCount === 0) continue;
           if (candle.ohlcOnly && !(candle.open > 0)) continue;
-          drawOhlcStrip(ctx, candle, x, colW, rowH, priceY, mode, p);
+          if (isCandleChart) drawCandlestick(ctx, candle, x, colW, rowH, priceY, p, candleStyle);
+          else drawOhlcStrip(ctx, candle, x, colW, rowH, priceY, mode, p, candleStyle);
         }
       }
 
       // ── Last price line ──
       const lastY = priceY(lastPrice) + rowH / 2;
       const up = lastPrice >= (allCandles[allCandles.length - 1].open || lastPrice);
-      if (ind.lastPrice) {
-        ctx.strokeStyle = withAlpha(up ? p.buy : p.sell, 0.8);
-        ctx.setLineDash([2, 3]);
-        ctx.beginPath();
-        ctx.moveTo(plotL, Math.round(lastY) + 0.5);
-        ctx.lineTo(plotR, Math.round(lastY) + 0.5);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
+      if (ind.lastPrice) drawLastPriceLine(ctx, plotL, plotR, lastY, up, p);
 
       // ── Per-candle Delta / Cum Δ above and Total Sell / Buy below (Cluster & Profile) ──
-      if (ind.candleFooter) {
+      if (!isCandleChart && ind.candleFooter) {
         const { labelFont, valueFont } = candleFooterFonts(colW, ind);
         const topReserve = ind.deltaChange ? scaledFont(colW * 0.14, 8, 16, ind) + 8 : 0;
         for (let ci = startIndex; ci < allCandles.length; ci++) {
@@ -830,20 +756,10 @@ export default function FootprintChart() {
       // ── Crosshair lines ──
       const mouse = mouseRef.current;
       const inPlot = mouse && mouse.x >= plotL && mouse.x <= plotR && mouse.y >= plotT && mouse.y <= plotB && !dragRef.current;
-      if (inPlot && mouse) {
-        ctx.strokeStyle = withAlpha(p.textSecondary, 0.45);
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(plotL, Math.round(mouse.y) + 0.5);
-        ctx.lineTo(plotR, Math.round(mouse.y) + 0.5);
-        ctx.moveTo(Math.round(mouse.x) + 0.5, plotT);
-        ctx.lineTo(Math.round(mouse.x) + 0.5, plotB);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
+      if (inPlot && mouse) drawCrosshair(ctx, mouse, plotL, plotR, plotT, plotB, p);
 
-      // Change in delta sits at the top-middle of every candle.
-      if (ind.deltaChange) {
+      // Change in delta sits at the top-middle of every candle (footprint views only).
+      if (!isCandleChart && ind.deltaChange) {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         const deltaFont = scaledFont(colW * 0.14, 8, 16, ind);
@@ -872,49 +788,27 @@ export default function FootprintChart() {
       }
       ctx.restore();
 
-      // ── Time header ──
-      ctx.fillStyle = p.bgPanel;
-      ctx.fillRect(plotL, 0, plotW, HEADER_H);
-      if ((dragRef.current?.kind ?? zoneRef.current) === "time") {
-        ctx.fillStyle = withAlpha(p.text, 0.035);
-        ctx.fillRect(plotL, 0, plotW, HEADER_H);
-        if (summaryH) ctx.fillRect(plotL, plotB, plotW, summaryH);
-      }
-      ctx.fillStyle = p.borderMuted;
-      ctx.fillRect(plotL, HEADER_H - 1, plotW, 1);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(plotL, 0, plotW, H);
-      ctx.clip();
-      const timeFont = scaledFont(colW * 0.09, 8, 13, ind);
-      const summaryFont = scaledFont(colW * 0.095, 8, 12, ind);
-      ctx.font = monoFont(timeFont, 500);
-      ctx.textAlign = "center";
-      const timeLabelEvery = Math.max(1, Math.ceil((timeFont * 4.8) / colW));
-      for (let ci = startIndex; ci < allCandles.length; ci++) {
-        const candle = allCandles[ci];
-        const x = colX(ci);
-        if (x > plotR) break;
-        if (x + colW < plotL) continue;
-        const live = !candle.complete && ci === allCandles.length - 1;
-        if (ind.summaryRows || ind.deltaChange) drawSummary(ctx, candle, allCandles[ci - 1], x, colW, plotB, p, ind, summaryFont);
-        // Narrow columns label every nth candle so times never collide; the
-        // live candle is always labelled.
-        if (!live && ci % timeLabelEvery) continue;
-        if (live) {
-          ctx.font = monoFont(timeFont, 700);
-          const pillW = ctx.measureText(formatCandleOpen(candle.openTime, timeframe)).width + 14;
-          ctx.fillStyle = p.accent;
-          ctx.beginPath();
-          ctx.roundRect(x + colW / 2 - pillW / 2, 3, pillW, HEADER_H - 6, 4);
-          ctx.fill();
-        } else if (timeLabelEvery > 1 && allCandles.length - 1 - ci < timeLabelEvery) continue;
-        ctx.fillStyle = live ? p.onAccent : p.textMuted;
-        ctx.font = monoFont(timeFont, live ? 700 : 500);
-        ctx.textAlign = "center"; // drawSummary right-aligns
-        ctx.fillText(formatCandleOpen(candle.openTime, timeframe), x + colW / 2, HEADER_H / 2 + 1);
-      }
-      ctx.restore();
+      // ── Time header (shared) + optional footprint summary rows ──
+      drawTimeAxisHeader(ctx, {
+        candles: allCandles,
+        startIndex,
+        colX,
+        colW,
+        plotL,
+        plotR,
+        plotW,
+        plotB,
+        H,
+        summaryH,
+        timeframe,
+        highlightTime: (dragRef.current?.kind ?? zoneRef.current) === "time",
+        ind,
+        p,
+        onColumnSummary:
+          !isCandleChart && (ind.summaryRows || ind.deltaChange)
+            ? (candle, prev, x, summaryFont) => drawSummary(ctx, candle, prev, x, colW, plotB, p, ind, summaryFont)
+            : undefined,
+      });
 
       // ── Summary labels (axis column) ──
       if (summaryH) {
@@ -931,139 +825,51 @@ export default function FootprintChart() {
       }
 
       // ── Attached session profile ──
-      if (showProfile) drawProfile(ctx, volumeProfile, profileW, plotT, plotB, summaryH, rowH, priceY, p, pocColor);
+      if (!isCandleChart && showProfile) drawProfile(ctx, volumeProfile, profileW, plotT, plotB, summaryH, rowH, priceY, p, pocColor);
 
-      // ── Price axis ── (lifts slightly on hover to show it can be dragged)
-      ctx.fillStyle = p.bgPanel;
-      ctx.fillRect(plotR, 0, AXIS_W, plotB);
-      const zone = dragRef.current?.kind ?? zoneRef.current;
-      if (zone === "price") {
-        ctx.fillStyle = withAlpha(p.text, 0.035);
-        ctx.fillRect(plotR, plotT, AXIS_W, plotB - plotT);
-      }
-      ctx.fillStyle = p.borderMuted;
-      ctx.fillRect(plotR, plotT, 1, plotB - plotT);
-      const axisFont = scaledFont(rowH * 0.55, 9, 14, ind);
-      const labelEvery = Math.max(1, Math.ceil((axisFont + 6) / rowH));
-      ctx.font = monoFont(axisFont);
-      ctx.textAlign = "right";
-      ctx.fillStyle = p.textMuted;
-      const axisFirst = viewFirstRow;
-      const axisLast = viewLastRow;
-      for (let r = axisFirst; r <= axisLast; r++) {
-        const price = maxPrice - r * tick;
-        if (price < 0) continue;
-        const index = Math.round(price / tick);
-        if (index % labelEvery) continue;
-        const y = plotT + r * rowH - view.scrollY + rowH / 2;
-        if (y < plotT + 6 || y > plotB - 6) continue;
-        ctx.fillText(formatPriceValue(price, decimals), W - 8, y + 1);
-      }
-
-      const tag = (price: number, color: string, label?: string, textColor = p.light ? "#ffffff" : p.bgBase) => {
-        const y = Math.round(priceY(price) + rowH / 2);
-        if (y < plotT || y > plotB) return;
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.roundRect(plotR + 4, y - 9, AXIS_W - 8, 18, 4);
-        ctx.fill();
-        ctx.fillStyle = textColor;
-        ctx.font = monoFont(axisFont, 700);
-        ctx.textAlign = "center";
-        ctx.fillText(formatPriceValue(price, decimals), plotR + AXIS_W / 2, y + 1);
-        if (label) {
-          // Small label pill just inside the plot, left of the axis.
-          ctx.font = monoFont(8, 700);
-          const w = ctx.measureText(label).width + 10;
-          ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.roundRect(plotR - w - 2, y - 7, w, 14, 3);
-          ctx.fill();
-          ctx.fillStyle = textColor;
-          ctx.fillText(label, plotR - w / 2 - 2, y + 1);
+      // ── Price axis (shared; order-flow tags passed only in footprint views) ──
+      const edgeTags: PriceAxisTag[] = [];
+      const extraTags: PriceAxisTag[] = [];
+      if (!isCandleChart) {
+        if (ind.nakedPocs) for (const day of prior.naked) edgeTags.push([day.poc, withAlpha(pocColor, 0.45), `nPOC ${shortDay(day.day)}`]);
+        if (ind.priorDay && prior.previous) {
+          edgeTags.push(
+            [prior.previous.vah, withAlpha(pocColor, 0.4), "pVAH"],
+            [prior.previous.val, withAlpha(pocColor, 0.4), "pVAL"],
+            [prior.previous.vwap, withAlpha(vwapColor, 0.55), "pVWAP"],
+            [prior.previous.poc, withAlpha(pocColor, 0.65), "pPOC"]
+          );
         }
-      };
-      // Prior-session levels: tagged on the axis when in view, otherwise pinned
-      // to the top or bottom edge with an arrow so they're never silently hidden.
-      const priorTags: [number, string, string][] = [];
-      if (ind.nakedPocs) for (const day of prior.naked) priorTags.push([day.poc, withAlpha(pocColor, 0.45), `nPOC ${shortDay(day.day)}`]);
-      if (ind.priorDay && prior.previous) {
-        priorTags.push(
-          [prior.previous.vah, withAlpha(pocColor, 0.4), "pVAH"],
-          [prior.previous.val, withAlpha(pocColor, 0.4), "pVAL"],
-          [prior.previous.vwap, withAlpha(vwapColor, 0.55), "pVWAP"],
-          [prior.previous.poc, withAlpha(pocColor, 0.65), "pPOC"]
-        );
+        if (ind.sessionPoc && volumeProfile && volumeProfile.levels.length > 2) extraTags.push([volumeProfile.poc, withAlpha(pocColor, 0.9), "POC"]);
+        if (ind.vwap && session) extraTags.push([session.vwap, withAlpha(vwapColor, 0.9), "VWAP"]);
       }
-      const above: [number, string, string][] = [];
-      const below: [number, string, string][] = [];
-      for (const item of priorTags) {
-        const y = Math.round(priceY(item[0]) + rowH / 2);
-        if (y < plotT) above.push(item);
-        else if (y > plotB) below.push(item);
-        else tag(...item);
-      }
-      const edge = (items: [number, string, string][], top: boolean) => {
-        // Nearest level closest to the plot.
-        items.sort((a, b) => (top ? a[0] - b[0] : b[0] - a[0]));
-        ctx.font = monoFont(9, 700);
-        ctx.textAlign = "center";
-        items.slice(0, 5).forEach(([price, color, label], i) => {
-          const text = `${top ? "▲" : "▼"} ${label} ${formatPriceValue(price, decimals)}`;
-          const w = ctx.measureText(text).width + 12;
-          const y = top ? plotT + 6 + i * 17 : plotB - 20 - i * 17;
-          ctx.fillStyle = withAlpha(p.bgPanel, 0.85);
-          ctx.beginPath();
-          ctx.roundRect(plotR - w - 4, y, w, 15, 4);
-          ctx.fill();
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-          ctx.fillStyle = p.textSecondary;
-          ctx.fillText(text, plotR - w / 2 - 4, y + 8);
-        });
-      };
-      edge(above, true);
-      edge(below, false);
-      if (ind.sessionPoc && volumeProfile && volumeProfile.levels.length > 2) tag(volumeProfile.poc, withAlpha(pocColor, 0.9), "POC");
-      if (ind.vwap && session) tag(session.vwap, withAlpha(vwapColor, 0.9), "VWAP");
-      const lastColor = up ? p.buy : p.sell;
-      const lastTextColor = p.light ? "#ffffff" : p.bgBase;
-      tag(lastPrice, lastColor);
-      // Time left in the open candle, under the last-price tag in the same colour.
-      const countdownY = Math.min(Math.max(Math.round(lastY) + 18, plotT + 8), plotB - 8);
-      ctx.fillStyle = p.bgPanel;
-      ctx.fillRect(plotR, countdownY - 9, AXIS_W, 18);
-      ctx.fillStyle = lastColor;
-      ctx.beginPath();
-      ctx.roundRect(plotR + 4, countdownY - 8, AXIS_W - 8, 16, 4);
-      ctx.fill();
-      ctx.fillStyle = lastTextColor;
-      ctx.font = monoFont(countdown.length > 8 ? 8 : 9, 700);
-      ctx.textAlign = "center";
-      ctx.fillText(countdown, plotR + AXIS_W / 2, countdownY + 0.5);
-
-      if (inPlot && mouse) {
-        const price = yPrice(mouse.y);
-        ctx.fillStyle = p.text;
-        ctx.beginPath();
-        ctx.roundRect(plotR + 4, mouse.y - 9, AXIS_W - 8, 18, 4);
-        ctx.fill();
-        ctx.fillStyle = p.bgBase;
-        ctx.font = monoFont(axisFont, 700);
-        ctx.textAlign = "center";
-        ctx.fillText(formatPriceValue(price, decimals), plotR + AXIS_W / 2, mouse.y + 1);
-      }
-
-      // ── Corner (axis header) ──
-      ctx.fillStyle = p.bgPanel;
-      ctx.fillRect(plotR, 0, AXIS_W, HEADER_H);
-      ctx.fillStyle = p.textMuted;
-      ctx.font = monoFont(9, 600);
-      ctx.textAlign = "center";
-      ctx.fillText(`TICK ${formatPriceValue(tick, priceDecimals(tick))}`, plotR + AXIS_W / 2, HEADER_H / 2 + 1);
+      drawPriceAxis(ctx, {
+        W,
+        plotR,
+        plotT,
+        plotB,
+        maxPrice,
+        tick,
+        decimals,
+        rowH,
+        scrollY: view.scrollY,
+        viewFirstRow,
+        viewLastRow,
+        priceY,
+        yPrice,
+        lastPrice,
+        lastY,
+        up,
+        countdown,
+        highlightPrice: (dragRef.current?.kind ?? zoneRef.current) === "price",
+        mouse: inPlot && mouse ? mouse : null,
+        ind,
+        p,
+        edgeTags,
+        extraTags,
+      });
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1554,39 +1360,38 @@ export default function FootprintChart() {
             </>
           )}
           <span className={`candle-countdown ${countdownTone}`} title="Time left in the current candle">{countdown}</span>
-          <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
-          <Button
-            className="chip is-active"
-            aria-label={cellView === "cluster" ? "Cluster view. Click for Profile." : "Profile view. Click for Cluster."}
-            title={cellView === "cluster" ? "Cluster view: equal-width cells. Click for Profile." : "Profile view: histogram width follows volume. Click for Cluster."}
-            onClick={() => setCellView(cellView === "cluster" ? "profile" : "cluster")}
-          >
-            {cellView === "cluster" ? "Cluster" : "Profile"}
-          </Button>
+          {cellView !== "candle" && (
+            <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
+          )}
+          <Segmented size="xs" value={cellView} options={VIEWS} onChange={setCellView} ariaLabel="Chart view" />
           <span className="actions-divider" />
-          <IndicatorsMenu />
+          {cellView !== "candle" && <IndicatorsMenu />}
           <ChartSettingsMenu />
-          <Button
-            className={`chip ${showProfile ? "is-active" : ""}`}
-            onClick={() => setPanelVisible("volumeProfile", !showProfile)}
-            title="Session volume profile attached to the price ladder"
-          >
-            Session
-          </Button>
-          <Button
-            className={`chip ${showHeatmap ? "is-active" : ""}`}
-            onClick={() => setHeatmapVisible("tradedVolume", !showHeatmap)}
-            title="Traded-volume heatmap by price (executed volume, not resting liquidity)"
-          >
-            Heatmap
-          </Button>
-          <Button
-            className={`chip ${showLiquidity ? "is-active" : ""}`}
-            onClick={() => setHeatmapVisible("restingLiquidity", !showLiquidity)}
-            title="Resting-liquidity heatmap: order-book depth over time, summed across the selected venues"
-          >
-            Liquidity
-          </Button>
+          {cellView !== "candle" && (
+            <>
+              <Button
+                className={`chip ${showProfile ? "is-active" : ""}`}
+                onClick={() => setPanelVisible("volumeProfile", !showProfile)}
+                title="Session volume profile attached to the price ladder"
+              >
+                Session
+              </Button>
+              <Button
+                className={`chip ${showHeatmap ? "is-active" : ""}`}
+                onClick={() => setHeatmapVisible("tradedVolume", !showHeatmap)}
+                title="Traded-volume heatmap by price (executed volume, not resting liquidity)"
+              >
+                Heatmap
+              </Button>
+              <Button
+                className={`chip ${showLiquidity ? "is-active" : ""}`}
+                onClick={() => setHeatmapVisible("restingLiquidity", !showLiquidity)}
+                title="Resting-liquidity heatmap: order-book depth over time, summed across the selected venues"
+              >
+                Liquidity
+              </Button>
+            </>
+          )}
           <Button className="chip" onClick={resetView} title="Follow the live candle and last price (double-click chart)">
             ⟲ Live
           </Button>
@@ -1603,36 +1408,42 @@ export default function FootprintChart() {
       }
       footer={
         <div className="footprint-legend">
-          {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}
-          {(ind.sessionPoc || ind.valueArea) && <span><i className="lg" style={{ background: ind.pocColor ?? "var(--poc)" }} />POC / VA {Math.round(ind.valueAreaPct * 100)}%</span>}
-          {candleVa.enabled && (
-            candleVa.colorMode === "custom"
-              ? <span><i className="lg" style={{ background: candleVa.color ?? ind.pocColor ?? "var(--poc)", opacity: Math.max(0.25, Math.min(1, candleVa.opacity + 0.35)) }} />Candle VA {candleVa.pct}%</span>
-              : <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Candle VA {candleVa.pct}% ({candleVa.colorMode})</span>
-          )}
-          {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
-          {ind.supportResistance && <span><i className="lg lg-stack-buy" style={(srStyle.supportColor ?? imbOpt.buyColor) ? { background: srStyle.supportColor ?? imbOpt.buyColor ?? undefined } : undefined} /><i className="lg lg-stack-sell" style={(srStyle.resistanceColor ?? imbOpt.sellColor) ? { background: srStyle.resistanceColor ?? imbOpt.sellColor ?? undefined } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
-          {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
-          {(ind.absorption || ind.icebergs) && (
-            <span>
-              {ind.absorption && <><i className="lg lg-abs" />Absorption {Math.round(absorption.windowMs / 1000)}s ≥{absorption.minRatio}×{ind.absorptionMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.absorptionMaxAgeSec)}` : ""} </>}
-              {ind.icebergs && <><i className="lg lg-ice" />Iceberg{ind.icebergMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.icebergMaxAgeSec)}` : ""}</>}
-            </span>
-          )}
-          {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
-          {ind.bigTrades && (
-            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.bigTradeMaxAgeSec)}` : ""}</span>
-          )}
-          {ind.liquidations && marketType === "perpetual" && (
-            <span>
-              <i className="lg lg-liq" style={{ background: "var(--sell)" }} />
-              <i className="lg lg-liq" style={{ background: "var(--buy)" }} />
-              Liquidations long / short
-              {(ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0) &&
-                (ind.longLiquidationMaxAgeSec === ind.shortLiquidationMaxAgeSec
-                  ? ` · ${formatBubbleAge(ind.longLiquidationMaxAgeSec)}`
-                  : ` · L:${formatBubbleAge(ind.longLiquidationMaxAgeSec)} S:${formatBubbleAge(ind.shortLiquidationMaxAgeSec)}`)}
-            </span>
+          {cellView === "candle" ? (
+            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Candlestick chart</span>
+          ) : (
+            <>
+              {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}
+              {(ind.sessionPoc || ind.valueArea) && <span><i className="lg" style={{ background: ind.pocColor ?? "var(--poc)" }} />POC / VA {Math.round(ind.valueAreaPct * 100)}%</span>}
+              {candleVa.enabled && (
+                candleVa.colorMode === "custom"
+                  ? <span><i className="lg" style={{ background: candleVa.color ?? ind.pocColor ?? "var(--poc)", opacity: Math.max(0.25, Math.min(1, candleVa.opacity + 0.35)) }} />Candle VA {candleVa.pct}%</span>
+                  : <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Candle VA {candleVa.pct}% ({candleVa.colorMode})</span>
+              )}
+              {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
+              {ind.supportResistance && <span><i className="lg lg-stack-buy" style={(srStyle.supportColor ?? imbOpt.buyColor) ? { background: srStyle.supportColor ?? imbOpt.buyColor ?? undefined } : undefined} /><i className="lg lg-stack-sell" style={(srStyle.resistanceColor ?? imbOpt.sellColor) ? { background: srStyle.resistanceColor ?? imbOpt.sellColor ?? undefined } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
+              {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
+              {(ind.absorption || ind.icebergs) && (
+                <span>
+                  {ind.absorption && <><i className="lg lg-abs" />Absorption {Math.round(absorption.windowMs / 1000)}s ≥{absorption.minRatio}×{ind.absorptionMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.absorptionMaxAgeSec)}` : ""} </>}
+                  {ind.icebergs && <><i className="lg lg-ice" />Iceberg{ind.icebergMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.icebergMaxAgeSec)}` : ""}</>}
+                </span>
+              )}
+              {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
+              {ind.bigTrades && (
+                <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.bigTradeMaxAgeSec)}` : ""}</span>
+              )}
+              {ind.liquidations && marketType === "perpetual" && (
+                <span>
+                  <i className="lg lg-liq" style={{ background: "var(--sell)" }} />
+                  <i className="lg lg-liq" style={{ background: "var(--buy)" }} />
+                  Liquidations long / short
+                  {(ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0) &&
+                    (ind.longLiquidationMaxAgeSec === ind.shortLiquidationMaxAgeSec
+                      ? ` · ${formatBubbleAge(ind.longLiquidationMaxAgeSec)}`
+                      : ` · L:${formatBubbleAge(ind.longLiquidationMaxAgeSec)} S:${formatBubbleAge(ind.shortLiquidationMaxAgeSec)}`)}
+                </span>
+              )}
+            </>
           )}
           <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
         </div>
@@ -1864,34 +1675,6 @@ function drawCandleColumn(
   }
 
   if (drawStrip && ind.ohlcStrip) drawOhlcStrip(ctx, candle, x, colW, rowH, priceY, mode, p);
-}
-
-/** Candlestick OHLC. Cluster and Profile use the same strip: centred in Bid × Ask, left otherwise. */
-function drawOhlcStrip(
-  ctx: CanvasRenderingContext2D,
-  candle: FootprintCandle,
-  x: number,
-  colW: number,
-  rowH: number,
-  priceY: (price: number) => number,
-  mode: FootprintMode,
-  p: Palette
-) {
-  if (colW < 6 || !Number.isFinite(candle.high) || !Number.isFinite(candle.low)) return;
-  const centered = mode === "bidask";
-  const color = candle.close >= candle.open ? p.buy : p.sell;
-  const bodyW = Math.min(centered ? 3 : STRIP_W, Math.max(1, colW - 1));
-  const cx = centered ? x + colW / 2 : x + 1 + bodyW / 2;
-  const yHigh = priceY(candle.high);
-  const yLow = priceY(candle.low) + rowH;
-  ctx.fillStyle = withAlpha(color, centered ? 0.9 : 0.55);
-  ctx.fillRect(cx - 0.5, yHigh, 1, Math.max(1, yLow - yHigh));
-  const yOpen = priceY(candle.open) + rowH / 2;
-  const yClose = priceY(candle.close) + rowH / 2;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(cx - bodyW / 2, Math.min(yOpen, yClose) - 1, bodyW, Math.max(3, Math.abs(yClose - yOpen) + 2), 1);
-  ctx.fill();
 }
 
 function candleBuySell(candle: FootprintCandle): { buy: number; sell: number } {

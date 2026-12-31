@@ -6,6 +6,13 @@ import type { SurfaceKind } from "@/lib/engine/surfaces";
 import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
 import { DEFAULT_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
 import {
+  DEFAULT_CANDLE_STYLE,
+  clampCandleWidthPct,
+  sameCandleStyle,
+  sanitizeCandleStyle,
+  type CandlestickStyle,
+} from "@/lib/engine/candleStyle";
+import {
   DEFAULT_ABSORPTION,
   clampAbsorptionField,
   sameAbsorptionOptions,
@@ -68,7 +75,7 @@ export const PROFILE_PANELS: Record<ToolProfile, PanelVisibility> = {
 
 export type FootprintMode = "bidask" | "delta" | "deltachange" | "volume";
 /** Cluster: equal-width cells. Profile: cell width follows volume, as a histogram inside the candle. */
-export type FootprintView = "cluster" | "profile";
+export type FootprintView = "cluster" | "profile" | "candle";
 export type ChartTextSize = "small" | "medium" | "large";
 export const TEXT_MIN_SIZES = [6, 7, 8, 9] as const;
 export const TEXT_MAX_SIZES = [14, 18, 22, 28] as const;
@@ -288,6 +295,7 @@ export interface ScriptSettings {
   imbalance: ImbalanceOptions;
   supportResistanceStyle: SupportResistanceStyle;
   candleValueArea: CandleValueAreaOptions;
+  candleStyle: CandlestickStyle;
   historyCandles: HistoryCandleLimit;
 }
 
@@ -306,6 +314,7 @@ function defaultScriptSettings(): ScriptSettings {
     imbalance: { ...DEFAULT_IMBALANCE },
     supportResistanceStyle: { ...DEFAULT_SR_STYLE },
     candleValueArea: { ...DEFAULT_CANDLE_VA },
+    candleStyle: { ...DEFAULT_CANDLE_STYLE },
     historyCandles: DEFAULT_CHART_CANDLES,
   };
 }
@@ -318,6 +327,7 @@ function sanitizeScriptSettings(saved: unknown): ScriptSettings {
     imbalance: sanitizeImbalance(raw.imbalance),
     supportResistanceStyle: sanitizeSupportResistanceStyle(raw.supportResistanceStyle),
     candleValueArea: sanitizeCandleVa(raw.candleValueArea),
+    candleStyle: sanitizeCandleStyle(raw.candleStyle),
     historyCandles: sanitizeHistoryCandles(raw.historyCandles),
   };
 }
@@ -329,6 +339,7 @@ function sameScriptSettings(a: ScriptSettings, b: ScriptSettings): boolean {
     sameImbalanceOptions(a.imbalance, b.imbalance) &&
     sameSupportResistanceStyle(a.supportResistanceStyle, b.supportResistanceStyle) &&
     sameCandleVaOptions(a.candleValueArea, b.candleValueArea) &&
+    sameCandleStyle(a.candleStyle, b.candleStyle) &&
     (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).every(
       (key) => a.indicators[key] === b.indicators[key]
     )
@@ -362,6 +373,7 @@ function withScriptSnapshot(
     imbalance: patch.imbalance ?? state.imbalance,
     supportResistanceStyle: patch.supportResistanceStyle ?? state.supportResistanceStyle,
     candleValueArea: patch.candleValueArea ?? state.candleValueArea,
+    candleStyle: patch.candleStyle ?? state.candleStyle,
     historyCandles: patch.historyCandles ?? state.historyCandles,
   };
   const nextDefaults = updateDefaults ? next : state.scriptDefaults;
@@ -414,6 +426,8 @@ export interface UIStore {
   supportResistanceStyle: SupportResistanceStyle;
   /** Per-candle Value Area toggle, percentage (default 70%), colour, and opacity. */
   candleValueArea: CandleValueAreaOptions;
+  /** Candlestick colours, wicks, hollow bullish toggle, and body width. */
+  candleStyle: CandlestickStyle;
   /** Symbol ("script") whose Order Flow, Imbalance, Absorption, and Chart settings are currently active. */
   activeScript: string;
   /** Last symbol the user viewed, restored on browser refresh when compatible with the exchange. */
@@ -441,6 +455,8 @@ export interface UIStore {
   resetSupportResistanceStyle: () => void;
   setCandleValueArea: <K extends keyof CandleValueAreaOptions>(key: K, value: CandleValueAreaOptions[K]) => void;
   resetCandleValueArea: () => void;
+  setCandleStyle: <K extends keyof CandlestickStyle>(key: K, value: CandlestickStyle[K]) => void;
+  resetCandleStyle: () => void;
   setToolProfile: (profile: ToolProfile) => void;
   setPanelVisible: (panel: keyof PanelVisibility, visible: boolean) => void;
   setTheme: (theme: Theme) => void;
@@ -539,6 +555,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       imbalance: saved.imbalance,
       supportResistanceStyle: saved.supportResistanceStyle,
       candleValueArea: saved.candleValueArea,
+      candleStyle: saved.candleStyle,
       historyCandles: saved.historyCandles,
     });
     if (!sameScriptSettings(legacy, defaultScriptSettings())) {
@@ -559,7 +576,10 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       saved.footprintMode === "delta" || saved.footprintMode === "deltachange" || saved.footprintMode === "volume"
         ? saved.footprintMode
         : "bidask",
-    footprintView: saved.footprintView === "profile" ? "profile" : "cluster",
+    footprintView:
+      saved.footprintView === "profile" || saved.footprintView === "candle"
+        ? saved.footprintView
+        : "cluster",
     defaultVenue: defaults.venue,
     defaultMarketType: defaults.marketType,
     activeScript,
@@ -571,6 +591,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     imbalance: active.imbalance,
     supportResistanceStyle: active.supportResistanceStyle,
     candleValueArea: active.candleValueArea,
+    candleStyle: active.candleStyle,
     historyCandles: active.historyCandles,
   };
 }
@@ -607,6 +628,7 @@ export const useUIStore = create<UIStore>()(
         imbalance: DEFAULT_IMBALANCE,
         supportResistanceStyle: DEFAULT_SR_STYLE,
         candleValueArea: DEFAULT_CANDLE_VA,
+        candleStyle: DEFAULT_CANDLE_STYLE,
         activeScript: DEFAULT_SCRIPT_KEY,
         lastSymbol: null,
         scriptDefaults: defaultScriptSettings(),
@@ -628,6 +650,7 @@ export const useUIStore = create<UIStore>()(
                 imbalance: state.imbalance,
                 supportResistanceStyle: state.supportResistanceStyle,
                 candleValueArea: state.candleValueArea,
+                candleStyle: state.candleStyle,
                 historyCandles: state.historyCandles,
               })
             ) {
@@ -698,6 +721,7 @@ export const useUIStore = create<UIStore>()(
               state,
               {
                 indicators: next,
+                candleStyle: { ...DEFAULT_CANDLE_STYLE },
                 historyCandles: DEFAULT_CHART_CANDLES,
               },
               false
@@ -813,6 +837,21 @@ export const useUIStore = create<UIStore>()(
           }),
         resetCandleValueArea: () =>
           persistSet((state) => withScriptSnapshot(state, { candleValueArea: { ...DEFAULT_CANDLE_VA } })),
+        setCandleStyle: (key, value) =>
+          persistSet((state) => {
+            const next: CandlestickStyle = { ...state.candleStyle };
+            const hex = (v: unknown) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null);
+            if (key === "upColor") next.upColor = hex(value);
+            else if (key === "downColor") next.downColor = hex(value);
+            else if (key === "wickUpColor") next.wickUpColor = hex(value);
+            else if (key === "wickDownColor") next.wickDownColor = hex(value);
+            else if (key === "hollowBull") next.hollowBull = Boolean(value);
+            else if (key === "showWicks") next.showWicks = Boolean(value);
+            else if (key === "widthPct") next.widthPct = clampCandleWidthPct(value);
+            return withScriptSnapshot(state, { candleStyle: next });
+          }),
+        resetCandleStyle: () =>
+          persistSet((state) => withScriptSnapshot(state, { candleStyle: { ...DEFAULT_CANDLE_STYLE } })),
         setToolProfile: (toolProfile) => {
           const panels = PROFILE_PANELS[toolProfile];
           // The liquidity workspace shows resting depth; the others start without it.
@@ -870,6 +909,7 @@ export const useUIStore = create<UIStore>()(
         imbalance: state.imbalance,
         supportResistanceStyle: state.supportResistanceStyle,
         candleValueArea: state.candleValueArea,
+        candleStyle: state.candleStyle,
         activeScript: state.activeScript,
         lastSymbol: state.lastSymbol,
         scriptDefaults: state.scriptDefaults,

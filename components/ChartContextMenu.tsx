@@ -18,6 +18,7 @@ const MODES: { value: FootprintMode; label: string }[] = [
 const VIEWS: { value: FootprintView; label: string }[] = [
   { value: "cluster", label: "Cluster" },
   { value: "profile", label: "Profile" },
+  { value: "candle", label: "Candles" },
 ];
 
 const SETTING_GROUPS: { title: string; items: { key: keyof IndicatorSettings | "candleValueArea"; label: string }[] }[] = [
