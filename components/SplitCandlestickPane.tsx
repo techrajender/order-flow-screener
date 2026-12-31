@@ -22,6 +22,7 @@ import {
   HEADER_H,
   RIGHT_PAD,
   ROW_H,
+  SmoothViewAnimator,
   ZOOM_STEP,
   candleIndexAt,
   clampTo,
@@ -48,7 +49,13 @@ import { TIMEFRAME_OPTIONS, type Timeframe } from "@/lib/types/market";
  * Shares the exact same MarketSession (symbol, live stream, crosshair sync) with
  * zero duplicate WebSocket connections.
  */
-export default function SplitCandlestickPane() {
+export default function SplitCandlestickPane({
+  expanded = false,
+  onToggleExpand,
+}: {
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+}) {
   const symbol = useSessionStore((s) => s.symbol);
   const venue = useSessionStore((s) => s.venue);
   const marketType = useSessionStore((s) => s.marketType);
@@ -197,6 +204,12 @@ export default function SplitCandlestickPane() {
     maxScrollX: 0,
     ladderMax: Number.NaN,
   });
+  const animatorRef = useRef<SmoothViewAnimator | null>(null);
+  const getAnimator = useCallback(() => {
+    if (!animatorRef.current) animatorRef.current = new SmoothViewAnimator();
+    return animatorRef.current;
+  }, []);
+  const panVelRef = useRef<{ x: number; y: number; t: number; vx: number; vy: number } | null>(null);
   const mouseRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<ChartDragState | null>(null);
   const zoneRef = useRef<ChartZone>("pan");
@@ -243,6 +256,7 @@ export default function SplitCandlestickPane() {
           view.scrollY = fit.scrollY;
           view.ladderMax = maxPrice;
         }
+        animatorRef.current?.sync(view);
       }
 
       const { rowH, colW } = view;
@@ -348,6 +362,7 @@ export default function SplitCandlestickPane() {
         highlightTime: (dragRef.current?.kind ?? zoneRef.current) === "time",
         ind,
         p,
+        mouse: inPlot && chMouse ? chMouse : null,
       });
 
       drawPriceAxis(ctx, {
@@ -379,37 +394,10 @@ export default function SplitCandlestickPane() {
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
 
-  const zoomTimeAt = useCallback((factor: number, anchorX: number | null) => {
-    const view = viewRef.current;
-    const layout = layoutRef.current;
-    const prev = view.colW;
-    const next = clampTo(prev * factor, COL_W);
-    if (next === prev) return;
-    if (!layout || view.followX || anchorX == null) {
-      view.scrollX *= next / prev;
-      view.colW = next;
-      return;
-    }
-    const right = layout.plotR - (layout.rightPad ?? RIGHT_PAD);
-    const anchor = right + view.scrollX - anchorX;
-    view.colW = next;
-    view.scrollX = anchorX - right + anchor * (next / prev);
-  }, []);
-
-  const zoomPriceAt = useCallback((factor: number, anchorY: number | null) => {
-    const view = viewRef.current;
-    const layout = layoutRef.current;
-    const prev = view.rowH;
-    const next = clampTo(prev * factor, ROW_H);
-    if (next === prev) return;
-    if (!layout || anchorY == null) {
-      view.rowH = next;
-      return;
-    }
-    const row = (anchorY - layout.plotT + view.scrollY) / prev;
-    view.rowH = next;
-    view.scrollY = row * next - (anchorY - layout.plotT);
-    view.followY = false;
+  useEffect(() => {
+    return () => {
+      animatorRef.current?.stop();
+    };
   }, []);
 
   useEffect(() => {
@@ -418,36 +406,35 @@ export default function SplitCandlestickPane() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const layout = layoutRef.current;
+      const view = viewRef.current;
       const rect = host.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       const zone: ChartZone = layout ? (x >= layout.plotR ? "price" : y < layout.plotT ? "time" : "pan") : "pan";
       const dy = normalizeWheelDelta(e.deltaY, e.deltaMode, rect.height);
       const dx = normalizeWheelDelta(e.deltaX, e.deltaMode, rect.width);
+      const anim = getAnimator();
       // Shift+wheel or horizontal trackpad swipe pans; plain wheel zooms in/out like FootprintChart.
       if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
-        const view = viewRef.current;
         const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-        view.scrollX -= delta;
-        view.followX = nearLiveEdge(view.scrollX);
-        redraw();
+        anim.pan(view, -delta, 0, redraw, 20);
         return;
       }
       if (dy === 0) return;
       const factor = wheelZoomFactor(dy);
       if (zone === "price" || e.altKey) {
-        zoomPriceAt(factor, y);
+        view.followY = false;
+        anim.zoom(view, layout, { priceFactor: factor, anchorY: y }, redraw);
       } else if (zone === "time") {
-        zoomTimeAt(factor, viewRef.current.followX ? null : x);
+        anim.zoom(view, layout, { timeFactor: factor, anchorX: view.followX ? null : x }, redraw);
       } else {
-        zoomTimeAt(factor, viewRef.current.followX ? null : x);
-        zoomPriceAt(factor, y);
+        view.followY = false;
+        anim.zoom(view, layout, { timeFactor: factor, priceFactor: factor, anchorX: view.followX ? null : x, anchorY: y }, redraw);
       }
-      redraw();
     };
     host.addEventListener("wheel", onWheel, { passive: false });
     return () => host.removeEventListener("wheel", onWheel);
-  }, [containerRef, redraw, zoomPriceAt, zoomTimeAt]);
+  }, [containerRef, getAnimator, redraw]);
 
   const zoneAt = (x: number, y: number): ChartZone => {
     const layout = layoutRef.current;
@@ -459,30 +446,70 @@ export default function SplitCandlestickPane() {
 
   const resetView = () => {
     const view = viewRef.current;
-    view.followX = true;
-    view.followY = true;
-    view.scrollX = 0;
-    redraw();
+    const layout = layoutRef.current;
+    if (!layout || allCandles.length === 0) {
+      view.followX = true;
+      view.followY = true;
+      view.scrollX = 0;
+      getAnimator().sync(view);
+      redraw();
+      return;
+    }
+    const pad = layout.rightPad ?? RIGHT_PAD;
+    const approxStart = Math.max(0, Math.floor(allCandles.length - (layout.plotR - layout.plotL - pad) / view.colW));
+    const fit = fitVisiblePriceView(allCandles, approxStart, layout.maxPrice, layout.tick, layout.plotB - layout.plotT);
+    view.followX = false;
+    view.followY = false;
+    getAnimator().glideTo(
+      view,
+      fit ? { scrollX: 0, rowH: fit.rowH, scrollY: fit.scrollY } : { scrollX: 0 },
+      redraw,
+      () => {
+        view.followX = true;
+        view.followY = true;
+      }
+    );
   };
 
   const zoomChart = (factor: number) => {
     const layout = layoutRef.current;
+    const view = viewRef.current;
     const cx = layout ? (layout.plotL + layout.plotR) / 2 : null;
     const cy = layout ? (layout.plotT + layout.plotB) / 2 : null;
-    zoomTimeAt(factor, cx);
-    zoomPriceAt(factor, cy);
-    redraw();
+    view.followY = false;
+    getAnimator().zoom(view, layout, { timeFactor: factor, priceFactor: factor, anchorX: view.followX ? null : cx, anchorY: cy }, redraw);
   };
 
   const resetChart = () => {
-    autoFitKeyRef.current = "";
     const view = viewRef.current;
-    view.colW = 14;
-    view.rowH = ROW_H.initial;
-    view.followX = true;
-    view.followY = true;
-    view.scrollX = 0;
-    redraw();
+    const layout = layoutRef.current;
+    if (!layout || allCandles.length === 0) {
+      autoFitKeyRef.current = "";
+      view.colW = 14;
+      view.rowH = ROW_H.initial;
+      view.followX = true;
+      view.followY = true;
+      view.scrollX = 0;
+      getAnimator().sync(view);
+      redraw();
+      return;
+    }
+    const plotW = layout.plotR - layout.plotL;
+    const plotH = layout.plotB - layout.plotT;
+    const pad = Math.min(Math.round(plotW * 0.45), Math.max(RIGHT_PAD, Math.round(14 * 5)));
+    const approxStart = Math.max(0, Math.floor(allCandles.length - (plotW - pad) / 14));
+    const fit = fitVisiblePriceView(allCandles, approxStart, layout.maxPrice, layout.tick, plotH);
+    view.followX = false;
+    view.followY = false;
+    getAnimator().glideTo(
+      view,
+      { colW: 14, scrollX: 0, rowH: fit?.rowH ?? ROW_H.initial, scrollY: fit?.scrollY ?? 0 },
+      redraw,
+      () => {
+        view.followX = true;
+        view.followY = true;
+      }
+    );
   };
 
   return (
@@ -500,22 +527,47 @@ export default function SplitCandlestickPane() {
         const view = viewRef.current;
         const layout = layoutRef.current;
         const zone = e.button === 1 ? "pan" : zoneAt(x, y);
+        getAnimator().sync(view);
         e.currentTarget.setPointerCapture(e.pointerId);
         if (zone === "price" && layout) {
+          panVelRef.current = null;
           const plotH = layout.plotB - layout.plotT;
           dragRef.current = { kind: "price", x, y, rowH: view.rowH, centerRow: (view.scrollY + plotH / 2) / view.rowH, plotH, ladderMax: view.ladderMax, moved: false };
         } else if (zone === "time") {
+          panVelRef.current = null;
           dragRef.current = { kind: "time", x, y, colW: view.colW, scrollX: view.scrollX, moved: false };
         } else {
+          panVelRef.current = { x, y, t: performance.now(), vx: 0, vy: 0 };
           dragRef.current = { kind: "pan", x, y, scrollX: view.scrollX, scrollY: view.scrollY, ladderMax: view.ladderMax, moved: false };
+          containerRef.current!.style.cursor = "grabbing";
         }
       }}
       onPointerUp={(e) => {
+        const drag = dragRef.current;
+        const vel = panVelRef.current;
+        panVelRef.current = null;
+        if (drag?.kind === "pan") {
+          const view = viewRef.current;
+          containerRef.current!.style.cursor = "";
+          let flung = false;
+          if (drag.moved && vel && performance.now() - vel.t < 80) {
+            const speed = Math.hypot(vel.vx, vel.vy);
+            if (speed > 120) {
+              const dx = Math.max(-480, Math.min(480, vel.vx * 0.16));
+              const dy = Math.max(-380, Math.min(380, -vel.vy * 0.16));
+              getAnimator().pan(view, dx, dy, redraw, 10);
+              flung = true;
+            }
+          }
+          if (!flung && drag.moved && nearLiveEdge(view.scrollX)) view.followX = true;
+        }
         dragRef.current = null;
         if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
       }}
       onPointerCancel={() => {
+        panVelRef.current = null;
         dragRef.current = null;
+        if (containerRef.current) containerRef.current.style.cursor = "";
       }}
       onPointerMove={(e) => {
         const rect = containerRef.current!.getBoundingClientRect();
@@ -531,6 +583,20 @@ export default function SplitCandlestickPane() {
             view.scrollY = drag.scrollY - (y - drag.y) + dy;
             view.followX = nearLiveEdge(view.scrollX);
             view.followY = false;
+            const now = performance.now();
+            const prev = panVelRef.current;
+            if (prev) {
+              const dt = (now - prev.t) / 1000;
+              if (dt > 0.001 && dt < 0.12) {
+                const instVx = (x - prev.x) / dt;
+                const instVy = (y - prev.y) / dt;
+                panVelRef.current = { x, y, t: now, vx: prev.vx * 0.4 + instVx * 0.6, vy: prev.vy * 0.4 + instVy * 0.6 };
+              } else if (dt >= 0.12) {
+                panVelRef.current = { x, y, t: now, vx: 0, vy: 0 };
+              }
+            } else {
+              panVelRef.current = { x, y, t: now, vx: 0, vy: 0 };
+            }
           } else if (drag.kind === "price") {
             view.rowH = clampTo(drag.rowH * Math.exp(-(y - drag.y) / AXIS_DRAG_SCALE), ROW_H);
             const dy = Number.isFinite(drag.ladderMax) && Number.isFinite(view.ladderMax) ? (view.ladderMax - drag.ladderMax) / (layoutRef.current?.tick || 1) : 0;
@@ -564,13 +630,26 @@ export default function SplitCandlestickPane() {
       onDoubleClick={(e) => {
         const rect = containerRef.current!.getBoundingClientRect();
         const z = zoneAt(e.clientX - rect.left, e.clientY - rect.top);
+        const view = viewRef.current;
+        const layout = layoutRef.current;
         if (z === "price") {
-          viewRef.current.rowH = ROW_H.initial;
-          viewRef.current.followY = true;
+          view.followY = false;
+          const next: Partial<typeof view> = { rowH: ROW_H.initial };
+          if (layout && allCandles.length > 0) {
+            const pad = layout.rightPad ?? RIGHT_PAD;
+            const approxStart = Math.max(0, Math.floor(allCandles.length - (layout.plotR - layout.plotL - pad) / view.colW));
+            const fit = fitVisiblePriceView(allCandles, approxStart, layout.maxPrice, layout.tick, layout.plotB - layout.plotT);
+            if (fit) {
+              next.rowH = fit.rowH;
+              next.scrollY = fit.scrollY;
+            }
+          }
+          getAnimator().glideTo(view, next, redraw, () => {
+            view.followY = true;
+          });
         } else if (z === "time") {
-          viewRef.current.colW = Math.max(8, Math.round(COL_W.initial / (ZOOM_STEP * 6)));
+          getAnimator().glideTo(view, { colW: 14 }, redraw);
         } else resetView();
-        redraw();
       }}
     >
       <canvas ref={canvasRef} />
@@ -658,6 +737,17 @@ export default function SplitCandlestickPane() {
           >
             <Icon.Restart />
           </button>
+          {onToggleExpand && (
+            <button
+              type="button"
+              className={`chart-control ${expanded ? "is-active" : ""}`}
+              title={expanded ? "Restore split view (Esc)" : "Expand Candles pane"}
+              aria-label={expanded ? "Restore split view" : "Expand Candles pane"}
+              onClick={onToggleExpand}
+            >
+              {expanded ? <Icon.Minimize /> : <Icon.Maximize />}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -33,6 +33,7 @@ import {
   RIGHT_PAD,
   ROW_H,
   STRIP_W,
+  SmoothViewAnimator,
   ZOOM_STEP,
   candleIndexAt,
   clampText,
@@ -185,6 +186,7 @@ export default function FootprintChart() {
   const showLiquidity = useUIStore((s) => s.heatmap.restingLiquidity);
   const [liquidity] = React.useState(() => new LiquidityHeatmapRenderer(DEPTH_CAPACITY));
   const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const [expandedPane, setExpandedPane] = React.useState<"footprint" | "candles" | null>(null);
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const microRef = useRef<MicroHit[]>([]);
   const ind = useUIStore((s) => s.indicators);
@@ -208,6 +210,15 @@ export default function FootprintChart() {
   const splitSyncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const splitDragRef = useRef(false);
+  const activeExpandedPane = splitView === "off" ? null : expandedPane;
+  useEffect(() => {
+    if (!activeExpandedPane) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpandedPane(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeExpandedPane]);
   const crosshairTime = useSessionStore((s) => s.crosshairTime);
   const crosshairPrice = useSessionStore((s) => s.crosshairPrice);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
@@ -246,6 +257,12 @@ export default function FootprintChart() {
   );
 
   const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true, maxScrollX: 0, ladderMax: Number.NaN });
+  const animatorRef = useRef<SmoothViewAnimator | null>(null);
+  const getAnimator = useCallback(() => {
+    if (!animatorRef.current) animatorRef.current = new SmoothViewAnimator();
+    return animatorRef.current;
+  }, []);
+  const panVelRef = useRef<{ x: number; y: number; t: number; vx: number; vy: number } | null>(null);
   const historyAnchorRef = useRef<number | null>(null);
   const mouseRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -306,6 +323,7 @@ export default function FootprintChart() {
           view.scrollY = fit.scrollY;
           view.ladderMax = maxPrice;
         }
+        animatorRef.current?.sync(view);
       }
 
       const { rowH, colW } = view;
@@ -895,6 +913,7 @@ export default function FootprintChart() {
         highlightTime: (dragRef.current?.kind ?? zoneRef.current) === "time",
         ind,
         p,
+        mouse: inPlot && mouse ? mouse : null,
         onColumnSummary:
           !isCandleChart && (ind.summaryRows || ind.deltaChange)
             ? (candle, prev, x, summaryFont) => drawSummary(ctx, candle, prev, x, colW, plotB, p, ind, summaryFont)
@@ -1029,37 +1048,10 @@ export default function FootprintChart() {
     return onVenueLogosReady(redraw);
   }, [selectedVenues, redraw]);
 
-  const zoomTimeAt = useCallback((factor: number, anchorX: number | null) => {
-    const view = viewRef.current;
-    const layout = layoutRef.current;
-    const prev = view.colW;
-    const next = clampTo(prev * factor, COL_W);
-    if (next === prev) return;
-    if (!layout || view.followX || anchorX == null) {
-      view.scrollX *= next / prev;
-      view.colW = next;
-      return;
-    }
-    // Keep the candle under the cursor in place, as on TradingView.
-    const right = layout.plotR - (layout.rightPad ?? RIGHT_PAD);
-    const anchor = right + view.scrollX - anchorX;
-    view.colW = next;
-    view.scrollX = anchorX - right + anchor * (next / prev);
-  }, []);
-
-  const zoomPriceAt = useCallback((factor: number, anchorY: number | null) => {
-    const view = viewRef.current;
-    const layout = layoutRef.current;
-    const prev = view.rowH;
-    const next = clampTo(prev * factor, ROW_H);
-    if (next === prev) return;
-    if (!layout || anchorY == null) {
-      view.rowH = next;
-      return;
-    }
-    const row = (anchorY - layout.plotT + view.scrollY) / prev;
-    view.rowH = next;
-    view.scrollY = row * next - (anchorY - layout.plotT);
+  useEffect(() => {
+    return () => {
+      animatorRef.current?.stop();
+    };
   }, []);
 
   // Wheel zooms both axes around the cursor on the plot (or one axis when
@@ -1076,10 +1068,10 @@ export default function FootprintChart() {
       const y = e.clientY - rect.top;
       const dx = normalizeWheelDelta(e.deltaX, e.deltaMode, rect.width);
       const dy = normalizeWheelDelta(e.deltaY, e.deltaMode, rect.height);
+      const anim = getAnimator();
       if (e.shiftKey || Math.abs(dx) > Math.abs(dy)) {
-        view.scrollX += e.shiftKey ? (dy !== 0 ? dy : -dx) : -dx;
-        view.followX = nearLiveEdge(view.scrollX);
-        redraw();
+        const panX = e.shiftKey ? (dy !== 0 ? dy : -dx) : -dx;
+        anim.pan(view, panX, 0, redraw, 20);
         requestOlderHistory(true);
         return;
       }
@@ -1089,19 +1081,19 @@ export default function FootprintChart() {
         ? (x > layout.plotR && y <= layout.plotB ? "price" : x >= layout.plotL && x <= layout.plotR && (y < layout.plotT || y > layout.plotB) ? "time" : "pan")
         : "pan";
       if (zone === "price" || e.altKey) {
-        zoomPriceAt(factor, y);
+        view.followY = false;
+        anim.zoom(view, layout, { priceFactor: factor, anchorY: y }, redraw);
       } else if (zone === "time") {
-        zoomTimeAt(factor, view.followX ? null : x);
+        anim.zoom(view, layout, { timeFactor: factor, anchorX: view.followX ? null : x }, redraw);
       } else {
-        zoomTimeAt(factor, view.followX ? null : x);
-        zoomPriceAt(factor, y);
+        view.followY = false;
+        anim.zoom(view, layout, { timeFactor: factor, priceFactor: factor, anchorX: view.followX ? null : x, anchorY: y }, redraw);
       }
-      redraw();
       requestOlderHistory();
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [containerRef, redraw, requestOlderHistory, zoomPriceAt, zoomTimeAt]);
+  }, [containerRef, getAnimator, redraw, requestOlderHistory]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -1113,18 +1105,40 @@ export default function FootprintChart() {
       const layout = layoutRef.current;
       const factor = e.key === "-" || e.key === "_" ? 1 / ZOOM_STEP : ZOOM_STEP;
       const anchorX = layout ? (layout.plotL + layout.plotR) / 2 : null;
-      zoomTimeAt(factor, viewRef.current.followX ? null : anchorX);
-      redraw();
+      const view = viewRef.current;
+      getAnimator().zoom(view, layout, { timeFactor: factor, anchorX: view.followX ? null : anchorX }, redraw);
       requestOlderHistory();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [containerRef, redraw, requestOlderHistory, zoomTimeAt]);
+  }, [containerRef, getAnimator, redraw, requestOlderHistory]);
 
   const resetView = useCallback(() => {
-    viewRef.current = { ...viewRef.current, followX: true, followY: true, scrollX: 0 };
-    redraw();
-  }, [redraw]);
+    const view = viewRef.current;
+    const layout = layoutRef.current;
+    if (!layout || allCandles.length === 0) {
+      view.followX = true;
+      view.followY = true;
+      view.scrollX = 0;
+      getAnimator().sync(view);
+      redraw();
+      return;
+    }
+    const pad = layout.rightPad ?? RIGHT_PAD;
+    const approxStart = Math.max(0, Math.floor(allCandles.length - (layout.plotR - layout.plotL - pad) / view.colW));
+    const fit = fitVisiblePriceView(allCandles, approxStart, layout.maxPrice, layout.tick, layout.plotB - layout.plotT);
+    view.followX = false;
+    view.followY = false;
+    getAnimator().glideTo(
+      view,
+      fit ? { scrollX: 0, rowH: fit.rowH, scrollY: fit.scrollY } : { scrollX: 0 },
+      redraw,
+      () => {
+        view.followX = true;
+        view.followY = true;
+      }
+    );
+  }, [allCandles, getAnimator, redraw]);
 
   const reloadChartData = useCallback(() => {
     if (replaying) return;
@@ -1161,26 +1175,60 @@ export default function FootprintChart() {
     const layout = layoutRef.current;
     const anchorX = layout ? (layout.plotL + layout.plotR) / 2 : null;
     const anchorY = layout ? (layout.plotT + layout.plotB) / 2 : null;
-    zoomTimeAt(factor, viewRef.current.followX ? null : anchorX);
-    zoomPriceAt(factor, anchorY);
-    redraw();
+    const view = viewRef.current;
+    view.followY = false;
+    getAnimator().zoom(
+      view,
+      layout,
+      { timeFactor: factor, priceFactor: factor, anchorX: view.followX ? null : anchorX, anchorY },
+      redraw
+    );
     requestOlderHistory(false);
-  }, [redraw, requestOlderHistory, zoomPriceAt, zoomTimeAt]);
+  }, [getAnimator, redraw, requestOlderHistory]);
 
   const resetChart = useCallback(() => {
-    autoFitKeyRef.current = "";
-    viewRef.current = {
-      ...viewRef.current,
-      rowH: ROW_H.initial,
-      colW: splitView === "off" && cellView === "candle" ? 14 : COL_W.initial,
-      followX: true,
-      followY: true,
-      scrollX: 0,
-      scrollY: 0,
-    };
-    redraw();
+    const view = viewRef.current;
+    const layout = layoutRef.current;
+    const isCandleChart = splitView === "off" && cellView === "candle";
+    const targetColW = isCandleChart ? 14 : COL_W.initial;
+    if (!layout || allCandles.length === 0) {
+      autoFitKeyRef.current = "";
+      view.rowH = ROW_H.initial;
+      view.colW = targetColW;
+      view.followX = true;
+      view.followY = true;
+      view.scrollX = 0;
+      view.scrollY = 0;
+      getAnimator().sync(view);
+      redraw();
+      requestOlderHistory();
+      return;
+    }
+    const plotW = layout.plotR - layout.plotL;
+    const plotH = layout.plotB - layout.plotT;
+    const pad = isCandleChart
+      ? Math.min(Math.round(plotW * 0.45), Math.max(RIGHT_PAD, Math.round(targetColW * 5)))
+      : RIGHT_PAD;
+    const approxStart = Math.max(0, Math.floor(allCandles.length - (plotW - pad) / targetColW));
+    const fit = fitVisiblePriceView(allCandles, approxStart, layout.maxPrice, layout.tick, plotH);
+    view.followX = false;
+    view.followY = false;
+    getAnimator().glideTo(
+      view,
+      {
+        colW: targetColW,
+        scrollX: 0,
+        rowH: fit?.rowH ?? ROW_H.initial,
+        scrollY: fit?.scrollY ?? 0,
+      },
+      redraw,
+      () => {
+        view.followX = true;
+        view.followY = true;
+      }
+    );
     requestOlderHistory();
-  }, [cellView, redraw, requestOlderHistory, splitView]);
+  }, [allCandles, cellView, getAnimator, redraw, requestOlderHistory, splitView]);
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = containerRef.current!.getBoundingClientRect();
@@ -1215,6 +1263,20 @@ export default function FootprintChart() {
         view.scrollY = drag.scrollY + ladderShiftRows * view.rowH - (y - drag.y);
         if (Math.abs(x - drag.x) >= DRAG_THRESHOLD) view.followX = false;
         if (Math.abs(y - drag.y) >= DRAG_THRESHOLD) view.followY = false;
+        const now = e.nativeEvent.timeStamp;
+        const prev = panVelRef.current;
+        if (prev) {
+          const dt = (now - prev.t) / 1000;
+          if (dt > 0.001 && dt < 0.12) {
+            const instVx = (x - prev.x) / dt;
+            const instVy = (y - prev.y) / dt;
+            panVelRef.current = { x, y, t: now, vx: prev.vx * 0.4 + instVx * 0.6, vy: prev.vy * 0.4 + instVy * 0.6 };
+          } else if (dt >= 0.12) {
+            panVelRef.current = { x, y, t: now, vx: 0, vy: 0 };
+          }
+        } else {
+          panVelRef.current = { x, y, t: now, vx: 0, vy: 0 };
+        }
       }
       hideTooltip();
       redraw();
@@ -1376,14 +1438,18 @@ export default function FootprintChart() {
     const view = viewRef.current;
     const layout = layoutRef.current;
     const zone = e.button === 1 ? "pan" : zoneAt(x, y);
+    getAnimator().sync(view);
     // Keep receiving moves when the pointer leaves the chart mid-drag.
     e.currentTarget.setPointerCapture(e.pointerId);
     if (zone === "price" && layout) {
+      panVelRef.current = null;
       const plotH = layout.plotB - layout.plotT;
       dragRef.current = { kind: "price", x, y, rowH: view.rowH, centerRow: (view.scrollY + plotH / 2) / view.rowH, plotH, ladderMax: view.ladderMax, moved: false };
     } else if (zone === "time") {
+      panVelRef.current = null;
       dragRef.current = { kind: "time", x, y, colW: view.colW, scrollX: view.scrollX, moved: false };
     } else {
+      panVelRef.current = { x, y, t: e.nativeEvent.timeStamp, vx: 0, vy: 0 };
       dragRef.current = { kind: "pan", x, y, scrollX: view.scrollX, scrollY: view.scrollY, ladderMax: view.ladderMax, moved: false };
       containerRef.current!.style.cursor = "grabbing";
     }
@@ -1392,10 +1458,23 @@ export default function FootprintChart() {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     const drag = dragRef.current;
+    const vel = panVelRef.current;
+    panVelRef.current = null;
     const pan = Boolean(drag?.moved && (drag.kind === "pan" || drag.kind === "time"));
     if (drag?.kind === "pan") {
-      if (drag.moved && nearLiveEdge(viewRef.current.scrollX)) viewRef.current.followX = true;
+      const view = viewRef.current;
       containerRef.current!.style.cursor = "";
+      let flung = false;
+      if (drag.moved && vel && e.nativeEvent.timeStamp - vel.t < 80) {
+        const speed = Math.hypot(vel.vx, vel.vy);
+        if (speed > 120) {
+          const dx = Math.max(-480, Math.min(480, vel.vx * 0.16));
+          const dy = Math.max(-380, Math.min(380, -vel.vy * 0.16));
+          getAnimator().pan(view, dx, dy, redraw, 10);
+          flung = true;
+        }
+      }
+      if (!flung && drag.moved && nearLiveEdge(view.scrollX)) view.followX = true;
     }
     dragRef.current = null;
     redraw();
@@ -1406,14 +1485,26 @@ export default function FootprintChart() {
     const rect = containerRef.current!.getBoundingClientRect();
     const zone = zoneAt(e.clientX - rect.left, e.clientY - rect.top);
     const view = viewRef.current;
-    // Double-click an axis to restore its default scale; the plot to follow live.
+    const layout = layoutRef.current;
+    // Double-click an axis to smoothly restore its default scale; the plot to follow live.
     if (zone === "price") {
-      view.rowH = ROW_H.initial;
-      view.followY = true;
-      redraw();
+      view.followY = false;
+      const next: Partial<typeof view> = { rowH: ROW_H.initial };
+      if (layout && allCandles.length > 0) {
+        const pad = layout.rightPad ?? RIGHT_PAD;
+        const approxStart = Math.max(0, Math.floor(allCandles.length - (layout.plotR - layout.plotL - pad) / view.colW));
+        const fit = fitVisiblePriceView(allCandles, approxStart, layout.maxPrice, layout.tick, layout.plotB - layout.plotT);
+        if (fit) {
+          next.rowH = fit.rowH;
+          next.scrollY = fit.scrollY;
+        }
+      }
+      getAnimator().glideTo(view, next, redraw, () => {
+        view.followY = true;
+      });
     } else if (zone === "time") {
-      view.colW = COL_W.initial;
-      redraw();
+      const targetColW = splitView === "off" && cellView === "candle" ? 14 : COL_W.initial;
+      getAnimator().glideTo(view, { colW: targetColW }, redraw);
     } else resetView();
   };
 
@@ -1591,7 +1682,15 @@ export default function FootprintChart() {
       <div
         ref={containerRef}
         className="canvas-host"
-        style={splitView === "off" ? undefined : { flex: `${splitRatio} 1 0` }}
+        style={
+          splitView === "off"
+            ? undefined
+            : activeExpandedPane === "candles"
+              ? { display: "none" }
+              : activeExpandedPane === "footprint"
+                ? { flex: "1 1 0" }
+                : { flex: `${splitRatio} 1 0` }
+        }
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -1689,42 +1788,67 @@ export default function FootprintChart() {
             <button type="button" className="chart-control" title="Reset zoom and follow live" aria-label="Reset chart" onClick={resetChart}>
               <Icon.Restart />
             </button>
+            {splitView !== "off" && (
+              <button
+                type="button"
+                className={`chart-control ${activeExpandedPane === "footprint" ? "is-active" : ""}`}
+                title={activeExpandedPane === "footprint" ? "Restore split view (Esc)" : "Expand Footprint pane"}
+                aria-label={activeExpandedPane === "footprint" ? "Restore split view" : "Expand Footprint pane"}
+                onClick={() => setExpandedPane(activeExpandedPane === "footprint" ? null : "footprint")}
+              >
+                {activeExpandedPane === "footprint" ? <Icon.Minimize /> : <Icon.Maximize />}
+              </button>
+            )}
           </div>
         )}
       </div>
       {splitView !== "off" && (
         <>
+          {!activeExpandedPane && (
+            <div
+              role="separator"
+              aria-orientation={splitView === "side" ? "vertical" : "horizontal"}
+              aria-label="Resize split chart panes"
+              title="Drag to resize · Double-click to reset 50/50"
+              className={`split-resizer is-${splitView}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                splitDragRef.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (!splitDragRef.current || !splitContainerRef.current) return;
+                const rect = splitContainerRef.current.getBoundingClientRect();
+                const pos = splitView === "side"
+                  ? (e.clientX - rect.left) / Math.max(1, rect.width)
+                  : (e.clientY - rect.top) / Math.max(1, rect.height);
+                setSplitRatio(pos);
+              }}
+              onPointerUp={(e) => {
+                splitDragRef.current = false;
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+              }}
+              onPointerCancel={() => {
+                splitDragRef.current = false;
+              }}
+              onDoubleClick={() => setSplitRatio(0.5)}
+            />
+          )}
           <div
-            role="separator"
-            aria-orientation={splitView === "side" ? "vertical" : "horizontal"}
-            aria-label="Resize split chart panes"
-            title="Drag to resize · Double-click to reset 50/50"
-            className={`split-resizer is-${splitView}`}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              splitDragRef.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={(e) => {
-              if (!splitDragRef.current || !splitContainerRef.current) return;
-              const rect = splitContainerRef.current.getBoundingClientRect();
-              const pos = splitView === "side"
-                ? (e.clientX - rect.left) / Math.max(1, rect.width)
-                : (e.clientY - rect.top) / Math.max(1, rect.height);
-              setSplitRatio(pos);
-            }}
-            onPointerUp={(e) => {
-              splitDragRef.current = false;
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-            }}
-            onPointerCancel={() => {
-              splitDragRef.current = false;
-            }}
-            onDoubleClick={() => setSplitRatio(0.5)}
-          />
-          <div className="split-pane-wrap" style={{ flex: `${1 - splitRatio} 1 0` }}>
-            <SplitCandlestickPane />
+            className="split-pane-wrap"
+            style={
+              activeExpandedPane === "footprint"
+                ? { display: "none" }
+                : activeExpandedPane === "candles"
+                  ? { flex: "1 1 0" }
+                  : { flex: `${1 - splitRatio} 1 0` }
+            }
+          >
+            <SplitCandlestickPane
+              expanded={activeExpandedPane === "candles"}
+              onToggleExpand={() => setExpandedPane(activeExpandedPane === "candles" ? null : "candles")}
+            />
           </div>
         </>
       )}

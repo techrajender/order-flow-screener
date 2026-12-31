@@ -150,6 +150,180 @@ export function fitVisiblePriceView(
   return { rowH, scrollY };
 }
 
+export interface SmoothViewState {
+  scrollX: number;
+  scrollY: number;
+  rowH: number;
+  colW: number;
+}
+
+/**
+ * Lightweight frame-rate-independent rAF animator for smooth TradingView-style
+ * zoom in/out, wheel/swipe panning, and drag-release glide across both charts.
+ * Stops automatically when settled (0% idle CPU).
+ */
+export class SmoothViewAnimator {
+  private target: SmoothViewState | null = null;
+  private rafId: number | null = null;
+  private lastTs = 0;
+  private onSettled: (() => void) | null = null;
+  private speed = 18;
+
+  sync(view: ChartView): void {
+    this.stop();
+    this.target = { scrollX: view.scrollX, scrollY: view.scrollY, rowH: view.rowH, colW: view.colW };
+  }
+
+  stop(): void {
+    if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.rafId);
+    }
+    this.rafId = null;
+    this.lastTs = 0;
+    this.onSettled = null;
+  }
+
+  private ensureTarget(view: ChartView): SmoothViewState {
+    if (!this.target || this.rafId === null) {
+      this.target = { scrollX: view.scrollX, scrollY: view.scrollY, rowH: view.rowH, colW: view.colW };
+    }
+    return this.target;
+  }
+
+  private start(view: ChartView, redraw: () => void, speed = 18, onSettled?: () => void): void {
+    this.speed = speed;
+    this.onSettled = onSettled ?? null;
+    if (typeof requestAnimationFrame !== "function") {
+      if (this.target) Object.assign(view, this.target);
+      const done = this.onSettled;
+      this.onSettled = null;
+      done?.();
+      redraw();
+      return;
+    }
+    if (this.rafId !== null) return;
+    this.lastTs = typeof performance !== "undefined" ? performance.now() : 0;
+    const step = (ts: number) => {
+      const target = this.target;
+      if (!target) {
+        this.rafId = null;
+        return;
+      }
+      const dt = this.lastTs > 0 ? Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000)) : 1 / 60;
+      this.lastTs = ts;
+      const k = 1 - Math.exp(-dt * this.speed);
+
+      const dx = target.scrollX - view.scrollX;
+      const dy = target.scrollY - view.scrollY;
+      const dw = target.colW - view.colW;
+      const dh = target.rowH - view.rowH;
+
+      const settled =
+        Math.abs(dx) < 0.25 &&
+        Math.abs(dy) < 0.25 &&
+        Math.abs(dw) < 0.04 &&
+        Math.abs(dh) < 0.02;
+
+      if (settled) {
+        view.scrollX = target.scrollX;
+        view.scrollY = target.scrollY;
+        view.colW = target.colW;
+        view.rowH = target.rowH;
+        const done = this.onSettled;
+        this.rafId = null;
+        this.lastTs = 0;
+        this.onSettled = null;
+        done?.();
+        redraw();
+        return;
+      }
+
+      const nextX = view.scrollX + dx * k;
+      const nextY = view.scrollY + dy * k;
+      const nextW = view.colW + dw * k;
+      const nextH = view.rowH + dh * k;
+      view.scrollX = nextX;
+      view.scrollY = nextY;
+      view.colW = nextW;
+      view.rowH = nextH;
+      redraw();
+      // If draw() clamped an axis against a pan/zoom bound (or auto-followed), snap target so rAF settles cleanly.
+      if (Math.abs(view.scrollX - nextX) > 0.5) target.scrollX = view.scrollX;
+      if (Math.abs(view.scrollY - nextY) > 0.5) target.scrollY = view.scrollY;
+      if (Math.abs(view.colW - nextW) > 0.1) target.colW = view.colW;
+      if (Math.abs(view.rowH - nextH) > 0.05) target.rowH = view.rowH;
+      this.rafId = requestAnimationFrame(step);
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+
+  /** Smoothly zoom time and/or price anchored around the given cursor point. */
+  zoom(
+    view: ChartView,
+    layout: ChartLayout | null,
+    opts: { timeFactor?: number; priceFactor?: number; anchorX?: number | null; anchorY?: number | null },
+    redraw: () => void
+  ): void {
+    const t = this.ensureTarget(view);
+    if (opts.timeFactor && opts.timeFactor !== 1) {
+      const prev = t.colW;
+      const next = clampTo(prev * opts.timeFactor, COL_W);
+      if (next !== prev) {
+        if (!layout || view.followX || opts.anchorX == null) {
+          t.scrollX *= next / prev;
+        } else {
+          const right = layout.plotR - (layout.rightPad ?? RIGHT_PAD);
+          const anchor = right + t.scrollX - opts.anchorX;
+          t.scrollX = opts.anchorX - right + anchor * (next / prev);
+        }
+        t.colW = next;
+      }
+    }
+    if (opts.priceFactor && opts.priceFactor !== 1) {
+      const prev = t.rowH;
+      const next = clampTo(prev * opts.priceFactor, ROW_H);
+      if (next !== prev) {
+        if (layout && opts.anchorY != null) {
+          const row = (opts.anchorY - layout.plotT + t.scrollY) / prev;
+          t.scrollY = row * next - (opts.anchorY - layout.plotT);
+        }
+        t.rowH = next;
+      }
+    }
+    this.start(view, redraw, 20);
+  }
+
+  /** Smoothly pan left/right and/or up/down by pixel deltas. */
+  pan(view: ChartView, dx: number, dy: number, redraw: () => void, speed = 18): void {
+    const t = this.ensureTarget(view);
+    t.scrollX += dx;
+    t.scrollY += dy;
+    const snapLive = nearLiveEdge(t.scrollX);
+    if (dx !== 0) view.followX = false;
+    if (dy !== 0) view.followY = false;
+    this.start(
+      view,
+      redraw,
+      speed,
+      snapLive && dx !== 0
+        ? () => {
+            view.followX = nearLiveEdge(view.scrollX);
+          }
+        : undefined
+    );
+  }
+
+  /** Smoothly glide to an explicit target view state (e.g. Reset / Live). */
+  glideTo(view: ChartView, next: Partial<SmoothViewState>, redraw: () => void, onSettled?: () => void): void {
+    const t = this.ensureTarget(view);
+    if (next.scrollX !== undefined) t.scrollX = next.scrollX;
+    if (next.scrollY !== undefined) t.scrollY = next.scrollY;
+    if (next.colW !== undefined) t.colW = next.colW;
+    if (next.rowH !== undefined) t.rowH = next.rowH;
+    this.start(view, redraw, 15, onSettled);
+  }
+}
+
 /**
  * Aggregate OHLCV candles into a larger timeframe bucket (shared live feed, no extra WS).
  * If the target timeframe is smaller than or equal to the source spacing, returns input as-is.
@@ -378,10 +552,12 @@ export function drawTimeAxisHeader(
     highlightTime: boolean;
     ind: Pick<IndicatorSettings, "scaleTextWithZoom" | "textSize" | "textMinSize" | "textMaxSize">;
     p: Palette;
+    /** Active crosshair pointer (local or synced) to render top & bottom candle-time pills. */
+    mouse?: { x: number; y: number } | null;
     onColumnSummary?: (candle: FootprintCandle, prev: FootprintCandle | undefined, x: number, summaryFont: number) => void;
   }
 ): void {
-  const { candles, startIndex, colX, colW, plotL, plotR, plotW, plotB, H, summaryH, timeframe, highlightTime, ind, p, onColumnSummary } = opts;
+  const { candles, startIndex, colX, colW, plotL, plotR, plotW, plotB, H, summaryH, timeframe, highlightTime, ind, p, mouse, onColumnSummary } = opts;
   ctx.fillStyle = p.bgPanel;
   ctx.fillRect(plotL, 0, plotW, HEADER_H);
   if (highlightTime) {
@@ -422,6 +598,44 @@ export function drawTimeAxisHeader(
     ctx.font = monoFont(timeFont, live ? 700 : 500);
     ctx.textAlign = "center";
     ctx.fillText(label, Math.round(x + colW / 2), HEADER_H / 2 + 1);
+  }
+  // Crosshair candle-time pills at both the top header and the bottom edge of the plot.
+  if (mouse && candles.length > 0 && mouse.x >= plotL && mouse.x <= plotR) {
+    const ci = Math.floor((mouse.x - colX(0)) / colW);
+    let openTime: number | null = null;
+    if (ci >= 0 && ci < candles.length) {
+      openTime = candles[ci].openTime;
+    } else if (ci >= candles.length) {
+      const stepMs = TIMEFRAME_MS[timeframe];
+      if (stepMs > 0) openTime = candles[candles.length - 1].openTime + (ci - (candles.length - 1)) * stepMs;
+    }
+    if (openTime !== null) {
+      const label = formatCandleOpen(openTime, timeframe);
+      const pillFont = Math.max(9, Math.min(11, timeFont));
+      ctx.font = monoFont(pillFont, 700);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const pillW = Math.ceil(ctx.measureText(label).width + 14);
+      const cx = Math.max(plotL + pillW / 2 + 2, Math.min(plotR - pillW / 2 - 2, Math.round(mouse.x)));
+
+      // Top pill (in the time-axis header)
+      ctx.fillStyle = p.text;
+      ctx.beginPath();
+      ctx.roundRect(cx - pillW / 2, 3, pillW, HEADER_H - 6, 4);
+      ctx.fill();
+      ctx.fillStyle = p.bgBase;
+      ctx.fillText(label, cx, HEADER_H / 2 + 1);
+
+      // Bottom pill (along the bottom edge of the plot, above any summary rows)
+      const botH = 18;
+      const botY = Math.max(HEADER_H + 2, plotB - botH - 2);
+      ctx.fillStyle = p.text;
+      ctx.beginPath();
+      ctx.roundRect(cx - pillW / 2, botY, pillW, botH, 4);
+      ctx.fill();
+      ctx.fillStyle = p.bgBase;
+      ctx.fillText(label, cx, botY + botH / 2 + 1);
+    }
   }
   ctx.restore();
 }
