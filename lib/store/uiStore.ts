@@ -359,16 +359,94 @@ function sameScriptSettings(a: ScriptSettings, b: ScriptSettings): boolean {
   );
 }
 
-function sanitizeScriptSettingsMap(saved: unknown): Record<string, ScriptSettings> {
+function sanitizePartialScriptSettings(
+  saved: unknown,
+  stripFactoryDefaults = false
+): Partial<ScriptSettings> {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+  const raw = saved as Partial<ScriptSettings>;
+  const defaults = defaultScriptSettings();
+  const out: Partial<ScriptSettings> = {};
+  if (raw.indicators !== undefined && raw.indicators !== null) {
+    const val = sanitizeIndicators(raw.indicators);
+    if (
+      !stripFactoryDefaults ||
+      (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).some((k) => val[k] !== defaults.indicators[k])
+    ) {
+      out.indicators = val;
+    }
+  }
+  if (raw.absorption !== undefined && raw.absorption !== null) {
+    const val = sanitizeAbsorption(raw.absorption);
+    if (!stripFactoryDefaults || !sameAbsorptionOptions(val, defaults.absorption)) out.absorption = val;
+  }
+  if (raw.imbalance !== undefined && raw.imbalance !== null) {
+    const val = sanitizeImbalance(raw.imbalance);
+    if (!stripFactoryDefaults || !sameImbalanceOptions(val, defaults.imbalance)) out.imbalance = val;
+  }
+  if (raw.supportResistanceStyle !== undefined && raw.supportResistanceStyle !== null) {
+    const val = sanitizeSupportResistanceStyle(raw.supportResistanceStyle);
+    if (!stripFactoryDefaults || !sameSupportResistanceStyle(val, defaults.supportResistanceStyle)) {
+      out.supportResistanceStyle = val;
+    }
+  }
+  if (raw.candleValueArea !== undefined && raw.candleValueArea !== null) {
+    const val = sanitizeCandleVa(raw.candleValueArea);
+    if (!stripFactoryDefaults || !sameCandleVaOptions(val, defaults.candleValueArea)) out.candleValueArea = val;
+  }
+  if (raw.candleStyle !== undefined && raw.candleStyle !== null) {
+    const val = sanitizeCandleStyle(raw.candleStyle);
+    if (!stripFactoryDefaults || !sameCandleStyle(val, defaults.candleStyle)) out.candleStyle = val;
+  }
+  if (raw.smc !== undefined && raw.smc !== null) {
+    const val = normalizeSmcSettings(raw.smc);
+    if (!stripFactoryDefaults || !sameSmcSettings(val, defaults.smc)) out.smc = val;
+  }
+  if (raw.historyCandles !== undefined && raw.historyCandles !== null) {
+    const val = sanitizeHistoryCandles(raw.historyCandles);
+    if (!stripFactoryDefaults || val !== defaults.historyCandles) out.historyCandles = val;
+  }
+  return out;
+}
+
+function resolveScriptSettings(
+  entry: Partial<ScriptSettings> | undefined,
+  defaults: ScriptSettings
+): ScriptSettings {
+  return {
+    indicators: entry?.indicators ? sanitizeIndicators(entry.indicators) : defaults.indicators,
+    absorption: entry?.absorption ? sanitizeAbsorption(entry.absorption) : defaults.absorption,
+    imbalance: entry?.imbalance ? sanitizeImbalance(entry.imbalance) : defaults.imbalance,
+    supportResistanceStyle: entry?.supportResistanceStyle
+      ? sanitizeSupportResistanceStyle(entry.supportResistanceStyle)
+      : defaults.supportResistanceStyle,
+    candleValueArea: entry?.candleValueArea
+      ? sanitizeCandleVa(entry.candleValueArea)
+      : defaults.candleValueArea,
+    candleStyle: entry?.candleStyle ? sanitizeCandleStyle(entry.candleStyle) : defaults.candleStyle,
+    smc: entry?.smc ? normalizeSmcSettings(entry.smc) : defaults.smc,
+    historyCandles:
+      entry?.historyCandles !== undefined
+        ? sanitizeHistoryCandles(entry.historyCandles)
+        : defaults.historyCandles,
+  };
+}
+
+function sanitizeScriptSettingsMap(
+  saved: unknown,
+  stripFactoryDefaults = false
+): Record<string, Partial<ScriptSettings>> {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
   const entries = Object.entries(saved as Record<string, unknown>);
-  const out: Record<string, ScriptSettings> = {};
+  const out: Record<string, Partial<ScriptSettings>> = {};
   let count = 0;
   for (const [rawKey, value] of entries) {
     if (count >= MAX_SAVED_SCRIPTS) break;
     const key = rawKey.trim().toUpperCase();
     if (!key || !value || typeof value !== "object") continue;
-    out[key] = sanitizeScriptSettings(value);
+    const partial = sanitizePartialScriptSettings(value, stripFactoryDefaults);
+    if (Object.keys(partial).length === 0) continue;
+    out[key] = partial;
     count++;
   }
   return out;
@@ -390,10 +468,12 @@ function withScriptSnapshot(
     smc: patch.smc ?? state.smc,
     historyCandles: patch.historyCandles ?? state.historyCandles,
   };
-  const nextDefaults = updateDefaults ? next : state.scriptDefaults;
-  const nextMap: Record<string, ScriptSettings> = { ...state.scriptSettings };
-  // Keep an explicit entry whenever it differs from the fallback template so
-  // resetting one script never reverts to another script's template on refresh.
+  const nextDefaults: ScriptSettings = updateDefaults
+    ? { ...state.scriptDefaults, ...patch }
+    : state.scriptDefaults;
+  const nextMap: Record<string, Partial<ScriptSettings>> = { ...state.scriptSettings };
+  // Keep only explicitly modified sections per script so enabling SMC or editing
+  // another section on one script carries through to scripts that never overrode it.
   if (sameScriptSettings(next, defaultScriptSettings()) && sameScriptSettings(nextDefaults, defaultScriptSettings())) {
     delete nextMap[key];
   } else {
@@ -401,7 +481,7 @@ function withScriptSnapshot(
       const oldest = Object.keys(nextMap)[0];
       if (oldest) delete nextMap[oldest];
     }
-    nextMap[key] = next;
+    nextMap[key] = { ...(nextMap[key] ?? {}), ...patch };
   }
   return {
     ...next,
@@ -460,8 +540,8 @@ export interface UIStore {
   lastSymbol: string | null;
   /** Latest configured template used when visiting a symbol with no saved overrides yet. */
   scriptDefaults: ScriptSettings;
-  /** Saved per-symbol Order Flow, Imbalance, Absorption, and Chart settings. */
-  scriptSettings: Record<string, ScriptSettings>;
+  /** Saved per-symbol overrides for Order Flow, Imbalance, Absorption, Chart, and SMC settings. */
+  scriptSettings: Record<string, Partial<ScriptSettings>>;
   setActiveScript: (symbol: string, rememberSymbol?: boolean) => void;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
@@ -502,7 +582,7 @@ export interface UIStore {
 }
 
 const UI_PREFS_KEY = "oft-ui-preferences";
-const UI_PREFS_VERSION = 4;
+const UI_PREFS_VERSION = 5;
 let uiHydrated = false;
 let uiHydrating = false;
 
@@ -550,6 +630,11 @@ function migrateUIPreferences(persisted: unknown, version: number): Partial<UISt
   if (version < 2) return {};
   return {
     ...saved,
+    // v5: strip untouched factory-default sections stamped onto older per-script snapshots
+    // (such as smc.enabled = false) so scripts inherit the user's active defaults unless overridden.
+    ...(version < 5 && saved.scriptSettings
+      ? { scriptSettings: sanitizeScriptSettingsMap(saved.scriptSettings, true) }
+      : {}),
     indicators: {
       ...sanitizeIndicators(saved.indicators),
       // v3 (glass redesign): fold away prior-day levels that earlier versions switched on by default.
@@ -599,7 +684,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       if (!hasScriptDefaults) scriptDefaults = legacy;
     }
   }
-  const active = scriptSettings[activeScript] ?? scriptDefaults;
+  const active = resolveScriptSettings(scriptSettings[activeScript], scriptDefaults);
   return {
     ...current,
     ...saved,
@@ -690,9 +775,7 @@ export const useUIStore = create<UIStore>()(
         setActiveScript: (symbol, rememberSymbol = true) =>
           persistSet((state) => {
             const key = normalizeScriptKey(symbol);
-            const next = state.scriptSettings[key]
-              ? sanitizeScriptSettings(state.scriptSettings[key])
-              : sanitizeScriptSettings(state.scriptDefaults);
+            const next = resolveScriptSettings(state.scriptSettings[key], state.scriptDefaults);
             const nextLastSymbol = rememberSymbol ? key : state.lastSymbol;
             setChartCandleLimit(next.historyCandles);
             if (

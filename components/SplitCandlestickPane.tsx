@@ -64,6 +64,7 @@ export default function SplitCandlestickPane({
   const ticker = useSessionStore((s) => s.ticker);
   const tickSize = useSessionStore((s) => s.tickSize);
   const mainTimeframe = useSessionStore((s) => s.timeframe);
+  const historyStatus = useSessionStore((s) => s.historyStatus);
   const replaying = useSessionStore((s) => s.replay !== null);
   const crosshairTime = useSessionStore((s) => s.crosshairTime);
   const crosshairPrice = useSessionStore((s) => s.crosshairPrice);
@@ -694,6 +695,25 @@ export default function SplitCandlestickPane({
           )}
         </div>
       </div>
+      {allCandles.length === 0 && (
+        <div className="canvas-overlay">
+          <div className="spinner" />
+          <strong>
+            {historyStatus === "loading" || ownLoading
+              ? `Loading ${displaySymbol(symbol)}`
+              : historyStatus === "error"
+                ? `Couldn't load ${displaySymbol(symbol)}`
+                : `Waiting for ${displaySymbol(symbol)}`}
+          </strong>
+          <span>
+            {historyStatus === "loading" || ownLoading
+              ? `Loading ${displaySymbol(symbol)} candlesticks (${effectiveTf})…`
+              : historyStatus === "error"
+                ? "Reload to fetch recent candles again."
+                : `Building ${displaySymbol(symbol)} candlesticks (${effectiveTf})…`}
+          </span>
+        </div>
+      )}
       {allCandles.length > 0 && ownLoading && (
         <div className="history-chip">
           {ownCandles.length === 0 ? "Loading history…" : "Refreshing latest…"}

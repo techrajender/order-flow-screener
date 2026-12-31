@@ -1740,17 +1740,17 @@ export default function FootprintChart() {
             <div className="spinner" />
             <strong>
               {historyStatus === "loading"
-                ? "Loading history"
+                ? `Loading ${displaySymbol(symbol)}`
                 : historyStatus === "error"
-                  ? "Couldn't load history"
-                  : "Waiting for trades"}
+                  ? `Couldn't load ${displaySymbol(symbol)}`
+                  : `Waiting for ${displaySymbol(symbol)}`}
             </strong>
             <span>
               {historyStatus === "loading"
-                ? "Loading candlesticks, then footprint…"
+                ? `Loading ${displaySymbol(symbol)} candlesticks, then footprint…`
                 : historyStatus === "error"
                   ? "Reload to fetch recent prints again."
-                  : "Building the footprint from the live stream…"}
+                  : `Building ${displaySymbol(symbol)} footprint from the live stream…`}
             </span>
             <Button
               className={`chip overlay-reload ${chartLoading ? "is-refreshing" : ""}`}

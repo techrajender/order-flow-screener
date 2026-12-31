@@ -552,4 +552,54 @@ describe("indicator settings", () => {
       jest.resetModules();
     }
   });
+
+  it("keeps SMC enabled when switching to a script that only customized another section", async () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, String(value)); },
+      removeItem: (key: string) => { map.delete(key); },
+    };
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = { localStorage: storage };
+      jest.resetModules();
+      let storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+
+      // Configure ETHUSDT indicator before SMC is enabled anywhere.
+      storeMod.useUIStore.getState().setActiveScript("ETHUSDT");
+      storeMod.useUIStore.getState().setIndicator("vwap", false);
+
+      // Enable and customize SMC on BTCUSDT.
+      storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
+      storeMod.useUIStore.getState().setSmcSetting("enabled", true);
+      storeMod.useUIStore.getState().setSmcSetting("swingLength", 8);
+
+      // Switching back to ETHUSDT must keep ETHUSDT's own indicator override AND inherit SMC ON.
+      storeMod.useUIStore.getState().setActiveScript("ETHUSDT");
+      expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
+      expect(storeMod.useUIStore.getState().smc.enabled).toBe(true);
+      expect(storeMod.useUIStore.getState().smc.swingLength).toBe(8);
+
+      // Explicitly turning SMC off on ETHUSDT stays isolated to ETHUSDT.
+      storeMod.useUIStore.getState().setSmcSetting("enabled", false);
+      storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
+      expect(storeMod.useUIStore.getState().smc.enabled).toBe(true);
+      storeMod.useUIStore.getState().setActiveScript("ETHUSDT");
+      expect(storeMod.useUIStore.getState().smc.enabled).toBe(false);
+
+      // Refresh preserves both scripts accurately.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      expect(storeMod.useUIStore.getState().smc.enabled).toBe(false);
+      storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
+      expect(storeMod.useUIStore.getState().smc.enabled).toBe(true);
+    } finally {
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      jest.resetModules();
+    }
+  });
 });
