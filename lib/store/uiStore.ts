@@ -13,6 +13,14 @@ import {
   type CandlestickStyle,
 } from "@/lib/engine/candleStyle";
 import {
+  DEFAULT_SMC_SETTINGS,
+  normalizeSmcSettings,
+  sameSmcSettings,
+  smcPresetPatch,
+  type SmcPresetId,
+  type SmcSettings,
+} from "@/lib/engine/smc";
+import {
   DEFAULT_ABSORPTION,
   clampAbsorptionField,
   sameAbsorptionOptions,
@@ -296,6 +304,7 @@ export interface ScriptSettings {
   supportResistanceStyle: SupportResistanceStyle;
   candleValueArea: CandleValueAreaOptions;
   candleStyle: CandlestickStyle;
+  smc: SmcSettings;
   historyCandles: HistoryCandleLimit;
 }
 
@@ -315,6 +324,7 @@ function defaultScriptSettings(): ScriptSettings {
     supportResistanceStyle: { ...DEFAULT_SR_STYLE },
     candleValueArea: { ...DEFAULT_CANDLE_VA },
     candleStyle: { ...DEFAULT_CANDLE_STYLE },
+    smc: { ...DEFAULT_SMC_SETTINGS },
     historyCandles: DEFAULT_CHART_CANDLES,
   };
 }
@@ -328,6 +338,7 @@ function sanitizeScriptSettings(saved: unknown): ScriptSettings {
     supportResistanceStyle: sanitizeSupportResistanceStyle(raw.supportResistanceStyle),
     candleValueArea: sanitizeCandleVa(raw.candleValueArea),
     candleStyle: sanitizeCandleStyle(raw.candleStyle),
+    smc: normalizeSmcSettings(raw.smc),
     historyCandles: sanitizeHistoryCandles(raw.historyCandles),
   };
 }
@@ -340,6 +351,7 @@ function sameScriptSettings(a: ScriptSettings, b: ScriptSettings): boolean {
     sameSupportResistanceStyle(a.supportResistanceStyle, b.supportResistanceStyle) &&
     sameCandleVaOptions(a.candleValueArea, b.candleValueArea) &&
     sameCandleStyle(a.candleStyle, b.candleStyle) &&
+    sameSmcSettings(a.smc, b.smc) &&
     (Object.keys(DEFAULT_INDICATORS) as (keyof IndicatorSettings)[]).every(
       (key) => a.indicators[key] === b.indicators[key]
     )
@@ -374,6 +386,7 @@ function withScriptSnapshot(
     supportResistanceStyle: patch.supportResistanceStyle ?? state.supportResistanceStyle,
     candleValueArea: patch.candleValueArea ?? state.candleValueArea,
     candleStyle: patch.candleStyle ?? state.candleStyle,
+    smc: patch.smc ?? state.smc,
     historyCandles: patch.historyCandles ?? state.historyCandles,
   };
   const nextDefaults = updateDefaults ? next : state.scriptDefaults;
@@ -428,6 +441,8 @@ export interface UIStore {
   candleValueArea: CandleValueAreaOptions;
   /** Candlestick colours, wicks, hollow bullish toggle, and body width. */
   candleStyle: CandlestickStyle;
+  /** SMC market structure settings (Candles view only, off by default). */
+  smc: SmcSettings;
   /** Symbol ("script") whose Order Flow, Imbalance, Absorption, and Chart settings are currently active. */
   activeScript: string;
   /** Last symbol the user viewed, restored on browser refresh when compatible with the exchange. */
@@ -457,6 +472,9 @@ export interface UIStore {
   resetCandleValueArea: () => void;
   setCandleStyle: <K extends keyof CandlestickStyle>(key: K, value: CandlestickStyle[K]) => void;
   resetCandleStyle: () => void;
+  setSmcSetting: <K extends keyof SmcSettings>(key: K, value: SmcSettings[K]) => void;
+  applySmcPreset: (preset: SmcPresetId) => void;
+  resetSmcSettings: () => void;
   setToolProfile: (profile: ToolProfile) => void;
   setPanelVisible: (panel: keyof PanelVisibility, visible: boolean) => void;
   setTheme: (theme: Theme) => void;
@@ -556,6 +574,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       supportResistanceStyle: saved.supportResistanceStyle,
       candleValueArea: saved.candleValueArea,
       candleStyle: saved.candleStyle,
+      smc: saved.smc,
       historyCandles: saved.historyCandles,
     });
     if (!sameScriptSettings(legacy, defaultScriptSettings())) {
@@ -592,6 +611,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     supportResistanceStyle: active.supportResistanceStyle,
     candleValueArea: active.candleValueArea,
     candleStyle: active.candleStyle,
+    smc: active.smc,
     historyCandles: active.historyCandles,
   };
 }
@@ -629,6 +649,7 @@ export const useUIStore = create<UIStore>()(
         supportResistanceStyle: DEFAULT_SR_STYLE,
         candleValueArea: DEFAULT_CANDLE_VA,
         candleStyle: DEFAULT_CANDLE_STYLE,
+        smc: DEFAULT_SMC_SETTINGS,
         activeScript: DEFAULT_SCRIPT_KEY,
         lastSymbol: null,
         scriptDefaults: defaultScriptSettings(),
@@ -651,6 +672,7 @@ export const useUIStore = create<UIStore>()(
                 supportResistanceStyle: state.supportResistanceStyle,
                 candleValueArea: state.candleValueArea,
                 candleStyle: state.candleStyle,
+                smc: state.smc,
                 historyCandles: state.historyCandles,
               })
             ) {
@@ -852,6 +874,23 @@ export const useUIStore = create<UIStore>()(
           }),
         resetCandleStyle: () =>
           persistSet((state) => withScriptSnapshot(state, { candleStyle: { ...DEFAULT_CANDLE_STYLE } })),
+        setSmcSetting: (key, value) =>
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              smc: normalizeSmcSettings({ ...state.smc, [key]: value }),
+            })
+          ),
+        applySmcPreset: (preset) =>
+          persistSet((state) =>
+            withScriptSnapshot(state, {
+              smc:
+                preset === "reset"
+                  ? { ...DEFAULT_SMC_SETTINGS }
+                  : normalizeSmcSettings({ ...state.smc, ...smcPresetPatch(preset) }),
+            })
+          ),
+        resetSmcSettings: () =>
+          persistSet((state) => withScriptSnapshot(state, { smc: { ...DEFAULT_SMC_SETTINGS } })),
         setToolProfile: (toolProfile) => {
           const panels = PROFILE_PANELS[toolProfile];
           // The liquidity workspace shows resting depth; the others start without it.
@@ -910,6 +949,7 @@ export const useUIStore = create<UIStore>()(
         supportResistanceStyle: state.supportResistanceStyle,
         candleValueArea: state.candleValueArea,
         candleStyle: state.candleStyle,
+        smc: state.smc,
         activeScript: state.activeScript,
         lastSymbol: state.lastSymbol,
         scriptDefaults: state.scriptDefaults,

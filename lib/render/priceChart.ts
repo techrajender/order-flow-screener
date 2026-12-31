@@ -53,6 +53,7 @@ export interface ChartLayout {
   minPrice: number;
   tick: number;
   rows: number;
+  rightPad?: number;
   colX: (index: number) => number;
   priceY: (price: number) => number;
   yPrice: (y: number) => number;

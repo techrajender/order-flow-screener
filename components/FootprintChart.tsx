@@ -11,6 +11,9 @@ import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
+import SmcSettingsMenu from "./SmcSettingsMenu";
+import { computeSmcStructure } from "@/lib/engine/smc";
+import { drawSmcStructure } from "@/lib/render/smcRenderer";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
@@ -187,6 +190,7 @@ export default function FootprintChart() {
   const srStyle = useUIStore((s) => s.supportResistanceStyle);
   const candleVa = useUIStore((s) => s.candleValueArea);
   const candleStyle = useUIStore((s) => s.candleStyle);
+  const smcSettings = useUIStore((s) => s.smc);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
   const mode = useUIStore((s) => s.footprintMode);
   const setMode = useUIStore((s) => s.setFootprintMode);
@@ -202,6 +206,24 @@ export default function FootprintChart() {
   const allCandles = useMemo(
     () => (currentCandle ? [...candles, currentCandle] : candles),
     [candles, currentCandle]
+  );
+
+  // SMC runs only on the Candlestick ("candle") chart view.
+  // Watch the forming bar (including volume) when projection is enabled,
+  // otherwise anchor strictly to the last closed bar when closedBarsOnly is on.
+  const smcBarSig = useMemo(() => {
+    if (cellView !== "candle" || !smcSettings.enabled || allCandles.length < 6) return "";
+    const n = allCandles.length;
+    const refIdx = smcSettings.closedBarsOnly && !smcSettings.showPredictionCandle ? n - 2 : n - 1;
+    const first = allCandles[0];
+    const ref = allCandles[refIdx];
+    return `${n}|${first.openTime}|${ref.openTime}|${ref.high}|${ref.low}|${ref.close}|${ref.volume ?? 0}`;
+  }, [allCandles, cellView, smcSettings.enabled, smcSettings.closedBarsOnly, smcSettings.showPredictionCandle]);
+
+  const smcResult = useMemo(
+    () => (smcBarSig ? computeSmcStructure(allCandles, smcSettings) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [smcBarSig, smcSettings]
   );
 
   const viewRef = useRef<View>({ scrollX: 0, scrollY: 0, rowH: ROW_H.initial, colW: COL_W.initial, followX: true, followY: true, maxScrollX: 0, ladderMax: Number.NaN });
@@ -248,8 +270,13 @@ export default function FootprintChart() {
       const { rowH, colW } = view;
       const totalH = rows * rowH;
 
+      // Keep at least 5 candles of right-side breathing room in Candles view (capped so extreme zoom keeps candles visible).
+      const rightPad = isCandleChart
+        ? Math.min(Math.round(plotW * 0.45), Math.max(RIGHT_PAD, Math.round(colW * 5)))
+        : RIGHT_PAD;
+
       // ── Scroll state ──
-      const { minScrollX, maxScrollX: panMaxScrollX, historyMaxScrollX } = horizontalPanBounds(allCandles.length, colW, plotW, RIGHT_PAD);
+      const { minScrollX, maxScrollX: panMaxScrollX, historyMaxScrollX } = horizontalPanBounds(allCandles.length, colW, plotW, rightPad);
       view.maxScrollX = historyMaxScrollX;
       if (view.followX) view.scrollX = 0;
       view.scrollX = Math.min(Math.max(minScrollX, view.scrollX), panMaxScrollX);
@@ -273,10 +300,10 @@ export default function FootprintChart() {
         view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH, verticalPanPad(totalH, plotH, rowH));
       }
 
-      const colX = (index: number) => plotR - RIGHT_PAD - (allCandles.length - index) * colW + view.scrollX;
+      const colX = (index: number) => plotR - rightPad - (allCandles.length - index) * colW + view.scrollX;
       const priceY = (price: number) => plotT + ((maxPrice - price) / tick) * rowH - view.scrollY;
       const yPrice = (y: number) => maxPrice - Math.floor((y - plotT + view.scrollY) / rowH) * tick;
-      layoutRef.current = { W, H, profileW, plotL, plotR, plotT, plotB, maxPrice, minPrice, tick, rows, colX, priceY, yPrice };
+      layoutRef.current = { W, H, profileW, plotL, plotR, plotT, plotB, maxPrice, minPrice, tick, rows, rightPad, colX, priceY, yPrice };
 
       const viewFirstRow = Math.floor(view.scrollY / rowH);
       const viewLastRow = Math.ceil((view.scrollY + plotH) / rowH);
@@ -734,6 +761,22 @@ export default function FootprintChart() {
         }
       }
 
+      // ── SMC Market Structure overlay (Candles view only) ──
+      if (isCandleChart && smcSettings.enabled && smcResult) {
+        drawSmcStructure(ctx, smcResult, smcSettings, {
+          candleCount: allCandles.length,
+          colX,
+          colW,
+          rowH,
+          priceY,
+          plotL,
+          plotR,
+          plotT,
+          plotB,
+          p,
+        });
+      }
+
       // ── Last price line ──
       const lastY = priceY(lastPrice) + rowH / 2;
       const up = lastPrice >= (allCandles[allCandles.length - 1].open || lastPrice);
@@ -869,7 +912,7 @@ export default function FootprintChart() {
         extraTags,
       });
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -950,7 +993,7 @@ export default function FootprintChart() {
       return;
     }
     // Keep the candle under the cursor in place, as on TradingView.
-    const right = layout.plotR - RIGHT_PAD;
+    const right = layout.plotR - (layout.rightPad ?? RIGHT_PAD);
     const anchor = right + view.scrollX - anchorX;
     view.colW = next;
     view.scrollX = anchorX - right + anchor * (next / prev);
@@ -1365,7 +1408,7 @@ export default function FootprintChart() {
           )}
           <Segmented size="xs" value={cellView} options={VIEWS} onChange={setCellView} ariaLabel="Chart view" />
           <span className="actions-divider" />
-          {cellView !== "candle" && <IndicatorsMenu />}
+          {cellView !== "candle" ? <IndicatorsMenu /> : <SmcSettingsMenu />}
           <ChartSettingsMenu />
           {cellView !== "candle" && (
             <>
@@ -1409,7 +1452,30 @@ export default function FootprintChart() {
       footer={
         <div className="footprint-legend">
           {cellView === "candle" ? (
-            <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Candlestick chart</span>
+            <>
+              <span><i className="lg" style={{ background: candleStyle.upColor ?? "var(--buy)" }} /><i className="lg" style={{ background: candleStyle.downColor ?? "var(--sell)" }} />Candlestick chart</span>
+              {smcSettings.enabled && smcResult && (
+                <span>
+                  SMC · EXT:{smcResult.externalTrend}
+                  {smcSettings.showInternal ? ` · INT:${smcResult.internalTrend}` : ""}
+                  {` · BOS:${smcResult.breaks.filter((b) => b.kind === "BOS").length} CHoCH:${smcResult.breaks.filter((b) => b.kind === "CHoCH").length}`}
+                  {smcSettings.showInternal ? ` iBRK:${smcResult.internalBreaks.length}` : ""}
+                  {smcSettings.showLiquidityPools ? ` LIQ:${smcResult.liquidityPools.length}` : ""}
+                  {smcSettings.showFvg ? ` FVG:${smcResult.fvgs.length}` : ""}
+                  {smcSettings.showOrderBlocks ? ` OB:${smcResult.orderBlocks.length}` : ""}
+                  {smcSettings.internalOrderBlocks ? ` iOB:${smcResult.internalOrderBlocks.length}` : ""}
+                  {smcResult.predictionCandle && (
+                    <>
+                      {` · PROJ:${smcResult.predictionCandle.direction === "BULL" ? "BUY" : smcResult.predictionCandle.direction === "BEAR" ? "SELL" : "FLAT"} ${smcResult.predictionCandle.confidence}% (${smcResult.predictionCandle.scenario})`}
+                      {smcResult.predictionCandle.reasons.length > 0 ? ` · ${smcResult.predictionCandle.reasons.slice(0, 2).join(" · ")}` : ""}
+                    </>
+                  )}
+                  {smcResult.predictionStats && smcResult.predictionStats.total > 0 && (
+                    ` · ACC:${smcResult.predictionStats.accuracyPct}% (${smcResult.predictionStats.hits}/${smcResult.predictionStats.total})`
+                  )}
+                </span>
+              )}
+            </>
           ) : (
             <>
               {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}

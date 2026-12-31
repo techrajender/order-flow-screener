@@ -356,6 +356,9 @@ describe("indicator settings", () => {
       storeMod.useUIStore.getState().setCandleStyle("widthPct", 80);
       storeMod.useUIStore.getState().setSupportResistanceStyle("liveBorderStyle", "dashed");
       storeMod.useUIStore.getState().setSupportResistanceStyle("completedSupportColor", "#4f8cff");
+      storeMod.useUIStore.getState().setSmcSetting("enabled", true);
+      storeMod.useUIStore.getState().setSmcSetting("swingLength", 8);
+      storeMod.useUIStore.getState().setSmcSetting("showPredictionCandle", true);
 
       // Simulate browser refresh: fresh module instance hydrated on mount.
       jest.resetModules();
@@ -391,6 +394,11 @@ describe("indicator settings", () => {
       });
       expect(storeMod.useUIStore.getState().supportResistanceStyle.liveBorderStyle).toBe("dashed");
       expect(storeMod.useUIStore.getState().supportResistanceStyle.completedSupportColor).toBe("#4f8cff");
+      expect(storeMod.useUIStore.getState().smc).toMatchObject({
+        enabled: true,
+        swingLength: 8,
+        showPredictionCandle: true,
+      });
 
       // Simulate Fast Refresh: fresh module instance mutated BEFORE hydrateUIPreferences runs.
       jest.resetModules();
