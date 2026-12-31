@@ -13,7 +13,7 @@ import {
   type SmcPresetId,
   type SmcSettings,
 } from "@/lib/engine/smc";
-import { useUIStore } from "@/lib/store/uiStore";
+import { formatActivePaneLabel, getActivePaneId, selectPaneSmc, useUIStore } from "@/lib/store/uiStore";
 import { Icon } from "@/components/ui/Icons";
 import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 
@@ -233,7 +233,9 @@ function LabelInput({ label, value, onChange }: { label: string; value: string; 
 
 /** SMC Market Structure settings menu — available only in Candlestick ("candle") chart view. */
 export default function SmcSettingsMenu() {
-  const smc = useUIStore((s) => s.smc);
+  const activePaneId = useUIStore((s) => getActivePaneId(s));
+  const paneLabel = useUIStore((s) => formatActivePaneLabel(s));
+  const smc = useUIStore((s) => selectPaneSmc(s, activePaneId));
   const set = useUIStore((s) => s.setSmcSetting);
   const applyPreset = useUIStore((s) => s.applySmcPreset);
   const reset = useUIStore((s) => s.resetSmcSettings);
@@ -262,8 +264,8 @@ export default function SmcSettingsMenu() {
     >
       <div className="indicators-menu">
         <div className="menu-scope">
-          <span>SMC · Candles only</span>
-          <strong>{displaySymbol(activeScript)}</strong>
+          <span>{paneLabel ? "SMC · Active pane" : "SMC · Candles only"}</span>
+          <strong>{paneLabel ? `${displaySymbol(activeScript)} · ${paneLabel}` : displaySymbol(activeScript)}</strong>
         </div>
 
         {toggle("enabled", "Enable SMC Structure", "Non-repainting BOS, CHoCH, Liquidity, FVG, OB & Projection")}

@@ -174,6 +174,16 @@ export class SmoothViewAnimator {
     this.target = { scrollX: view.scrollX, scrollY: view.scrollY, rowH: view.rowH, colW: view.colW };
   }
 
+  /** Shift both current animation target X when older candles are prepended. */
+  shiftX(dx: number): void {
+    if (this.target && dx !== 0) this.target.scrollX += dx;
+  }
+
+  /** Shift animation target Y when the price ladder gains a new high. */
+  shiftY(dy: number): void {
+    if (this.target && dy !== 0) this.target.scrollY += dy;
+  }
+
   stop(): void {
     if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(this.rafId);

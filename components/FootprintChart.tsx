@@ -2,7 +2,22 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { DEFAULT_CANDLE_POC_COLOR, formatBubbleAge, useUIStore, type FootprintMode, type FootprintView, type IndicatorSettings } from "@/lib/store/uiStore";
+import {
+  DEFAULT_CANDLE_POC_COLOR,
+  formatBubbleAge,
+  getActivePaneId,
+  selectPaneAbsorption,
+  selectPaneCandleStyle,
+  selectPaneCandleVa,
+  selectPaneImbalance,
+  selectPaneIndicators,
+  selectPaneSmc,
+  selectPaneSrStyle,
+  useUIStore,
+  type FootprintMode,
+  type FootprintView,
+  type IndicatorSettings,
+} from "@/lib/store/uiStore";
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
@@ -13,6 +28,16 @@ import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
 import SmcSettingsMenu from "./SmcSettingsMenu";
 import SplitCandlestickPane from "./SplitCandlestickPane";
+import ChartPaneBadge from "./ChartPaneBadge";
+import { usePaneCandles } from "@/hooks/usePaneCandles";
+import {
+  MAX_CHART_PANES,
+  countLeaves,
+  type ChartLayoutNode,
+  type ChartLeafNode,
+  type ChartPaneView,
+  type SplitDirection,
+} from "@/lib/engine/chartLayout";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
 import { type ChartSplitMode } from "@/lib/store/uiStore";
@@ -158,16 +183,518 @@ function volumeHeat(ink: string, t: number): string {
   return withAlpha(ink, 0.015 + 0.17 * x * x);
 }
 
+function containsLeaf(node: ChartLayoutNode, leafId: string): boolean {
+  if (node.type === "leaf") return node.id === leafId;
+  return containsLeaf(node.first, leafId) || containsLeaf(node.second, leafId);
+}
+
+interface PaneActions {
+  resetView: () => void;
+  resetChart: () => void;
+  reloadChartData: () => void;
+}
+
+interface SplitTreeNodeProps {
+  node: ChartLayoutNode;
+  paneCount: number;
+  expandedPaneId: string | null;
+  activePaneId: string | null;
+  onFocusPane: (leafId: string) => void;
+  onToggleExpand: (leafId: string) => void;
+  onSplit: (leafId: string, direction: SplitDirection) => void;
+  onClose: (leafId: string) => void;
+  onUpdate: (leafId: string, patch: Partial<Pick<ChartLeafNode, "view" | "timeframe">>) => void;
+  onResize: (splitId: string, ratio: number) => void;
+  onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => void;
+  primaryLeafId: string;
+  onRegisterPrimaryActions: (actions: PaneActions) => void;
+}
+
+function SplitTreeNode({
+  node,
+  paneCount,
+  expandedPaneId,
+  activePaneId,
+  onFocusPane,
+  onToggleExpand,
+  onSplit,
+  onClose,
+  onUpdate,
+  onResize,
+  onContextMenu,
+  primaryLeafId,
+  onRegisterPrimaryActions,
+}: SplitTreeNodeProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef(false);
+
+  if (node.type === "leaf") {
+    const canSplit = paneCount < MAX_CHART_PANES;
+    const canClose = paneCount > 1;
+    const isExpanded = expandedPaneId === node.id;
+    const isFocused = paneCount > 1 && activePaneId === node.id;
+    if (node.view === "candle" && paneCount > 1) {
+      return (
+        <SplitCandlestickPane
+          leaf={node}
+          canSplit={canSplit}
+          canClose={canClose}
+          expanded={isExpanded}
+          focused={isFocused}
+          onFocus={() => onFocusPane(node.id)}
+          onToggleExpand={() => onToggleExpand(node.id)}
+          onSplit={(dir) => onSplit(node.id, dir)}
+          onClose={() => onClose(node.id)}
+          onUpdate={(patch) => onUpdate(node.id, patch)}
+        />
+      );
+    }
+    return (
+      <FootprintLeafPane
+        leaf={node}
+        paneCount={paneCount}
+        canSplit={canSplit}
+        canClose={canClose}
+        expanded={isExpanded}
+        focused={isFocused}
+        onFocus={() => onFocusPane(node.id)}
+        onToggleExpand={() => onToggleExpand(node.id)}
+        onSplit={(dir) => onSplit(node.id, dir)}
+        onClose={() => onClose(node.id)}
+        onUpdate={(patch) => onUpdate(node.id, patch)}
+        onContextMenu={onContextMenu}
+        isPrimary={node.id === primaryLeafId}
+        onRegisterActions={node.id === primaryLeafId ? onRegisterPrimaryActions : undefined}
+      />
+    );
+  }
+
+  const firstHasExpanded = expandedPaneId ? containsLeaf(node.first, expandedPaneId) : false;
+  const secondHasExpanded = expandedPaneId ? containsLeaf(node.second, expandedPaneId) : false;
+  const firstStyle = expandedPaneId
+    ? firstHasExpanded
+      ? { flex: "1 1 0" }
+      : { display: "none" }
+    : { flex: `${node.ratio} 1 0` };
+  const secondStyle = expandedPaneId
+    ? secondHasExpanded
+      ? { flex: "1 1 0" }
+      : { display: "none" }
+    : { flex: `${1 - node.ratio} 1 0` };
+
+  return (
+    <div ref={containerRef} className={`chart-split-container is-${node.direction}`}>
+      <div className="split-pane-wrap" style={firstStyle}>
+        <SplitTreeNode
+          node={node.first}
+          paneCount={paneCount}
+          expandedPaneId={expandedPaneId}
+          activePaneId={activePaneId}
+          onFocusPane={onFocusPane}
+          onToggleExpand={onToggleExpand}
+          onSplit={onSplit}
+          onClose={onClose}
+          onUpdate={onUpdate}
+          onResize={onResize}
+          onContextMenu={onContextMenu}
+          primaryLeafId={primaryLeafId}
+          onRegisterPrimaryActions={onRegisterPrimaryActions}
+        />
+      </div>
+      {!expandedPaneId && (
+        <div
+          role="separator"
+          aria-orientation={node.direction === "side" ? "vertical" : "horizontal"}
+          aria-label="Resize split chart panes"
+          title="Drag to resize · Double-click to reset 50/50"
+          className={`split-resizer is-${node.direction}`}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragRef.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!dragRef.current || !containerRef.current) return;
+            const rect = containerRef.current.getBoundingClientRect();
+            const pos = node.direction === "side"
+              ? (e.clientX - rect.left) / Math.max(1, rect.width)
+              : (e.clientY - rect.top) / Math.max(1, rect.height);
+            onResize(node.id, pos);
+          }}
+          onPointerUp={(e) => {
+            dragRef.current = false;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          }}
+          onPointerCancel={() => {
+            dragRef.current = false;
+          }}
+          onDoubleClick={() => onResize(node.id, 0.5)}
+        />
+      )}
+      <div className="split-pane-wrap" style={secondStyle}>
+        <SplitTreeNode
+          node={node.second}
+          paneCount={paneCount}
+          expandedPaneId={expandedPaneId}
+          activePaneId={activePaneId}
+          onFocusPane={onFocusPane}
+          onToggleExpand={onToggleExpand}
+          onSplit={onSplit}
+          onClose={onClose}
+          onUpdate={onUpdate}
+          onResize={onResize}
+          onContextMenu={onContextMenu}
+          primaryLeafId={primaryLeafId}
+          onRegisterPrimaryActions={onRegisterPrimaryActions}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function FootprintChart() {
+  const symbol = useSessionStore((s) => s.symbol);
+  const ticker = useSessionStore((s) => s.ticker);
   const candles = useSessionStore((s) => s.candles);
   const currentCandle = useSessionStore((s) => s.currentCandle);
+  const timeframe = useSessionStore((s) => s.timeframe);
+  const setTimeframe = useSessionStore((s) => s.setTimeframe);
+  const replaying = useSessionStore((s) => s.replay !== null);
+  const venue = useSessionStore((s) => s.venue);
+  const marketType = useSessionStore((s) => s.marketType);
+  const selectedVenues = useSessionStore((s) => s.selectedVenues);
+  const tickSize = useSessionStore((s) => s.tickSize);
+  const imbalanceThreshold = useSessionStore((s) => s.imbalanceThreshold);
+  const historyStatus = useSessionStore((s) => s.historyStatus);
+  const isRefreshing = useSessionStore((s) => s.isRefreshing);
+  const marketSession = useMarketSession();
+  const prior = usePriorSessions();
+  const now = useMarketNow(250);
+  const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, timeframe)) : "--:--";
+  const showProfile = useUIStore((s) => s.panels.volumeProfile);
+  const showHeatmap = useUIStore((s) => s.heatmap.tradedVolume);
+  const showLiquidity = useUIStore((s) => s.heatmap.restingLiquidity);
+  const setPanelVisible = useUIStore((s) => s.setPanelVisible);
+  const setHeatmapVisible = useUIStore((s) => s.setHeatmapVisible);
+  const maximized = useUIStore((s) => s.maximizedPanel === "Footprint");
+  const activePaneId = useUIStore((s) => getActivePaneId(s));
+  const setActivePaneId = useUIStore((s) => s.setActivePaneId);
+  const ind = useUIStore((s) => selectPaneIndicators(s, activePaneId));
+  const absorption = useUIStore((s) => selectPaneAbsorption(s, activePaneId));
+  const imbOpt = useUIStore((s) => selectPaneImbalance(s, activePaneId));
+  const srStyle = useUIStore((s) => selectPaneSrStyle(s, activePaneId));
+  const candleVa = useUIStore((s) => selectPaneCandleVa(s, activePaneId));
+  const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, activePaneId));
+  const smcSettings = useUIStore((s) => selectPaneSmc(s, activePaneId));
+  const mode = useUIStore((s) => s.footprintMode);
+  const setMode = useUIStore((s) => s.setFootprintMode);
+  const cellView = useUIStore((s) => s.footprintView);
+  const setCellView = useUIStore((s) => s.setFootprintView);
+  const splitView = useUIStore((s) => s.splitView);
+  const setSplitView = useUIStore((s) => s.setSplitView);
+  const chartLayout = useUIStore((s) => s.chartLayout);
+  const splitChartPane = useUIStore((s) => s.splitChartPane);
+  const closeChartPane = useUIStore((s) => s.closeChartPane);
+  const updateChartPane = useUIStore((s) => s.updateChartPane);
+  const setChartSplitRatio = useUIStore((s) => s.setChartSplitRatio);
+
+  const paneCount = useMemo(() => countLeaves(chartLayout), [chartLayout]);
+  const primaryLeafId = useMemo(() => {
+    const first = (n: ChartLayoutNode): string => (n.type === "leaf" ? n.id : first(n.first));
+    return first(chartLayout);
+  }, [chartLayout]);
+  const [expandedPaneId, setExpandedPaneId] = React.useState<string | null>(null);
+  const activeExpandedPaneId = paneCount > 1 && expandedPaneId && containsLeaf(chartLayout, expandedPaneId) ? expandedPaneId : null;
+  useEffect(() => {
+    if (!activeExpandedPaneId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExpandedPaneId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeExpandedPaneId]);
+
+  const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  const primaryActionsRef = useRef<PaneActions | null>(null);
+  const handleRegisterPrimaryActions = useCallback((actions: PaneActions) => {
+    primaryActionsRef.current = actions;
+  }, []);
+
+  const allCandles = useMemo(
+    () => (currentCandle ? [...candles, currentCandle] : candles),
+    [candles, currentCandle]
+  );
+
+  // Legend SMC summary for single-pane Candles view.
+  const smcBarSig = useMemo(() => {
+    if (paneCount > 1 || cellView !== "candle" || !smcSettings.enabled || allCandles.length < 6) return "";
+    const n = allCandles.length;
+    const refIdx = smcSettings.closedBarsOnly && !smcSettings.showPredictionCandle ? n - 2 : n - 1;
+    const first = allCandles[0];
+    const ref = allCandles[refIdx];
+    return `${n}|${first.openTime}|${ref.openTime}|${ref.high}|${ref.low}|${ref.close}|${ref.volume ?? 0}`;
+  }, [allCandles, paneCount, cellView, smcSettings.enabled, smcSettings.closedBarsOnly, smcSettings.showPredictionCandle]);
+  const smcResult = useMemo(
+    () => (smcBarSig ? computeSmcStructure(allCandles, smcSettings) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [smcBarSig, smcSettings]
+  );
+
+  const reloadChartData = useCallback(() => {
+    if (replaying) return;
+    const manager = marketSession.manager;
+    if (typeof manager.reloadChartData === "function") {
+      manager.reloadChartData();
+    } else {
+      manager.disconnect();
+      manager.subscribe(venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues);
+      primaryActionsRef.current?.resetView();
+    }
+  }, [marketSession, replaying, venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
+
+  // Automatically refresh latest chart data silently in the background (and on tab focus).
+  useEffect(() => {
+    if (replaying) return;
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const manager = marketSession.manager;
+      if (typeof manager.reloadChartData === "function") manager.reloadChartData();
+    };
+    const id = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [marketSession, replaying]);
+
+  const handleContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest(".chart-controls, .canvas-overlay")) return;
+    e.preventDefault();
+    hideTooltip();
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  }, []);
+
+  const chartLoading = historyStatus === "loading" || isRefreshing;
+  const refreshTitle = replaying ? "Exit the replay to reload chart data" : "Reload chart data";
+  const tf = timeframe.toUpperCase();
+  const venueLabel = marketType === "forex" ? "FX" : VENUE_LABEL[venue] ?? venue;
+  const liveCandle = allCandles[allCandles.length - 1];
+  const livePrice = ticker?.price ?? liveCandle?.close;
+  const countdownTone = liveCandle && livePrice !== undefined
+    ? (livePrice >= (liveCandle.open || livePrice) ? "is-up" : "is-down")
+    : "";
+
+  return (
+    <Panel
+      title="Footprint" icon={<Icon.Footprint />}
+      subtitle={`${displaySymbol(symbol)} · ${tf} · ${venueLabel}${paneCount > 1 ? ` · ${paneCount} panes` : ""}`}
+      className="footprint-panel"
+      panelId="Footprint"
+      actions={
+        <>
+          {maximized && (
+            <>
+              <Segmented
+                size="xs"
+                accent
+                value={timeframe}
+                onChange={setTimeframe}
+                options={TIMEFRAME_OPTIONS.map((option) => ({
+                  ...option,
+                  disabled: replaying,
+                  title: replaying ? "Exit the replay to change the interval" : `${option.label} candles`,
+                }))}
+                ariaLabel="Chart interval"
+              />
+              <span className="actions-divider" />
+            </>
+          )}
+          <span className={`candle-countdown ${countdownTone}`} title="Time left in the current candle">{countdown}</span>
+          {(paneCount > 1 || cellView !== "candle") && (
+            <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
+          )}
+          {paneCount === 1 && (
+            <Segmented size="xs" value={cellView} options={VIEWS} onChange={setCellView} ariaLabel="Chart view" />
+          )}
+          <Segmented size="xs" value={splitView} options={SPLIT_OPTIONS} onChange={setSplitView} ariaLabel="Chart split layout" />
+          <span className="actions-divider" />
+          {(paneCount > 1 || cellView !== "candle") && <IndicatorsMenu />}
+          {(paneCount > 1 || cellView === "candle") && <SmcSettingsMenu />}
+          <ChartSettingsMenu />
+          {(paneCount > 1 || cellView !== "candle") && (
+            <>
+              <Button
+                className={`chip ${showProfile ? "is-active" : ""}`}
+                onClick={() => setPanelVisible("volumeProfile", !showProfile)}
+                title="Session volume profile attached to the price ladder"
+              >
+                Session
+              </Button>
+              <Button
+                className={`chip ${showHeatmap ? "is-active" : ""}`}
+                onClick={() => setHeatmapVisible("tradedVolume", !showHeatmap)}
+                title="Traded-volume heatmap by price (executed volume, not resting liquidity)"
+              >
+                Heatmap
+              </Button>
+              <Button
+                className={`chip ${showLiquidity ? "is-active" : ""}`}
+                onClick={() => setHeatmapVisible("restingLiquidity", !showLiquidity)}
+                title="Resting-liquidity heatmap: order-book depth over time, summed across the selected venues"
+              >
+                Liquidity
+              </Button>
+            </>
+          )}
+          <Button className="chip" onClick={() => primaryActionsRef.current?.resetView()} title="Follow the live candle and last price (double-click chart)">
+            ⟲ Live
+          </Button>
+          <Button
+            className={`chip icon-only ${chartLoading ? "is-refreshing" : ""}`}
+            onClick={reloadChartData}
+            disabled={replaying}
+            aria-label="Reload chart data"
+            title={refreshTitle}
+          >
+            <Icon.Refresh />
+          </Button>
+        </>
+      }
+      footer={
+        <div className="footprint-legend">
+          {paneCount === 1 && cellView === "candle" ? (
+            <>
+              <span><i className="lg" style={{ background: candleStyle.upColor ?? "var(--buy)" }} /><i className="lg" style={{ background: candleStyle.downColor ?? "var(--sell)" }} />Candlestick chart</span>
+              {smcSettings.enabled && smcResult && (
+                <span>
+                  SMC · EXT:{smcResult.externalTrend}
+                  {smcSettings.showInternal ? ` · INT:${smcResult.internalTrend}` : ""}
+                  {` · BOS:${smcResult.breaks.filter((b) => b.kind === "BOS").length} CHoCH:${smcResult.breaks.filter((b) => b.kind === "CHoCH").length}`}
+                  {smcSettings.showInternal ? ` iBRK:${smcResult.internalBreaks.length}` : ""}
+                  {smcSettings.showLiquidityPools ? ` LIQ:${smcResult.liquidityPools.length}` : ""}
+                  {smcSettings.showFvg ? ` FVG:${smcResult.fvgs.length}` : ""}
+                  {smcSettings.showOrderBlocks ? ` OB:${smcResult.orderBlocks.length}` : ""}
+                  {smcSettings.internalOrderBlocks ? ` iOB:${smcResult.internalOrderBlocks.length}` : ""}
+                  {smcResult.predictionCandle && (
+                    <>
+                      {` · PROJ:${smcResult.predictionCandle.direction === "BULL" ? "BUY" : smcResult.predictionCandle.direction === "BEAR" ? "SELL" : "FLAT"} ${smcResult.predictionCandle.confidence}% (${smcResult.predictionCandle.scenario})`}
+                      {smcResult.predictionCandle.reasons.length > 0 ? ` · ${smcResult.predictionCandle.reasons.slice(0, 2).join(" · ")}` : ""}
+                    </>
+                  )}
+                  {smcResult.predictionStats && smcResult.predictionStats.total > 0 && (
+                    ` · ACC:${smcResult.predictionStats.accuracyPct}% (${smcResult.predictionStats.hits}/${smcResult.predictionStats.total})`
+                  )}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}
+              {(ind.sessionPoc || ind.valueArea) && <span><i className="lg" style={{ background: ind.pocColor ?? "var(--poc)" }} />POC / VA {Math.round(ind.valueAreaPct * 100)}%</span>}
+              {candleVa.enabled && (
+                candleVa.colorMode === "custom"
+                  ? <span><i className="lg" style={{ background: candleVa.color ?? ind.pocColor ?? "var(--poc)", opacity: Math.max(0.25, Math.min(1, candleVa.opacity + 0.35)) }} />Candle VA {candleVa.pct}%</span>
+                  : <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Candle VA {candleVa.pct}% ({candleVa.colorMode})</span>
+              )}
+              {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
+              {ind.supportResistance && <span><i className="lg lg-stack-buy" style={(srStyle.supportColor ?? imbOpt.buyColor) ? { background: srStyle.supportColor ?? imbOpt.buyColor ?? undefined } : undefined} /><i className="lg lg-stack-sell" style={(srStyle.resistanceColor ?? imbOpt.sellColor) ? { background: srStyle.resistanceColor ?? imbOpt.sellColor ?? undefined } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
+              {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
+              {(ind.absorption || ind.icebergs) && (
+                <span>
+                  {ind.absorption && <><i className="lg lg-abs" />Absorption {Math.round(absorption.windowMs / 1000)}s ≥{absorption.minRatio}×{ind.absorptionMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.absorptionMaxAgeSec)}` : ""} </>}
+                  {ind.icebergs && <><i className="lg lg-ice" />Iceberg{ind.icebergMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.icebergMaxAgeSec)}` : ""}</>}
+                </span>
+              )}
+              {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
+              {ind.bigTrades && (
+                <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.bigTradeMaxAgeSec)}` : ""}</span>
+              )}
+              {ind.liquidations && marketType === "perpetual" && (
+                <span>
+                  <i className="lg lg-liq" style={{ background: "var(--sell)" }} />
+                  <i className="lg lg-liq" style={{ background: "var(--buy)" }} />
+                  Liquidations long / short
+                  {(ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0) &&
+                    (ind.longLiquidationMaxAgeSec === ind.shortLiquidationMaxAgeSec
+                      ? ` · ${formatBubbleAge(ind.longLiquidationMaxAgeSec)}`
+                      : ` · L:${formatBubbleAge(ind.longLiquidationMaxAgeSec)} S:${formatBubbleAge(ind.shortLiquidationMaxAgeSec)}`)}
+                </span>
+              )}
+            </>
+          )}
+          <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
+        </div>
+      }
+    >
+      <div style={{ display: "flex", flex: 1, minWidth: 0, minHeight: 0, width: "100%", height: "100%" }}>
+        <SplitTreeNode
+          node={chartLayout}
+          paneCount={paneCount}
+          expandedPaneId={activeExpandedPaneId}
+          activePaneId={activePaneId}
+          onFocusPane={setActivePaneId}
+          onToggleExpand={(id) => setExpandedPaneId((prev) => (prev === id ? null : id))}
+          onSplit={splitChartPane}
+          onClose={closeChartPane}
+          onUpdate={updateChartPane}
+          onResize={setChartSplitRatio}
+          onContextMenu={handleContextMenu}
+          primaryLeafId={primaryLeafId}
+          onRegisterPrimaryActions={handleRegisterPrimaryActions}
+        />
+      </div>
+      <ChartContextMenu
+        position={contextMenu}
+        replaying={replaying}
+        onClose={closeContextMenu}
+        onResetView={() => primaryActionsRef.current?.resetView()}
+        onResetChart={() => primaryActionsRef.current?.resetChart()}
+        onReloadData={reloadChartData}
+      />
+    </Panel>
+  );
+}
+
+function FootprintLeafPane({
+  leaf,
+  paneCount,
+  canSplit,
+  canClose,
+  expanded,
+  focused,
+  onFocus,
+  onToggleExpand,
+  onSplit,
+  onClose,
+  onUpdate,
+  onContextMenu,
+  isPrimary,
+  onRegisterActions,
+}: {
+  leaf: ChartLeafNode;
+  paneCount: number;
+  canSplit: boolean;
+  canClose: boolean;
+  expanded: boolean;
+  focused: boolean;
+  onFocus: () => void;
+  onToggleExpand: () => void;
+  onSplit: (direction: SplitDirection) => void;
+  onClose: () => void;
+  onUpdate: (patch: Partial<Pick<ChartLeafNode, "view" | "timeframe">>) => void;
+  onContextMenu: (e: React.MouseEvent<HTMLDivElement>) => void;
+  isPrimary: boolean;
+  onRegisterActions?: (actions: PaneActions) => void;
+}) {
   const tickSize = useSessionStore((s) => s.tickSize);
   const volumeProfile = useSessionStore((s) => s.volumeProfile);
   const session = useSessionStore((s) => s.session);
   const ticker = useSessionStore((s) => s.ticker);
   const symbol = useSessionStore((s) => s.symbol);
-  const timeframe = useSessionStore((s) => s.timeframe);
-  const setTimeframe = useSessionStore((s) => s.setTimeframe);
+  const mainTimeframe = useSessionStore((s) => s.timeframe);
   const replaying = useSessionStore((s) => s.replay !== null);
   const venue = useSessionStore((s) => s.venue);
   const marketType = useSessionStore((s) => s.marketType);
@@ -181,15 +708,12 @@ export default function FootprintChart() {
   const depthVersion = useSessionStore((s) => s.depthVersion);
   const marketSession = useMarketSession();
   const prior = usePriorSessions();
-  const now = useMarketNow(250);
+  const { allCandles, effectiveTf: timeframe, ownLoading, isDetached, now } = usePaneCandles(leaf.timeframe);
   const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, timeframe)) : "--:--";
   const showLiquidity = useUIStore((s) => s.heatmap.restingLiquidity);
   const [liquidity] = React.useState(() => new LiquidityHeatmapRenderer(DEPTH_CAPACITY));
-  const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number } | null>(null);
-  const [expandedPane, setExpandedPane] = React.useState<"footprint" | "candles" | null>(null);
-  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const microRef = useRef<MicroHit[]>([]);
-  const ind = useUIStore((s) => s.indicators);
+  const ind = useUIStore((s) => selectPaneIndicators(s, leaf.id));
   const bubbleNow =
     (ind.bigTrades && ind.bigTradeMaxAgeSec > 0) ||
     (ind.liquidations && (ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0)) ||
@@ -197,50 +721,23 @@ export default function FootprintChart() {
     (ind.icebergs && ind.icebergMaxAgeSec > 0)
       ? now
       : 0;
-  const absorption = useUIStore((s) => s.absorption);
-  const imbOpt = useUIStore((s) => s.imbalance);
-  const srStyle = useUIStore((s) => s.supportResistanceStyle);
-  const candleVa = useUIStore((s) => s.candleValueArea);
-  const candleStyle = useUIStore((s) => s.candleStyle);
-  const smcSettings = useUIStore((s) => s.smc);
-  const splitView = useUIStore((s) => s.splitView);
-  const setSplitView = useUIStore((s) => s.setSplitView);
-  const splitRatio = useUIStore((s) => s.splitRatio);
-  const setSplitRatio = useUIStore((s) => s.setSplitRatio);
+  const imbOpt = useUIStore((s) => selectPaneImbalance(s, leaf.id));
+  const srStyle = useUIStore((s) => selectPaneSrStyle(s, leaf.id));
+  const candleVa = useUIStore((s) => selectPaneCandleVa(s, leaf.id));
+  const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, leaf.id));
+  const smcSettings = useUIStore((s) => selectPaneSmc(s, leaf.id));
+  const splitView = paneCount > 1 ? "side" : "off";
   const splitSyncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
-  const splitContainerRef = useRef<HTMLDivElement>(null);
-  const splitDragRef = useRef(false);
-  const activeExpandedPane = splitView === "off" ? null : expandedPane;
-  useEffect(() => {
-    if (!activeExpandedPane) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExpandedPane(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [activeExpandedPane]);
   const crosshairTime = useSessionStore((s) => s.crosshairTime);
   const crosshairPrice = useSessionStore((s) => s.crosshairPrice);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
   const mode = useUIStore((s) => s.footprintMode);
-  const setMode = useUIStore((s) => s.setFootprintMode);
-  const cellView = useUIStore((s) => s.footprintView);
-  const setCellView = useUIStore((s) => s.setFootprintView);
+  const cellView = leaf.view;
   const showProfile = useUIStore((s) => s.panels.volumeProfile);
   const showHeatmap = useUIStore((s) => s.heatmap.tradedVolume);
-  const setPanelVisible = useUIStore((s) => s.setPanelVisible);
-  const setHeatmapVisible = useUIStore((s) => s.setHeatmapVisible);
-  const maximized = useUIStore((s) => s.maximizedPanel === "Footprint");
   const historyCandles = useUIStore((s) => s.historyCandles);
 
-  const allCandles = useMemo(
-    () => (currentCandle ? [...candles, currentCandle] : candles),
-    [candles, currentCandle]
-  );
-
   // SMC runs only on the Candlestick ("candle") chart view.
-  // Watch the forming bar (including volume) when projection is enabled,
-  // otherwise anchor strictly to the last closed bar when closedBarsOnly is on.
   const smcBarSig = useMemo(() => {
     if (cellView !== "candle" || !smcSettings.enabled || allCandles.length < 6) return "";
     const n = allCandles.length;
@@ -269,6 +766,8 @@ export default function FootprintChart() {
   const zoneRef = useRef<Zone>("pan");
   const layoutRef = useRef<Layout | null>(null);
   const autoFitKeyRef = useRef("");
+  const userInteractedRef = useRef(false);
+  const autoFitHadHistRef = useRef(false);
   const bubblesRef = useRef<Bubble[]>([]);
 
   const decimals = priceDecimals(tickSize, ticker?.price);
@@ -305,10 +804,16 @@ export default function FootprintChart() {
       const plotW = plotR - plotL;
       const plotH = plotB - plotT;
 
-      // Auto-fit a clean visible view whenever a symbol, timeframe, or chart mode first loads (or after Reset).
-      const fitKey = `${symbol}|${timeframe}|${isCandleChart ? "candle" : "fp"}|${allCandles.length >= 20 ? "hist" : "init"}`;
-      if (autoFitKeyRef.current !== fitKey && plotH > 40 && plotW > 40) {
-        autoFitKeyRef.current = fitKey;
+      // Auto-fit a clean visible view when a symbol, timeframe, or chart mode first loads.
+      // Only re-fit once history arrives if the user has NOT scrolled, panned, or zoomed yet.
+      const baseFitKey = `${symbol}|${timeframe}|${isCandleChart ? "candle" : "fp"}`;
+      const hasHist = allCandles.length >= 20;
+      const scopeChanged = autoFitKeyRef.current !== baseFitKey;
+      const histArrived = !scopeChanged && !autoFitHadHistRef.current && hasHist && !userInteractedRef.current;
+      if ((scopeChanged || histArrived) && plotH > 40 && plotW > 40) {
+        autoFitKeyRef.current = baseFitKey;
+        autoFitHadHistRef.current = hasHist;
+        if (scopeChanged) userInteractedRef.current = false;
         view.colW = isCandleChart ? 14 : COL_W.initial;
         view.followX = true;
         view.followY = true;
@@ -329,10 +834,11 @@ export default function FootprintChart() {
       const { rowH, colW } = view;
       const totalH = rows * rowH;
 
-      // Keep at least 5 candles of right-side breathing room in Candles view (capped so extreme zoom keeps candles visible).
+      // Give active levels right-side breathing room: 5 candles in Candles view (up to 45% of plot),
+      // and up to 5 candles in Footprint view (capped at 18% so wide footprint columns stay visible).
       const rightPad = isCandleChart
         ? Math.min(Math.round(plotW * 0.45), Math.max(RIGHT_PAD, Math.round(colW * 5)))
-        : RIGHT_PAD;
+        : Math.min(Math.round(plotW * 0.18), Math.max(RIGHT_PAD, Math.round(colW * 5)));
 
       // ── Scroll state ──
       const { minScrollX, maxScrollX: panMaxScrollX, historyMaxScrollX } = horizontalPanBounds(allCandles.length, colW, plotW, rightPad);
@@ -341,7 +847,9 @@ export default function FootprintChart() {
       view.scrollX = Math.min(Math.max(minScrollX, view.scrollX), panMaxScrollX);
       const lastCandle = allCandles[allCandles.length - 1];
       const lastPrice = ticker?.price ?? lastCandle.close;
+      const prevScrollY = view.scrollY;
       view.scrollY = anchorScrollToMaxPrice(view.scrollY, view.ladderMax, maxPrice, tick, rowH);
+      if (view.scrollY !== prevScrollY) animatorRef.current?.shiftY(view.scrollY - prevScrollY);
       view.ladderMax = maxPrice;
       if (view.followY) {
         view.scrollY = followPriceScroll({
@@ -497,6 +1005,9 @@ export default function FootprintChart() {
         }
       }
 
+      // Cap right-extending footprint levels at 5 candles past the last candle (or plot edge).
+      const levelRightX = Math.min(plotR, colX(allCandles.length - 1) + colW * 6);
+
       // Support (buy) and resistance (sell) zones from stacked imbalances.
       // Each rectangle starts at the vertical middle of its origin candle,
       // on the right side, and runs forward until a later candle trades through it.
@@ -505,7 +1016,7 @@ export default function FootprintChart() {
         // Draw completed/broken and overlapped zones first so fresh active zones stay crisp on top.
         const drawZone = (zone: (typeof zones)[number]) => {
           const x0 = colX(zone.fromIndex) + colW / 2;
-          const x1 = zone.broken ? colX(zone.toIndex) + colW : plotR;
+          const x1 = zone.broken ? colX(zone.toIndex) + colW : levelRightX;
           if (x1 <= plotL || x0 >= plotR) return;
           const yTop = priceY(zone.end);
           const yBot = priceY(zone.start) + rowH;
@@ -586,7 +1097,7 @@ export default function FootprintChart() {
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(plotL, y);
-        ctx.lineTo(plotR, y);
+        ctx.lineTo(levelRightX, y);
         ctx.stroke();
       }
       ctx.setLineDash([]);
@@ -599,7 +1110,7 @@ export default function FootprintChart() {
           ctx.strokeStyle = withAlpha(color, alpha);
           ctx.beginPath();
           ctx.moveTo(plotL, y);
-          ctx.lineTo(plotR, y);
+          ctx.lineTo(levelRightX, y);
           ctx.stroke();
         }
         ctx.setLineDash([]);
@@ -993,6 +1504,7 @@ export default function FootprintChart() {
   }, [containerRef]);
 
   const requestOlderHistory = useCallback((fromPan = false) => {
+    if (!isPrimary || isDetached) return;
     const view = viewRef.current;
     const visible = visibleCandleCount();
     const screen = Math.min(historyCandles, visible);
@@ -1010,7 +1522,7 @@ export default function FootprintChart() {
       const next = Math.min(historyCandles, allCandles.length + screen);
       if (allCandles.length < next) marketSession.manager.requestOlderHistory?.(next);
     }
-  }, [allCandles.length, historyCandles, marketSession, visibleCandleCount]);
+  }, [isPrimary, isDetached, allCandles.length, historyCandles, marketSession, visibleCandleCount]);
 
   // Keep the same candles on screen when an older lazy-load page is prepended.
   useEffect(() => {
@@ -1020,8 +1532,10 @@ export default function FootprintChart() {
     if (previous != null && oldest != null && oldest < previous && !view.followX) {
       const added = allCandles.findIndex((candle) => candle.openTime === previous);
       if (added > 0) {
-        view.scrollX += added * view.colW;
-        view.maxScrollX += added * view.colW;
+        const shift = added * view.colW;
+        view.scrollX += shift;
+        view.maxScrollX += shift;
+        animatorRef.current?.shiftX(shift);
       }
     }
     historyAnchorRef.current = oldest;
@@ -1061,6 +1575,7 @@ export default function FootprintChart() {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      userInteractedRef.current = true;
       const view = viewRef.current;
       const layout = layoutRef.current;
       const rect = el.getBoundingClientRect();
@@ -1102,6 +1617,7 @@ export default function FootprintChart() {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable=true]")) return;
       if (e.key !== "+" && e.key !== "=" && e.key !== "-" && e.key !== "_") return;
       e.preventDefault();
+      userInteractedRef.current = true;
       const layout = layoutRef.current;
       const factor = e.key === "-" || e.key === "_" ? 1 / ZOOM_STEP : ZOOM_STEP;
       const anchorX = layout ? (layout.plotL + layout.plotR) / 2 : null;
@@ -1153,25 +1669,11 @@ export default function FootprintChart() {
     }
   }, [marketSession, replaying, resetView, venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
 
-  const chartLoading = historyStatus === "loading" || isRefreshing;
-  // Automatically refresh latest chart data silently in the background (and on tab focus).
-  useEffect(() => {
-    if (replaying) return;
-    const refresh = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      const manager = marketSession.manager;
-      if (typeof manager.reloadChartData === "function") manager.reloadChartData();
-    };
-    const id = window.setInterval(refresh, 30_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [marketSession, replaying]);
+  const chartLoading = historyStatus === "loading" || isRefreshing || ownLoading;
   const refreshTitle = replaying ? "Exit the replay to reload chart data" : "Reload chart data";
 
   const zoomChart = useCallback((factor: number) => {
+    userInteractedRef.current = true;
     const layout = layoutRef.current;
     const anchorX = layout ? (layout.plotL + layout.plotR) / 2 : null;
     const anchorY = layout ? (layout.plotT + layout.plotB) / 2 : null;
@@ -1193,6 +1695,8 @@ export default function FootprintChart() {
     const targetColW = isCandleChart ? 14 : COL_W.initial;
     if (!layout || allCandles.length === 0) {
       autoFitKeyRef.current = "";
+      autoFitHadHistRef.current = false;
+      userInteractedRef.current = false;
       view.rowH = ROW_H.initial;
       view.colW = targetColW;
       view.followX = true;
@@ -1229,6 +1733,11 @@ export default function FootprintChart() {
     );
     requestOlderHistory();
   }, [allCandles, cellView, getAnimator, redraw, requestOlderHistory, splitView]);
+
+  useEffect(() => {
+    if (!onRegisterActions) return;
+    onRegisterActions({ resetView, resetChart, reloadChartData });
+  }, [onRegisterActions, resetView, resetChart, reloadChartData]);
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = containerRef.current!.getBoundingClientRect();
@@ -1429,6 +1938,7 @@ export default function FootprintChart() {
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    onFocus();
     if (e.button !== 0 && e.button !== 1) return;
     if ((e.target as HTMLElement).closest(".chart-controls, .canvas-overlay")) return;
     if (e.button === 1) e.preventDefault();
@@ -1438,6 +1948,7 @@ export default function FootprintChart() {
     const view = viewRef.current;
     const layout = layoutRef.current;
     const zone = e.button === 1 ? "pan" : zoneAt(x, y);
+    userInteractedRef.current = true;
     getAnimator().sync(view);
     // Keep receiving moves when the pointer leaves the chart mid-drag.
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1517,180 +2028,10 @@ export default function FootprintChart() {
     redraw();
   };
 
-  const tf = timeframe.toUpperCase();
-  const venueLabel = marketType === "forex" ? "FX" : VENUE_LABEL[venue] ?? venue;
-  const liveCandle = allCandles[allCandles.length - 1];
-  const livePrice = ticker?.price ?? liveCandle?.close;
-  const countdownTone = liveCandle && livePrice !== undefined
-    ? (livePrice >= (liveCandle.open || livePrice) ? "is-up" : "is-down")
-    : "";
-
-  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest(".chart-controls, .canvas-overlay")) return;
-    e.preventDefault();
-    hideTooltip();
-    setContextMenu({ x: e.clientX, y: e.clientY });
-  };
-
   return (
-    <Panel
-      title="Footprint" icon={<Icon.Footprint />}
-      subtitle={`${displaySymbol(symbol)} · ${tf} · ${venueLabel}`}
-      className="footprint-panel"
-      panelId="Footprint"
-      actions={
-        <>
-          {maximized && (
-            <>
-              <Segmented
-                size="xs"
-                accent
-                value={timeframe}
-                onChange={setTimeframe}
-                options={TIMEFRAME_OPTIONS.map((option) => ({
-                  ...option,
-                  disabled: replaying,
-                  title: replaying ? "Exit the replay to change the interval" : `${option.label} candles`,
-                }))}
-                ariaLabel="Chart interval"
-              />
-              <span className="actions-divider" />
-            </>
-          )}
-          <span className={`candle-countdown ${countdownTone}`} title="Time left in the current candle">{countdown}</span>
-          {(splitView !== "off" || cellView !== "candle") && (
-            <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
-          )}
-          {splitView === "off" && (
-            <Segmented size="xs" value={cellView} options={VIEWS} onChange={setCellView} ariaLabel="Chart view" />
-          )}
-          <Segmented size="xs" value={splitView} options={SPLIT_OPTIONS} onChange={setSplitView} ariaLabel="Chart split layout" />
-          <span className="actions-divider" />
-          {(splitView !== "off" || cellView !== "candle") && <IndicatorsMenu />}
-          {(splitView !== "off" || cellView === "candle") && <SmcSettingsMenu />}
-          <ChartSettingsMenu />
-          {(splitView !== "off" || cellView !== "candle") && (
-            <>
-              <Button
-                className={`chip ${showProfile ? "is-active" : ""}`}
-                onClick={() => setPanelVisible("volumeProfile", !showProfile)}
-                title="Session volume profile attached to the price ladder"
-              >
-                Session
-              </Button>
-              <Button
-                className={`chip ${showHeatmap ? "is-active" : ""}`}
-                onClick={() => setHeatmapVisible("tradedVolume", !showHeatmap)}
-                title="Traded-volume heatmap by price (executed volume, not resting liquidity)"
-              >
-                Heatmap
-              </Button>
-              <Button
-                className={`chip ${showLiquidity ? "is-active" : ""}`}
-                onClick={() => setHeatmapVisible("restingLiquidity", !showLiquidity)}
-                title="Resting-liquidity heatmap: order-book depth over time, summed across the selected venues"
-              >
-                Liquidity
-              </Button>
-            </>
-          )}
-          <Button className="chip" onClick={resetView} title="Follow the live candle and last price (double-click chart)">
-            ⟲ Live
-          </Button>
-          <Button
-            className={`chip icon-only ${chartLoading ? "is-refreshing" : ""}`}
-            onClick={reloadChartData}
-            disabled={replaying}
-            aria-label="Reload chart data"
-            title={refreshTitle}
-          >
-            <Icon.Refresh />
-          </Button>
-        </>
-      }
-      footer={
-        <div className="footprint-legend">
-          {cellView === "candle" ? (
-            <>
-              <span><i className="lg" style={{ background: candleStyle.upColor ?? "var(--buy)" }} /><i className="lg" style={{ background: candleStyle.downColor ?? "var(--sell)" }} />Candlestick chart</span>
-              {smcSettings.enabled && smcResult && (
-                <span>
-                  SMC · EXT:{smcResult.externalTrend}
-                  {smcSettings.showInternal ? ` · INT:${smcResult.internalTrend}` : ""}
-                  {` · BOS:${smcResult.breaks.filter((b) => b.kind === "BOS").length} CHoCH:${smcResult.breaks.filter((b) => b.kind === "CHoCH").length}`}
-                  {smcSettings.showInternal ? ` iBRK:${smcResult.internalBreaks.length}` : ""}
-                  {smcSettings.showLiquidityPools ? ` LIQ:${smcResult.liquidityPools.length}` : ""}
-                  {smcSettings.showFvg ? ` FVG:${smcResult.fvgs.length}` : ""}
-                  {smcSettings.showOrderBlocks ? ` OB:${smcResult.orderBlocks.length}` : ""}
-                  {smcSettings.internalOrderBlocks ? ` iOB:${smcResult.internalOrderBlocks.length}` : ""}
-                  {smcResult.predictionCandle && (
-                    <>
-                      {` · PROJ:${smcResult.predictionCandle.direction === "BULL" ? "BUY" : smcResult.predictionCandle.direction === "BEAR" ? "SELL" : "FLAT"} ${smcResult.predictionCandle.confidence}% (${smcResult.predictionCandle.scenario})`}
-                      {smcResult.predictionCandle.reasons.length > 0 ? ` · ${smcResult.predictionCandle.reasons.slice(0, 2).join(" · ")}` : ""}
-                    </>
-                  )}
-                  {smcResult.predictionStats && smcResult.predictionStats.total > 0 && (
-                    ` · ACC:${smcResult.predictionStats.accuracyPct}% (${smcResult.predictionStats.hits}/${smcResult.predictionStats.total})`
-                  )}
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              {ind.vwap && <span><i className="lg" style={{ background: ind.vwapColor ?? "var(--vwap)" }} />VWAP{ind.vwapBands ? " ±1σ ±2σ" : ""}</span>}
-              {(ind.sessionPoc || ind.valueArea) && <span><i className="lg" style={{ background: ind.pocColor ?? "var(--poc)" }} />POC / VA {Math.round(ind.valueAreaPct * 100)}%</span>}
-              {candleVa.enabled && (
-                candleVa.colorMode === "custom"
-                  ? <span><i className="lg" style={{ background: candleVa.color ?? ind.pocColor ?? "var(--poc)", opacity: Math.max(0.25, Math.min(1, candleVa.opacity + 0.35)) }} />Candle VA {candleVa.pct}%</span>
-                  : <span><i className="lg lg-stack-buy" /><i className="lg lg-stack-sell" />Candle VA {candleVa.pct}% ({candleVa.colorMode})</span>
-              )}
-              {ind.stackedImbalances && !ind.supportResistance && <span><i className="lg lg-stack-buy" style={imbOpt.buyColor ? { background: imbOpt.buyColor } : undefined} /><i className="lg lg-stack-sell" style={imbOpt.sellColor ? { background: imbOpt.sellColor } : undefined} />Stacked ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
-              {ind.supportResistance && <span><i className="lg lg-stack-buy" style={(srStyle.supportColor ?? imbOpt.buyColor) ? { background: srStyle.supportColor ?? imbOpt.buyColor ?? undefined } : undefined} /><i className="lg lg-stack-sell" style={(srStyle.resistanceColor ?? imbOpt.sellColor) ? { background: srStyle.resistanceColor ?? imbOpt.sellColor ?? undefined } : undefined} />S/R ≥{ind.stackedLevels} @ {ind.imbalanceRatio}×{imbOpt.mode === "diagonal" ? " diag" : ""}{imbOpt.minVolume > 0 ? ` min ${imbOpt.minVolume}` : ""}</span>}
-              {showLiquidity && <span><i className="lg lg-depth" />Resting liquidity</span>}
-              {(ind.absorption || ind.icebergs) && (
-                <span>
-                  {ind.absorption && <><i className="lg lg-abs" />Absorption {Math.round(absorption.windowMs / 1000)}s ≥{absorption.minRatio}×{ind.absorptionMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.absorptionMaxAgeSec)}` : ""} </>}
-                  {ind.icebergs && <><i className="lg lg-ice" />Iceberg{ind.icebergMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.icebergMaxAgeSec)}` : ""}</>}
-                </span>
-              )}
-              {(ind.priorDay && prior.previous) || (ind.nakedPocs && prior.naked.length) ? <span><i className="lg lg-prior" />Prior day · naked POC</span> : null}
-              {ind.bigTrades && (
-                <span><i className="lg" style={{ background: "var(--buy)" }} /><i className="lg" style={{ background: "var(--sell)" }} />Big prints ≥{ind.bigTradeRatio}×{ind.bigTradeMaxAgeSec > 0 ? ` · ${formatBubbleAge(ind.bigTradeMaxAgeSec)}` : ""}</span>
-              )}
-              {ind.liquidations && marketType === "perpetual" && (
-                <span>
-                  <i className="lg lg-liq" style={{ background: "var(--sell)" }} />
-                  <i className="lg lg-liq" style={{ background: "var(--buy)" }} />
-                  Liquidations long / short
-                  {(ind.longLiquidationMaxAgeSec > 0 || ind.shortLiquidationMaxAgeSec > 0) &&
-                    (ind.longLiquidationMaxAgeSec === ind.shortLiquidationMaxAgeSec
-                      ? ` · ${formatBubbleAge(ind.longLiquidationMaxAgeSec)}`
-                      : ` · L:${formatBubbleAge(ind.longLiquidationMaxAgeSec)} S:${formatBubbleAge(ind.shortLiquidationMaxAgeSec)}`)}
-                </span>
-              )}
-            </>
-          )}
-          <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
-        </div>
-      }
-    >
-      <div
-        ref={splitContainerRef}
-        className={splitView === "off" ? undefined : `chart-split-container is-${splitView}`}
-        style={splitView === "off" ? { display: "contents" } : undefined}
-      >
       <div
         ref={containerRef}
-        className="canvas-host"
-        style={
-          splitView === "off"
-            ? undefined
-            : activeExpandedPane === "candles"
-              ? { display: "none" }
-              : activeExpandedPane === "footprint"
-                ? { flex: "1 1 0" }
-                : { flex: `${splitRatio} 1 0` }
-        }
+        className={`canvas-host ${focused ? "is-focused" : ""}`}
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -1698,55 +2039,41 @@ export default function FootprintChart() {
         onPointerMove={handleMouseMove}
         onPointerLeave={handleMouseLeave}
         onDoubleClick={handleDoubleClick}
-        onContextMenu={handleContextMenu}
+        onContextMenu={onContextMenu}
       >
         <canvas ref={canvasRef} />
-        {splitView !== "off" && (
-          <div
-            className="split-pane-header"
-            onPointerDown={(e) => e.stopPropagation()}
-            onPointerMove={(e) => e.stopPropagation()}
-            onPointerUp={(e) => e.stopPropagation()}
-            onWheel={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            <div className="split-pane-badge">
-              <span>Footprint · {displaySymbol(symbol)}</span>
-              <select
-                aria-label="Footprint pane interval"
-                value={timeframe}
-                disabled={replaying}
-                onChange={(e) => setTimeframe(e.target.value as typeof timeframe)}
-              >
-                {TIMEFRAME_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="split-pane-btn is-active"
-                aria-label={cellView === "profile" ? "Profile view. Click for Cluster." : "Cluster view. Click for Profile."}
-                title={cellView === "profile" ? "Profile view: click to switch to Cluster" : "Cluster view: click to switch to Profile"}
-                onClick={() => setCellView(cellView === "profile" ? "cluster" : "profile")}
-              >
-                {cellView === "profile" ? "Profile" : "Cluster"}
-              </button>
-              <span className="split-pane-tf">{allCandles.length} bars</span>
-            </div>
-          </div>
+        {paneCount > 1 && (
+          <ChartPaneBadge
+            symbol={symbol}
+            view={leaf.view}
+            effectiveTf={timeframe}
+            mainTimeframe={mainTimeframe}
+            isSyncedTf={!isDetached}
+            barCount={allCandles.length}
+            disabledTf={replaying}
+            canSplit={canSplit}
+            canClose={canClose}
+            focused={focused}
+            onFocus={onFocus}
+            ohlcNote={isDetached}
+            onChangeView={(view: ChartPaneView) => onUpdate({ view })}
+            onChangeTimeframe={(tf) => onUpdate({ timeframe: tf })}
+            onSplit={onSplit}
+            onClose={onClose}
+          />
         )}
         {allCandles.length === 0 && (
           <div className="canvas-overlay">
             <div className="spinner" />
             <strong>
-              {historyStatus === "loading"
+              {historyStatus === "loading" || ownLoading
                 ? `Loading ${displaySymbol(symbol)}`
                 : historyStatus === "error"
                   ? `Couldn't load ${displaySymbol(symbol)}`
                   : `Waiting for ${displaySymbol(symbol)}`}
             </strong>
             <span>
-              {historyStatus === "loading"
+              {historyStatus === "loading" || ownLoading
                 ? `Loading ${displaySymbol(symbol)} candlesticks, then footprint…`
                 : historyStatus === "error"
                   ? "Reload to fetch recent prints again."
@@ -1763,9 +2090,9 @@ export default function FootprintChart() {
             </Button>
           </div>
         )}
-        {allCandles.length > 0 && (historyStatus === "loading" || isRefreshing) && (
+        {allCandles.length > 0 && (historyStatus === "loading" || isRefreshing || ownLoading) && (
           <div className="history-chip">
-            {historyStatus === "loading" ? "Loading history…" : "Refreshing latest…"}
+            {historyStatus === "loading" || ownLoading ? "Loading history…" : "Refreshing latest…"}
           </div>
         )}
         {allCandles.length > 0 && (
@@ -1788,80 +2115,20 @@ export default function FootprintChart() {
             <button type="button" className="chart-control" title="Reset zoom and follow live" aria-label="Reset chart" onClick={resetChart}>
               <Icon.Restart />
             </button>
-            {splitView !== "off" && (
+            {paneCount > 1 && (
               <button
                 type="button"
-                className={`chart-control ${activeExpandedPane === "footprint" ? "is-active" : ""}`}
-                title={activeExpandedPane === "footprint" ? "Restore split view (Esc)" : "Expand Footprint pane"}
-                aria-label={activeExpandedPane === "footprint" ? "Restore split view" : "Expand Footprint pane"}
-                onClick={() => setExpandedPane(activeExpandedPane === "footprint" ? null : "footprint")}
+                className={`chart-control ${expanded ? "is-active" : ""}`}
+                title={expanded ? "Restore split view (Esc)" : "Expand pane"}
+                aria-label={expanded ? "Restore split view" : "Expand pane"}
+                onClick={onToggleExpand}
               >
-                {activeExpandedPane === "footprint" ? <Icon.Minimize /> : <Icon.Maximize />}
+                {expanded ? <Icon.Minimize /> : <Icon.Maximize />}
               </button>
             )}
           </div>
         )}
       </div>
-      {splitView !== "off" && (
-        <>
-          {!activeExpandedPane && (
-            <div
-              role="separator"
-              aria-orientation={splitView === "side" ? "vertical" : "horizontal"}
-              aria-label="Resize split chart panes"
-              title="Drag to resize · Double-click to reset 50/50"
-              className={`split-resizer is-${splitView}`}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                splitDragRef.current = true;
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }}
-              onPointerMove={(e) => {
-                if (!splitDragRef.current || !splitContainerRef.current) return;
-                const rect = splitContainerRef.current.getBoundingClientRect();
-                const pos = splitView === "side"
-                  ? (e.clientX - rect.left) / Math.max(1, rect.width)
-                  : (e.clientY - rect.top) / Math.max(1, rect.height);
-                setSplitRatio(pos);
-              }}
-              onPointerUp={(e) => {
-                splitDragRef.current = false;
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-              }}
-              onPointerCancel={() => {
-                splitDragRef.current = false;
-              }}
-              onDoubleClick={() => setSplitRatio(0.5)}
-            />
-          )}
-          <div
-            className="split-pane-wrap"
-            style={
-              activeExpandedPane === "footprint"
-                ? { display: "none" }
-                : activeExpandedPane === "candles"
-                  ? { flex: "1 1 0" }
-                  : { flex: `${1 - splitRatio} 1 0` }
-            }
-          >
-            <SplitCandlestickPane
-              expanded={activeExpandedPane === "candles"}
-              onToggleExpand={() => setExpandedPane(activeExpandedPane === "candles" ? null : "candles")}
-            />
-          </div>
-        </>
-      )}
-      </div>
-      <ChartContextMenu
-        position={contextMenu}
-        replaying={replaying}
-        onClose={closeContextMenu}
-        onResetView={resetView}
-        onResetChart={resetChart}
-        onReloadData={reloadChartData}
-      />
-    </Panel>
   );
 }
 

@@ -8,6 +8,10 @@ import {
   DEFAULT_INDICATORS,
   TEXT_MAX_SIZES,
   TEXT_MIN_SIZES,
+  formatActivePaneLabel,
+  getActivePaneId,
+  selectPaneCandleStyle,
+  selectPaneIndicators,
   useUIStore,
   type ChartSplitMode,
   type FootprintView,
@@ -158,7 +162,9 @@ function HistoryCandlesControl({ value, onChange }: { value: number; onChange: (
 
 /** Chart appearance, layout, text scaling, and history settings (separate from Order Flow analytics). */
 export default function ChartSettingsMenu() {
-  const ind = useUIStore((s) => s.indicators);
+  const activePaneId = useUIStore((s) => getActivePaneId(s));
+  const paneLabel = useUIStore((s) => formatActivePaneLabel(s));
+  const ind = useUIStore((s) => selectPaneIndicators(s, activePaneId));
   const set = useUIStore((s) => s.setIndicator);
   const reset = useUIStore((s) => s.resetChartIndicators);
   const activeScript = useUIStore((s) => s.activeScript);
@@ -173,10 +179,10 @@ export default function ChartSettingsMenu() {
   const isCandleChart = splitView === "off" && footprintView === "candle";
   const historyCandles = useUIStore((s) => s.historyCandles);
   const setHistoryCandles = useUIStore((s) => s.setHistoryCandles);
-  const candleStyle = useUIStore((s) => s.candleStyle);
+  const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, activePaneId));
   const setCandleStyle = useUIStore((s) => s.setCandleStyle);
   const resetCandleStyle = useUIStore((s) => s.resetCandleStyle);
-  const scriptLabel = displaySymbol(activeScript);
+  const scriptLabel = paneLabel ? `${displaySymbol(activeScript)} · ${paneLabel}` : displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );

@@ -13,6 +13,23 @@ import {
   type CandlestickStyle,
 } from "@/lib/engine/candleStyle";
 import {
+  createPairLayout,
+  createSingleLayout,
+  closeLeaf,
+  deriveTopSplitMode,
+  findLeaf,
+  firstLeaf,
+  listLeaves,
+  sanitizeChartLayout,
+  splitLeaf,
+  updateLeaf,
+  updateSplitRatio,
+  type ChartLayoutNode,
+  type ChartLeafNode,
+  type ChartPaneView,
+  type SplitDirection,
+} from "@/lib/engine/chartLayout";
+import {
   DEFAULT_SMC_SETTINGS,
   normalizeSmcSettings,
   sameSmcSettings,
@@ -491,6 +508,101 @@ function withScriptSnapshot(
   };
 }
 
+const PANE_VIEW_LABEL: Record<ChartPaneView, string> = {
+  cluster: "Cluster",
+  profile: "Profile",
+  candle: "Candles",
+};
+
+/** Returns the active split pane ID when in multi-pane mode and the leaf exists; else null (single-chart mode). */
+export function getActivePaneId(state: Pick<UIStore, "chartLayout" | "activePaneId">): string | null {
+  if (state.chartLayout.type !== "split") return null;
+  if (state.activePaneId && findLeaf(state.chartLayout, state.activePaneId)) return state.activePaneId;
+  return firstLeaf(state.chartLayout).id;
+}
+
+export function formatActivePaneLabel(state: Pick<UIStore, "chartLayout" | "activePaneId">): string | null {
+  const paneId = getActivePaneId(state);
+  if (!paneId) return null;
+  const leaf = findLeaf(state.chartLayout, paneId);
+  if (!leaf) return null;
+  const view = PANE_VIEW_LABEL[leaf.view];
+  return leaf.timeframe ? `${view} · ${leaf.timeframe}` : view;
+}
+
+export function selectPaneIndicators(state: Pick<UIStore, "indicators" | "paneSettings">, paneId?: string | null): IndicatorSettings {
+  return (paneId ? state.paneSettings[paneId]?.indicators : undefined) ?? state.indicators;
+}
+export function selectPaneAbsorption(state: Pick<UIStore, "absorption" | "paneSettings">, paneId?: string | null): AbsorptionOptions {
+  return (paneId ? state.paneSettings[paneId]?.absorption : undefined) ?? state.absorption;
+}
+export function selectPaneImbalance(state: Pick<UIStore, "imbalance" | "paneSettings">, paneId?: string | null): ImbalanceOptions {
+  return (paneId ? state.paneSettings[paneId]?.imbalance : undefined) ?? state.imbalance;
+}
+export function selectPaneSrStyle(state: Pick<UIStore, "supportResistanceStyle" | "paneSettings">, paneId?: string | null): SupportResistanceStyle {
+  return (paneId ? state.paneSettings[paneId]?.supportResistanceStyle : undefined) ?? state.supportResistanceStyle;
+}
+export function selectPaneCandleVa(state: Pick<UIStore, "candleValueArea" | "paneSettings">, paneId?: string | null): CandleValueAreaOptions {
+  return (paneId ? state.paneSettings[paneId]?.candleValueArea : undefined) ?? state.candleValueArea;
+}
+export function selectPaneCandleStyle(state: Pick<UIStore, "candleStyle" | "paneSettings">, paneId?: string | null): CandlestickStyle {
+  return (paneId ? state.paneSettings[paneId]?.candleStyle : undefined) ?? state.candleStyle;
+}
+export function selectPaneSmc(state: Pick<UIStore, "smc" | "paneSettings">, paneId?: string | null): SmcSettings {
+  return (paneId ? state.paneSettings[paneId]?.smc : undefined) ?? state.smc;
+}
+
+function prunePaneSettings(
+  layout: ChartLayoutNode,
+  paneSettings: Record<string, Partial<ScriptSettings>>
+): Record<string, Partial<ScriptSettings>> {
+  if (layout.type === "leaf") return {};
+  const liveIds = new Set(listLeaves(layout).map((l) => l.id));
+  const out: Record<string, Partial<ScriptSettings>> = {};
+  for (const [id, entry] of Object.entries(paneSettings)) {
+    if (liveIds.has(id) && entry && Object.keys(entry).length > 0) out[id] = entry;
+  }
+  return out;
+}
+
+function sanitizePaneSettingsMap(
+  saved: unknown,
+  layout: ChartLayoutNode
+): Record<string, Partial<ScriptSettings>> {
+  if (layout.type === "leaf" || !saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+  const liveIds = new Set(listLeaves(layout).map((l) => l.id));
+  const out: Record<string, Partial<ScriptSettings>> = {};
+  for (const [id, value] of Object.entries(saved as Record<string, unknown>)) {
+    if (!liveIds.has(id)) continue;
+    const partial = sanitizePartialScriptSettings(value, false);
+    if (Object.keys(partial).length > 0) out[id] = partial;
+  }
+  return out;
+}
+
+function withTargetSettings(
+  state: UIStore,
+  patch: Partial<ScriptSettings>,
+  updateDefaults = true
+): Partial<UIStore> {
+  const paneId = getActivePaneId(state);
+  if (!paneId) return withScriptSnapshot(state, patch, updateDefaults);
+  const existing = state.paneSettings[paneId] ?? {};
+  return {
+    paneSettings: {
+      ...state.paneSettings,
+      [paneId]: { ...existing, ...patch },
+    },
+  };
+}
+
+function readTarget<K extends keyof ScriptSettings>(state: UIStore, key: K): ScriptSettings[K] {
+  const paneId = getActivePaneId(state);
+  if (!paneId) return state[key];
+  const val = state.paneSettings[paneId]?.[key];
+  return (val !== undefined ? val : state[key]) as ScriptSettings[K];
+}
+
 export interface UIStore {
   toolProfile: ToolProfile;
   panels: PanelVisibility;
@@ -508,6 +620,12 @@ export interface UIStore {
   splitSyncInterval: boolean;
   /** Optional timeframe for the split Candlestick pane when splitSyncInterval is off. */
   splitCandleTimeframe: Timeframe | null;
+  /** Recursive binary split/stack tree supporting Cluster, Profile, and Candles in any pane. */
+  chartLayout: ChartLayoutNode;
+  /** Currently focused split pane ID (used to scope SMC, Order Flow, and Chart menu edits). */
+  activePaneId: string | null;
+  /** Per-pane overrides when multiple panes are open; untouched sections inherit the active script settings. */
+  paneSettings: Record<string, Partial<ScriptSettings>>;
   indicators: IndicatorSettings;
   /** The studies dock under the chart starts folded into a single bar. */
   studiesCollapsed: boolean;
@@ -577,6 +695,11 @@ export interface UIStore {
   setSplitSyncCrosshair: (sync: boolean) => void;
   setSplitSyncInterval: (sync: boolean) => void;
   setSplitCandleTimeframe: (tf: Timeframe | null) => void;
+  splitChartPane: (leafId: string, direction: SplitDirection, newView?: ChartPaneView) => void;
+  closeChartPane: (leafId: string) => void;
+  updateChartPane: (leafId: string, patch: Partial<Pick<ChartLeafNode, "view" | "timeframe">>) => void;
+  setChartSplitRatio: (splitId: string, ratio: number) => void;
+  setActivePaneId: (paneId: string | null) => void;
   setDefaultExchange: (exchange: DefaultExchange) => void;
   setHistoryCandles: (limit: HistoryCandleLimit) => void;
 }
@@ -685,7 +808,32 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     }
   }
   const active = resolveScriptSettings(scriptSettings[activeScript], scriptDefaults);
-  return {
+    const mergedFootprintView: FootprintView =
+      saved.footprintView === "profile" || saved.footprintView === "candle"
+        ? saved.footprintView
+        : "cluster";
+    const mergedSplitView: ChartSplitMode =
+      saved.splitView === "side" || saved.splitView === "stack" ? saved.splitView : "off";
+    const mergedSplitRatio =
+      typeof saved.splitRatio === "number" && Number.isFinite(saved.splitRatio)
+        ? Math.min(0.8, Math.max(0.2, Number(saved.splitRatio.toFixed(3))))
+        : 0.5;
+    const mergedSplitSyncInterval =
+      typeof saved.splitSyncInterval === "boolean" ? saved.splitSyncInterval : true;
+    const mergedSplitCandleTimeframe =
+      typeof saved.splitCandleTimeframe === "string" &&
+      ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"].includes(saved.splitCandleTimeframe)
+        ? (saved.splitCandleTimeframe as Timeframe)
+        : null;
+    const mergedChartLayout = sanitizeChartLayout(
+      saved.chartLayout,
+      mergedSplitView,
+      mergedFootprintView,
+      mergedSplitRatio,
+      mergedSplitSyncInterval ? null : mergedSplitCandleTimeframe
+    );
+    const mergedTopSplit = deriveTopSplitMode(mergedChartLayout);
+    return {
     ...current,
     ...saved,
     panels: { ...current.panels, ...(saved.panels ?? {}) },
@@ -696,22 +844,22 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       saved.footprintMode === "delta" || saved.footprintMode === "deltachange" || saved.footprintMode === "volume"
         ? saved.footprintMode
         : "bidask",
-    footprintView:
-      saved.footprintView === "profile" || saved.footprintView === "candle"
-        ? saved.footprintView
-        : "cluster",
-    splitView: saved.splitView === "side" || saved.splitView === "stack" ? saved.splitView : "off",
-    splitRatio:
-      typeof saved.splitRatio === "number" && Number.isFinite(saved.splitRatio)
-        ? Math.min(0.8, Math.max(0.2, Number(saved.splitRatio.toFixed(3))))
-        : 0.5,
+    footprintView: firstLeaf(mergedChartLayout).view,
+    splitView: mergedTopSplit,
+    splitRatio: mergedChartLayout.type === "split" ? mergedChartLayout.ratio : mergedSplitRatio,
     splitSyncCrosshair: typeof saved.splitSyncCrosshair === "boolean" ? saved.splitSyncCrosshair : true,
-    splitSyncInterval: typeof saved.splitSyncInterval === "boolean" ? saved.splitSyncInterval : true,
-    splitCandleTimeframe:
-      typeof saved.splitCandleTimeframe === "string" &&
-      ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"].includes(saved.splitCandleTimeframe)
-        ? (saved.splitCandleTimeframe as Timeframe)
-        : null,
+    splitSyncInterval: mergedSplitSyncInterval,
+    splitCandleTimeframe: mergedSplitCandleTimeframe,
+    chartLayout: mergedChartLayout,
+    activePaneId:
+      mergedChartLayout.type === "split" &&
+      typeof saved.activePaneId === "string" &&
+      findLeaf(mergedChartLayout, saved.activePaneId)
+        ? saved.activePaneId
+        : mergedChartLayout.type === "split"
+          ? firstLeaf(mergedChartLayout).id
+          : null,
+    paneSettings: sanitizePaneSettingsMap(saved.paneSettings, mergedChartLayout),
     defaultVenue: defaults.venue,
     defaultMarketType: defaults.marketType,
     activeScript,
@@ -752,6 +900,9 @@ export const useUIStore = create<UIStore>()(
         splitSyncCrosshair: true,
         splitSyncInterval: true,
         splitCandleTimeframe: null,
+        chartLayout: createSingleLayout("cluster"),
+        activePaneId: null,
+        paneSettings: {},
         indicators: DEFAULT_INDICATORS,
         studiesCollapsed: true,
         view: "terminal",
@@ -807,10 +958,11 @@ export const useUIStore = create<UIStore>()(
         setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
         setStudiesCollapsed: (studiesCollapsed) => persistSet({ studiesCollapsed }),
         setIndicator: (key, value) =>
-          persistSet((state) =>
-            withScriptSnapshot(state, {
+          persistSet((state) => {
+            const cur = readTarget(state, "indicators");
+            return withTargetSettings(state, {
               indicators: {
-                ...state.indicators,
+                ...cur,
                 [key]:
                   key === "imbalanceRatio" && typeof value === "number"
                     ? clampImbalanceRatio(value)
@@ -824,19 +976,19 @@ export const useUIStore = create<UIStore>()(
                       ? clampBigTradeMaxAgeSec(value)
                       : value,
               },
-            })
-          ),
+            });
+          }),
         resetIndicators: () => {
           setChartCandleLimit(DEFAULT_CHART_CANDLES);
-          persistSet((state) => withScriptSnapshot(state, defaultScriptSettings(), false));
+          persistSet((state) => withTargetSettings(state, defaultScriptSettings(), false));
         },
         resetOrderFlowIndicators: () =>
           persistSet((state) => {
-            const next: IndicatorSettings = { ...state.indicators };
+            const next: IndicatorSettings = { ...readTarget(state, "indicators") };
             for (const key of ORDER_FLOW_INDICATOR_KEYS) {
               (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
             }
-            return withScriptSnapshot(
+            return withTargetSettings(
               state,
               {
                 indicators: next,
@@ -851,11 +1003,11 @@ export const useUIStore = create<UIStore>()(
         resetChartIndicators: () => {
           setChartCandleLimit(DEFAULT_CHART_CANDLES);
           persistSet((state) => {
-            const next: IndicatorSettings = { ...state.indicators };
+            const next: IndicatorSettings = { ...readTarget(state, "indicators") };
             for (const key of CHART_INDICATOR_KEYS) {
               (next as Record<keyof IndicatorSettings, unknown>)[key] = DEFAULT_INDICATORS[key];
             }
-            return withScriptSnapshot(
+            return withTargetSettings(
               state,
               {
                 indicators: next,
@@ -868,38 +1020,38 @@ export const useUIStore = create<UIStore>()(
         },
         setAbsorption: (key, value) =>
           persistSet((state) =>
-            withScriptSnapshot(state, {
+            withTargetSettings(state, {
               absorption: {
-                ...state.absorption,
+                ...readTarget(state, "absorption"),
                 [key]: clampAbsorptionField(key, value),
               },
             })
           ),
         resetAbsorption: () =>
           persistSet((state) =>
-            withScriptSnapshot(state, {
+            withTargetSettings(state, {
               absorption: { ...DEFAULT_ABSORPTION },
               indicators: {
-                ...state.indicators,
+                ...readTarget(state, "indicators"),
                 absorptionMaxAgeSec: DEFAULT_INDICATORS.absorptionMaxAgeSec,
               },
             })
           ),
         setImbalance: (key, value) =>
           persistSet((state) =>
-            withScriptSnapshot(state, {
+            withTargetSettings(state, {
               imbalance: {
-                ...state.imbalance,
+                ...readTarget(state, "imbalance"),
                 [key]: key === "minVolume" ? clampImbalanceMinVolume(value) : value,
               },
             })
           ),
         resetImbalance: () =>
           persistSet((state) =>
-            withScriptSnapshot(state, {
+            withTargetSettings(state, {
               imbalance: { ...DEFAULT_IMBALANCE },
               indicators: {
-                ...state.indicators,
+                ...readTarget(state, "indicators"),
                 imbalanceRatio: DEFAULT_INDICATORS.imbalanceRatio,
                 stackedLevels: DEFAULT_INDICATORS.stackedLevels,
               },
@@ -907,7 +1059,7 @@ export const useUIStore = create<UIStore>()(
           ),
         setSupportResistanceStyle: (key, value) =>
           persistSet((state) => {
-            const next: SupportResistanceStyle = { ...state.supportResistanceStyle };
+            const next: SupportResistanceStyle = { ...readTarget(state, "supportResistanceStyle") };
             if (key === "liveOpacity") next.liveOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.liveOpacity);
             else if (key === "liveBorderOpacity") next.liveBorderOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.liveBorderOpacity);
             else if (key === "completedOpacity") next.completedOpacity = clampZoneOpacity(value, DEFAULT_SR_STYLE.completedOpacity);
@@ -932,13 +1084,13 @@ export const useUIStore = create<UIStore>()(
             } else if (key === "completedResistanceColor") {
               next.completedResistanceColor = typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
             }
-            return withScriptSnapshot(state, { supportResistanceStyle: next });
+            return withTargetSettings(state, { supportResistanceStyle: next });
           }),
         resetSupportResistanceStyle: () =>
-          persistSet((state) => withScriptSnapshot(state, { supportResistanceStyle: { ...DEFAULT_SR_STYLE } })),
+          persistSet((state) => withTargetSettings(state, { supportResistanceStyle: { ...DEFAULT_SR_STYLE } })),
         setCandleValueArea: (key, value) =>
           persistSet((state) => {
-            const next: CandleValueAreaOptions = { ...state.candleValueArea };
+            const next: CandleValueAreaOptions = { ...readTarget(state, "candleValueArea") };
             if (key === "pct") next.pct = clampCandleVaPct(value);
             else if (key === "opacity") next.opacity = clampCandleVaOpacity(value);
             else if (key === "borderOpacity") next.borderOpacity = clampCandleVaOpacity(value, DEFAULT_CANDLE_VA.borderOpacity);
@@ -971,13 +1123,13 @@ export const useUIStore = create<UIStore>()(
                   ? value
                   : DEFAULT_CANDLE_VA.color;
             }
-            return withScriptSnapshot(state, { candleValueArea: next });
+            return withTargetSettings(state, { candleValueArea: next });
           }),
         resetCandleValueArea: () =>
-          persistSet((state) => withScriptSnapshot(state, { candleValueArea: { ...DEFAULT_CANDLE_VA } })),
+          persistSet((state) => withTargetSettings(state, { candleValueArea: { ...DEFAULT_CANDLE_VA } })),
         setCandleStyle: (key, value) =>
           persistSet((state) => {
-            const next: CandlestickStyle = { ...state.candleStyle };
+            const next: CandlestickStyle = { ...readTarget(state, "candleStyle") };
             const hex = (v: unknown) => (typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null);
             if (key === "upColor") next.upColor = hex(value);
             else if (key === "downColor") next.downColor = hex(value);
@@ -986,27 +1138,27 @@ export const useUIStore = create<UIStore>()(
             else if (key === "hollowBull") next.hollowBull = Boolean(value);
             else if (key === "showWicks") next.showWicks = Boolean(value);
             else if (key === "widthPct") next.widthPct = clampCandleWidthPct(value);
-            return withScriptSnapshot(state, { candleStyle: next });
+            return withTargetSettings(state, { candleStyle: next });
           }),
         resetCandleStyle: () =>
-          persistSet((state) => withScriptSnapshot(state, { candleStyle: { ...DEFAULT_CANDLE_STYLE } })),
+          persistSet((state) => withTargetSettings(state, { candleStyle: { ...DEFAULT_CANDLE_STYLE } })),
         setSmcSetting: (key, value) =>
           persistSet((state) =>
-            withScriptSnapshot(state, {
-              smc: normalizeSmcSettings({ ...state.smc, [key]: value }),
+            withTargetSettings(state, {
+              smc: normalizeSmcSettings({ ...readTarget(state, "smc"), [key]: value }),
             })
           ),
         applySmcPreset: (preset) =>
           persistSet((state) =>
-            withScriptSnapshot(state, {
+            withTargetSettings(state, {
               smc:
                 preset === "reset"
                   ? { ...DEFAULT_SMC_SETTINGS }
-                  : normalizeSmcSettings({ ...state.smc, ...smcPresetPatch(preset) }),
+                  : normalizeSmcSettings({ ...readTarget(state, "smc"), ...smcPresetPatch(preset) }),
             })
           ),
         resetSmcSettings: () =>
-          persistSet((state) => withScriptSnapshot(state, { smc: { ...DEFAULT_SMC_SETTINGS } })),
+          persistSet((state) => withTargetSettings(state, { smc: { ...DEFAULT_SMC_SETTINGS } })),
         setToolProfile: (toolProfile) => {
           const panels = PROFILE_PANELS[toolProfile];
           // The liquidity workspace shows resting depth; the others start without it.
@@ -1027,17 +1179,131 @@ export const useUIStore = create<UIStore>()(
             panels: mode === "tradedVolume" ? { ...state.panels, heatmap: visible } : state.panels,
           })),
         setFootprintMode: (footprintMode) => persistSet({ footprintMode }),
-        setFootprintView: (footprintView) => persistSet({ footprintView }),
-        setSplitView: (splitView) => persistSet({ splitView }),
+        setFootprintView: (footprintView) =>
+          persistSet((state) => {
+            const first = firstLeaf(state.chartLayout);
+            return {
+              footprintView,
+              chartLayout: updateLeaf(state.chartLayout, first.id, { view: footprintView }),
+            };
+          }),
+        setSplitView: (splitView) =>
+          persistSet((state) => {
+            if (splitView === "off") {
+              const primary = firstLeaf(state.chartLayout);
+              return {
+                splitView: "off",
+                footprintView: primary.view,
+                chartLayout: createSingleLayout(primary.view),
+                activePaneId: null,
+                paneSettings: {},
+              };
+            }
+            if (state.chartLayout.type === "leaf") {
+              const tf = state.splitSyncInterval ? null : state.splitCandleTimeframe;
+              const chartLayout = createPairLayout(splitView, state.chartLayout.view, tf, state.splitRatio);
+              return {
+                splitView,
+                chartLayout,
+                splitRatio: chartLayout.ratio,
+                activePaneId: firstLeaf(chartLayout).id,
+                paneSettings: {},
+              };
+            }
+            const chartLayout: ChartLayoutNode = { ...state.chartLayout, direction: splitView };
+            return { splitView, chartLayout };
+          }),
         setSplitRatio: (ratio) =>
-          persistSet({
-            splitRatio: Number.isFinite(ratio)
+          persistSet((state) => {
+            const clamped = Number.isFinite(ratio)
               ? Math.min(0.8, Math.max(0.2, Number(ratio.toFixed(3))))
-              : 0.5,
+              : 0.5;
+            return {
+              splitRatio: clamped,
+              chartLayout:
+                state.chartLayout.type === "split"
+                  ? updateSplitRatio(state.chartLayout, state.chartLayout.id, clamped)
+                  : state.chartLayout,
+            };
           }),
         setSplitSyncCrosshair: (splitSyncCrosshair) => persistSet({ splitSyncCrosshair }),
-        setSplitSyncInterval: (splitSyncInterval) => persistSet({ splitSyncInterval }),
-        setSplitCandleTimeframe: (splitCandleTimeframe) => persistSet({ splitCandleTimeframe }),
+        setSplitSyncInterval: (splitSyncInterval) =>
+          persistSet((state) => {
+            if (!splitSyncInterval) return { splitSyncInterval };
+            const leaves = listLeaves(state.chartLayout);
+            let nextLayout = state.chartLayout;
+            for (const leaf of leaves) {
+              if (leaf.timeframe !== null) nextLayout = updateLeaf(nextLayout, leaf.id, { timeframe: null });
+            }
+            return { splitSyncInterval, chartLayout: nextLayout };
+          }),
+        setSplitCandleTimeframe: (splitCandleTimeframe) =>
+          persistSet((state) => {
+            const leaves = listLeaves(state.chartLayout);
+            const target = leaves.find((l, i) => i > 0 && l.view === "candle");
+            return {
+              splitCandleTimeframe,
+              chartLayout: target ? updateLeaf(state.chartLayout, target.id, { timeframe: splitCandleTimeframe }) : state.chartLayout,
+            };
+          }),
+        splitChartPane: (leafId, direction, newView) =>
+          persistSet((state) => {
+            const chartLayout = splitLeaf(state.chartLayout, leafId, direction, newView);
+            if (chartLayout === state.chartLayout) return state;
+            return {
+              chartLayout,
+              splitView: deriveTopSplitMode(chartLayout),
+              splitRatio: chartLayout.type === "split" ? chartLayout.ratio : state.splitRatio,
+            };
+          }),
+        closeChartPane: (leafId) =>
+          persistSet((state) => {
+            const chartLayout = closeLeaf(state.chartLayout, leafId);
+            if (chartLayout === state.chartLayout) return state;
+            const primary = firstLeaf(chartLayout);
+            const nextActive =
+              chartLayout.type === "split"
+                ? state.activePaneId && state.activePaneId !== leafId && findLeaf(chartLayout, state.activePaneId)
+                  ? state.activePaneId
+                  : primary.id
+                : null;
+            return {
+              chartLayout,
+              splitView: deriveTopSplitMode(chartLayout),
+              footprintView: primary.view,
+              splitRatio: chartLayout.type === "split" ? chartLayout.ratio : state.splitRatio,
+              activePaneId: nextActive,
+              paneSettings: prunePaneSettings(chartLayout, state.paneSettings),
+            };
+          }),
+        setActivePaneId: (activePaneId) => set({ activePaneId }),
+        updateChartPane: (leafId, patch) =>
+          persistSet((state) => {
+            const chartLayout = updateLeaf(state.chartLayout, leafId, patch);
+            if (chartLayout === state.chartLayout) return state;
+            const primary = firstLeaf(chartLayout);
+            const leaves = listLeaves(chartLayout);
+            const secondaryCandle = leaves.find((l, i) => i > 0 && l.view === "candle");
+            return {
+              chartLayout,
+              footprintView: primary.view,
+              ...(patch.timeframe !== undefined && secondaryCandle?.id === leafId
+                ? {
+                    splitCandleTimeframe: patch.timeframe,
+                    splitSyncInterval: patch.timeframe === null,
+                  }
+                : {}),
+            };
+          }),
+        setChartSplitRatio: (splitId, ratio) =>
+          persistSet((state) => {
+            const chartLayout = updateSplitRatio(state.chartLayout, splitId, ratio);
+            if (chartLayout === state.chartLayout) return state;
+            return {
+              chartLayout,
+              splitRatio: chartLayout.type === "split" ? chartLayout.ratio : state.splitRatio,
+            };
+          }),
         setDefaultExchange: (exchange) => {
           const next = sanitizeDefaultExchange(exchange);
           persistSet({ defaultVenue: next.venue, defaultMarketType: next.marketType });
@@ -1066,6 +1332,9 @@ export const useUIStore = create<UIStore>()(
         splitSyncCrosshair: state.splitSyncCrosshair,
         splitSyncInterval: state.splitSyncInterval,
         splitCandleTimeframe: state.splitCandleTimeframe,
+        chartLayout: state.chartLayout,
+        activePaneId: state.activePaneId,
+        paneSettings: state.paneSettings,
         indicators: state.indicators,
         studiesCollapsed: state.studiesCollapsed,
         view: state.view,

@@ -47,6 +47,13 @@ import {
   clampBigTradeMaxAgeSec,
   clampImbalanceRatio,
   formatBubbleAge,
+  formatActivePaneLabel,
+  getActivePaneId,
+  selectPaneAbsorption,
+  selectPaneCandleVa,
+  selectPaneImbalance,
+  selectPaneIndicators,
+  selectPaneSrStyle,
   useUIStore,
   type IndicatorSettings,
 } from "@/lib/store/uiStore";
@@ -304,23 +311,25 @@ function HideAfterControl({
 
 /** Order-flow analytics and signal settings (VWAP, session levels, imbalances, bubbles, microstructure). */
 export default function IndicatorsMenu() {
-  const ind = useUIStore((s) => s.indicators);
+  const activePaneId = useUIStore((s) => getActivePaneId(s));
+  const paneLabel = useUIStore((s) => formatActivePaneLabel(s));
+  const ind = useUIStore((s) => selectPaneIndicators(s, activePaneId));
   const set = useUIStore((s) => s.setIndicator);
-  const absorption = useUIStore((s) => s.absorption);
+  const absorption = useUIStore((s) => selectPaneAbsorption(s, activePaneId));
   const setAbsorption = useUIStore((s) => s.setAbsorption);
   const resetAbsorption = useUIStore((s) => s.resetAbsorption);
-  const imbalance = useUIStore((s) => s.imbalance);
+  const imbalance = useUIStore((s) => selectPaneImbalance(s, activePaneId));
   const setImbalance = useUIStore((s) => s.setImbalance);
   const resetImbalance = useUIStore((s) => s.resetImbalance);
-  const srStyle = useUIStore((s) => s.supportResistanceStyle);
+  const srStyle = useUIStore((s) => selectPaneSrStyle(s, activePaneId));
   const setSrStyle = useUIStore((s) => s.setSupportResistanceStyle);
   const resetSrStyle = useUIStore((s) => s.resetSupportResistanceStyle);
-  const candleVa = useUIStore((s) => s.candleValueArea);
+  const candleVa = useUIStore((s) => selectPaneCandleVa(s, activePaneId));
   const setCandleVa = useUIStore((s) => s.setCandleValueArea);
   const resetCandleVa = useUIStore((s) => s.resetCandleValueArea);
   const activeScript = useUIStore((s) => s.activeScript);
   const reset = useUIStore((s) => s.resetOrderFlowIndicators);
-  const scriptLabel = displaySymbol(activeScript);
+  const scriptLabel = paneLabel ? `${displaySymbol(activeScript)} · ${paneLabel}` : displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
   );

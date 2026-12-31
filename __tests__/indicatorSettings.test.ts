@@ -420,7 +420,9 @@ describe("indicator settings", () => {
       storeMod = await import("@/lib/store/uiStore");
       storeMod.hydrateUIPreferences();
       expect(storeMod.useUIStore.getState().indicators.vwap).toBe(false);
-      expect(storeMod.useUIStore.getState().indicators.backgroundGrid).toBe(false);
+      // Since splitView is "side", the Fast Refresh edit targeted the active pane ("pane-main") without altering pane-2.
+      expect(storeMod.selectPaneIndicators(storeMod.useUIStore.getState(), "pane-main").backgroundGrid).toBe(false);
+      expect(storeMod.selectPaneIndicators(storeMod.useUIStore.getState(), "pane-2").backgroundGrid).toBe(true);
       expect(storeMod.useUIStore.getState().historyCandles).toBe(1000);
       expect(storeMod.useUIStore.getState().absorption.windowMs).toBe(15_000);
     } finally {
@@ -596,6 +598,59 @@ describe("indicator settings", () => {
       expect(storeMod.useUIStore.getState().smc.enabled).toBe(false);
       storeMod.useUIStore.getState().setActiveScript("BTCUSDT");
       expect(storeMod.useUIStore.getState().smc.enabled).toBe(true);
+    } finally {
+      if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
+      else (globalThis as { window?: unknown }).window = origWindow;
+      jest.resetModules();
+    }
+  });
+
+  it("isolates SMC, indicators, and candle style per split pane and prunes on close", async () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, String(value)); },
+      removeItem: (key: string) => { map.delete(key); },
+    };
+    const origWindow = (globalThis as { window?: unknown }).window;
+    try {
+      (globalThis as { window?: unknown }).window = { localStorage: storage };
+      jest.resetModules();
+      let storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+
+      // Enter split view: creates pane-main (cluster) and pane-2 (candle).
+      storeMod.useUIStore.getState().setSplitView("side");
+      expect(storeMod.useUIStore.getState().chartLayout.type).toBe("split");
+
+      // Enable SMC and disable grid ONLY on pane-2.
+      storeMod.useUIStore.getState().setActivePaneId("pane-2");
+      storeMod.useUIStore.getState().setSmcSetting("enabled", true);
+      storeMod.useUIStore.getState().setSmcSetting("swingLength", 9);
+      storeMod.useUIStore.getState().setIndicator("backgroundGrid", false);
+      storeMod.useUIStore.getState().setCandleStyle("hollowBull", true);
+
+      // Verify pane-2 has overrides while pane-main still inherits defaults.
+      let s = storeMod.useUIStore.getState();
+      expect(storeMod.selectPaneSmc(s, "pane-2")).toMatchObject({ enabled: true, swingLength: 9 });
+      expect(storeMod.selectPaneSmc(s, "pane-main").enabled).toBe(false);
+      expect(storeMod.selectPaneIndicators(s, "pane-2").backgroundGrid).toBe(false);
+      expect(storeMod.selectPaneIndicators(s, "pane-main").backgroundGrid).toBe(true);
+      expect(storeMod.selectPaneCandleStyle(s, "pane-2").hollowBull).toBe(true);
+      expect(storeMod.selectPaneCandleStyle(s, "pane-main").hollowBull).toBe(false);
+
+      // Simulate reload: per-pane overrides survive cleanly.
+      jest.resetModules();
+      storeMod = await import("@/lib/store/uiStore");
+      storeMod.hydrateUIPreferences();
+      s = storeMod.useUIStore.getState();
+      expect(storeMod.selectPaneSmc(s, "pane-2")).toMatchObject({ enabled: true, swingLength: 9 });
+      expect(storeMod.selectPaneSmc(s, "pane-main").enabled).toBe(false);
+      expect(storeMod.selectPaneCandleStyle(s, "pane-2").hollowBull).toBe(true);
+
+      // Closing pane-2 prunes its overrides cleanly.
+      storeMod.useUIStore.getState().closeChartPane("pane-2");
+      expect(storeMod.useUIStore.getState().paneSettings["pane-2"]).toBeUndefined();
     } finally {
       if (origWindow === undefined) delete (globalThis as { window?: unknown }).window;
       else (globalThis as { window?: unknown }).window = origWindow;

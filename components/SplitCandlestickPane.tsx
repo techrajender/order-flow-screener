@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { displaySymbol } from "@/lib/config/stocks";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { useUIStore } from "@/lib/store/uiStore";
+import { selectPaneCandleStyle, selectPaneIndicators, selectPaneSmc, useUIStore } from "@/lib/store/uiStore";
 import { useCanvas } from "@/hooks/useCanvas";
-import { useMarketNow } from "@/hooks/useMarketNow";
+import { usePaneCandles } from "@/hooks/usePaneCandles";
 import { Icon } from "@/components/ui/Icons";
+import ChartPaneBadge from "@/components/ChartPaneBadge";
 import { formatCandleCountdown, priceDecimals } from "@/lib/format";
-import { TIMEFRAME_MS, candleRemainingMs, createEmptyCandle } from "@/lib/engine/orderFlowEngine";
-import { fetchOhlcKlines } from "@/lib/engine/history";
-import { candleFromOhlc } from "@/lib/engine/ohlcHistory";
+import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
+import type { ChartLeafNode, ChartPaneView, SplitDirection } from "@/lib/engine/chartLayout";
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
@@ -35,32 +35,43 @@ import {
   drawPriceAxis,
   drawTimeAxisHeader,
   nearLiveEdge,
-  resampleCandles,
   wheelZoomFactor,
   type ChartDragState,
   type ChartLayout,
   type ChartView,
   type ChartZone,
 } from "@/lib/render/priceChart";
-import { TIMEFRAME_OPTIONS, type Timeframe } from "@/lib/types/market";
+import type { Timeframe } from "@/lib/types/market";
 
 /**
- * Plain Candlestick + optional SMC pane shown alongside Footprint in Split View.
+ * Plain Candlestick + optional SMC pane used inside any split/stack layout node.
  * Shares the exact same MarketSession (symbol, live stream, crosshair sync) with
  * zero duplicate WebSocket connections.
  */
 export default function SplitCandlestickPane({
+  leaf,
+  canSplit = false,
+  canClose = false,
   expanded = false,
+  focused = false,
+  onFocus,
   onToggleExpand,
+  onSplit,
+  onClose,
+  onUpdate,
 }: {
+  leaf: ChartLeafNode;
+  canSplit?: boolean;
+  canClose?: boolean;
   expanded?: boolean;
+  focused?: boolean;
+  onFocus?: () => void;
   onToggleExpand?: () => void;
+  onSplit?: (direction: SplitDirection) => void;
+  onClose?: () => void;
+  onUpdate?: (patch: Partial<Pick<ChartLeafNode, "view" | "timeframe">>) => void;
 }) {
   const symbol = useSessionStore((s) => s.symbol);
-  const venue = useSessionStore((s) => s.venue);
-  const marketType = useSessionStore((s) => s.marketType);
-  const candles = useSessionStore((s) => s.candles);
-  const currentCandle = useSessionStore((s) => s.currentCandle);
   const ticker = useSessionStore((s) => s.ticker);
   const tickSize = useSessionStore((s) => s.tickSize);
   const mainTimeframe = useSessionStore((s) => s.timeframe);
@@ -70,115 +81,13 @@ export default function SplitCandlestickPane({
   const crosshairPrice = useSessionStore((s) => s.crosshairPrice);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
 
-  const ind = useUIStore((s) => s.indicators);
-  const candleStyle = useUIStore((s) => s.candleStyle);
-  const smcSettings = useUIStore((s) => s.smc);
+  const ind = useUIStore((s) => selectPaneIndicators(s, leaf.id));
+  const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, leaf.id));
+  const smcSettings = useUIStore((s) => selectPaneSmc(s, leaf.id));
   const syncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
-  const syncInterval = useUIStore((s) => s.splitSyncInterval);
-  const setSyncInterval = useUIStore((s) => s.setSplitSyncInterval);
-  const customTf = useUIStore((s) => s.splitCandleTimeframe);
-  const setCustomTf = useUIStore((s) => s.setSplitCandleTimeframe);
-  const historyCandles = useUIStore((s) => s.historyCandles);
 
-  const effectiveTf: Timeframe = syncInterval ? mainTimeframe : (customTf ?? mainTimeframe);
-  const useOwnData = !syncInterval && effectiveTf !== mainTimeframe && marketType !== "forex" && !replaying;
-  const [ownCandles, setOwnCandles] = useState<typeof candles>([]);
-  const [ownLoadedKey, setOwnLoadedKey] = useState("");
-  const [ownLoadedScope, setOwnLoadedScope] = useState("");
-  const ownScopeKey = `${symbol}|${marketType}|${effectiveTf}|${venue}`;
-  const ownRequestKey = `${ownScopeKey}|${historyCandles}`;
-  const ownLoading = useOwnData && ownLoadedKey !== ownRequestKey;
-  const now = useMarketNow(250);
+  const { allCandles, effectiveTf, ownLoading, ownOhlcCount, now } = usePaneCandles(leaf.timeframe);
   const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, effectiveTf)) : "--:--";
-
-  // Load independent OHLC history in the background for the split Candlestick pane when it uses a different interval,
-  // and keep it automatically updated every 30s / on tab focus.
-  useEffect(() => {
-    if (!useOwnData || !symbol) return;
-    const controller = new AbortController();
-    let cancelled = false;
-    const sourceVenue = venue === "all-perps" || venue === "all-spot" ? undefined : venue;
-    const run = () => {
-      fetchOhlcKlines(symbol, marketType, effectiveTf, Date.now(), Math.min(1000, historyCandles), controller.signal, sourceVenue)
-        .then((bars) => {
-          if (cancelled) return;
-          if (bars.length > 0) {
-            const converted = bars
-              .sort((a, b) => a.openTime - b.openTime)
-              .map((bar, idx) => ({
-                ...candleFromOhlc(bar, effectiveTf),
-                complete: idx < bars.length - 1,
-              }));
-            setOwnCandles(converted);
-            setOwnLoadedScope(ownScopeKey);
-          }
-          setOwnLoadedKey(ownRequestKey);
-        })
-        .catch(() => {
-          // Keep existing candles visible if a background refresh fails.
-          if (!cancelled) setOwnLoadedKey(ownRequestKey);
-        });
-    };
-    run();
-    const onTick = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      run();
-    };
-    const id = window.setInterval(onTick, 30_000);
-    document.addEventListener("visibilitychange", onTick);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onTick);
-      controller.abort();
-    };
-  }, [useOwnData, symbol, marketType, effectiveTf, historyCandles, venue, ownRequestKey, ownScopeKey]);
-
-  const rawCandles = useMemo(
-    () => (currentCandle ? [...candles, currentCandle] : candles),
-    [candles, currentCandle]
-  );
-
-  // Merge live ticker price into the pane's independent forming candle when loaded.
-  const allCandles = useMemo(() => {
-    if (!useOwnData) {
-      return syncInterval || effectiveTf === mainTimeframe ? rawCandles : resampleCandles(rawCandles, effectiveTf);
-    }
-    if (ownCandles.length === 0 || ownLoadedScope !== ownScopeKey) return resampleCandles(rawCandles, effectiveTf);
-    const livePx = ticker?.price ?? rawCandles[rawCandles.length - 1]?.close;
-    if (!(livePx && livePx > 0) || !(now > 0)) return ownCandles;
-    const bucketMs = TIMEFRAME_MS[effectiveTf];
-    const bucketOpen = Math.floor(now / bucketMs) * bucketMs;
-    const last = ownCandles[ownCandles.length - 1];
-    if (last.openTime === bucketOpen) {
-      return [
-        ...ownCandles.slice(0, -1),
-        {
-          ...last,
-          high: Math.max(last.high, livePx),
-          low: Math.min(last.low, livePx),
-          close: livePx,
-          complete: false,
-        },
-      ];
-    }
-    if (bucketOpen > last.openTime) {
-      return [
-        ...ownCandles.slice(0, -1),
-        { ...last, complete: true },
-        {
-          ...createEmptyCandle(bucketOpen, effectiveTf),
-          open: last.close,
-          high: Math.max(last.close, livePx),
-          low: Math.min(last.close, livePx),
-          close: livePx,
-          complete: false,
-          ohlcOnly: true,
-        },
-      ];
-    }
-    return ownCandles;
-  }, [useOwnData, syncInterval, effectiveTf, mainTimeframe, rawCandles, ownCandles, ownLoadedScope, ownScopeKey, ticker?.price, now]);
 
   const smcBarSig = useMemo(() => {
     if (!smcSettings.enabled || allCandles.length < 6) return "";
@@ -216,6 +125,8 @@ export default function SplitCandlestickPane({
   const zoneRef = useRef<ChartZone>("pan");
   const layoutRef = useRef<ChartLayout | null>(null);
   const autoFitKeyRef = useRef("");
+  const userInteractedRef = useRef(false);
+  const autoFitHadHistRef = useRef(false);
   const decimals = priceDecimals(tickSize, ticker?.price);
 
   const draw = useCallback(
@@ -242,9 +153,15 @@ export default function SplitCandlestickPane({
       const plotH = plotB - plotT;
 
       // Auto-fit a clean visible view whenever the pane's symbol or interval first loads (or after Reset).
-      const fitKey = `${symbol}|${effectiveTf}|${allCandles.length >= 20 ? "hist" : "init"}`;
-      if (autoFitKeyRef.current !== fitKey && plotH > 40 && plotW > 40) {
-        autoFitKeyRef.current = fitKey;
+      // Only re-fit once history arrives if the user has NOT scrolled, panned, or zoomed yet.
+      const baseFitKey = `${symbol}|${effectiveTf}`;
+      const hasHist = allCandles.length >= 20;
+      const scopeChanged = autoFitKeyRef.current !== baseFitKey;
+      const histArrived = !scopeChanged && !autoFitHadHistRef.current && hasHist && !userInteractedRef.current;
+      if ((scopeChanged || histArrived) && plotH > 40 && plotW > 40) {
+        autoFitKeyRef.current = baseFitKey;
+        autoFitHadHistRef.current = hasHist;
+        if (scopeChanged) userInteractedRef.current = false;
         view.colW = 14;
         view.followX = true;
         view.followY = true;
@@ -271,7 +188,9 @@ export default function SplitCandlestickPane({
 
       const lastCandle = allCandles[allCandles.length - 1];
       const lastPrice = ticker?.price ?? lastCandle.close;
+      const prevScrollY = view.scrollY;
       view.scrollY = anchorScrollToMaxPrice(view.scrollY, view.ladderMax, maxPrice, tick, rowH);
+      if (view.scrollY !== prevScrollY) animatorRef.current?.shiftY(view.scrollY - prevScrollY);
       view.ladderMax = maxPrice;
       if (view.followY) {
         view.scrollY = followPriceScroll({
@@ -406,6 +325,7 @@ export default function SplitCandlestickPane({
     if (!host) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      userInteractedRef.current = true;
       const layout = layoutRef.current;
       const view = viewRef.current;
       const rect = host.getBoundingClientRect();
@@ -473,6 +393,7 @@ export default function SplitCandlestickPane({
   };
 
   const zoomChart = (factor: number) => {
+    userInteractedRef.current = true;
     const layout = layoutRef.current;
     const view = viewRef.current;
     const cx = layout ? (layout.plotL + layout.plotR) / 2 : null;
@@ -486,6 +407,8 @@ export default function SplitCandlestickPane({
     const layout = layoutRef.current;
     if (!layout || allCandles.length === 0) {
       autoFitKeyRef.current = "";
+      autoFitHadHistRef.current = false;
+      userInteractedRef.current = false;
       view.colW = 14;
       view.rowH = ROW_H.initial;
       view.followX = true;
@@ -516,11 +439,12 @@ export default function SplitCandlestickPane({
   return (
     <div
       ref={containerRef}
-      className="canvas-host split-pane"
+      className={`canvas-host split-pane ${focused ? "is-focused" : ""}`}
       onMouseDown={(e) => {
         if (e.button === 1) e.preventDefault();
       }}
       onPointerDown={(e) => {
+        onFocus?.();
         if (e.button !== 0 && e.button !== 1) return;
         const rect = containerRef.current!.getBoundingClientRect();
         const x = e.clientX - rect.left;
@@ -528,6 +452,7 @@ export default function SplitCandlestickPane({
         const view = viewRef.current;
         const layout = layoutRef.current;
         const zone = e.button === 1 ? "pan" : zoneAt(x, y);
+        userInteractedRef.current = true;
         getAnimator().sync(view);
         e.currentTarget.setPointerCapture(e.pointerId);
         if (zone === "price" && layout) {
@@ -654,47 +579,24 @@ export default function SplitCandlestickPane({
       }}
     >
       <canvas ref={canvasRef} />
-      <div
-        className="split-pane-header"
-        onPointerDown={(e) => e.stopPropagation()}
-        onPointerMove={(e) => e.stopPropagation()}
-        onPointerUp={(e) => e.stopPropagation()}
-        onWheel={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-      >
-        <div className="split-pane-badge">
-          <span>Candles · {displaySymbol(symbol)}</span>
-          <select
-            aria-label="Split candlestick interval"
-            value={effectiveTf}
-            onChange={(e) => {
-              const nextTf = e.target.value as Timeframe;
-              setCustomTf(nextTf);
-              if (nextTf !== mainTimeframe && syncInterval) setSyncInterval(false);
-            }}
-          >
-            {TIMEFRAME_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={`split-pane-btn ${syncInterval ? "is-active" : ""}`}
-            title={syncInterval ? "Synced with Footprint interval (click to detach)" : "Independent interval (click to sync with Footprint)"}
-            onClick={() => {
-              const next = !syncInterval;
-              setSyncInterval(next);
-              if (next) setCustomTf(mainTimeframe);
-            }}
-          >
-            {syncInterval ? "Sync" : "Indep"}
-          </button>
-          <span className="split-pane-tf">{allCandles.length} bars</span>
-          {smcSettings.enabled && smcResult && (
-            <span className="split-pane-smc">SMC {smcResult.externalTrend}</span>
-          )}
-        </div>
-      </div>
+      <ChartPaneBadge
+        symbol={symbol}
+        view={leaf.view}
+        effectiveTf={effectiveTf}
+        mainTimeframe={mainTimeframe}
+        isSyncedTf={leaf.timeframe === null || leaf.timeframe === mainTimeframe}
+        barCount={allCandles.length}
+        disabledTf={replaying}
+        canSplit={canSplit}
+        canClose={canClose}
+        focused={focused}
+        onFocus={onFocus}
+        smcTrend={smcSettings.enabled && smcResult ? smcResult.externalTrend : null}
+        onChangeView={(view: ChartPaneView) => onUpdate?.({ view })}
+        onChangeTimeframe={(tf: Timeframe | null) => onUpdate?.({ timeframe: tf })}
+        onSplit={(dir) => onSplit?.(dir)}
+        onClose={() => onClose?.()}
+      />
       {allCandles.length === 0 && (
         <div className="canvas-overlay">
           <div className="spinner" />
@@ -716,7 +618,7 @@ export default function SplitCandlestickPane({
       )}
       {allCandles.length > 0 && ownLoading && (
         <div className="history-chip">
-          {ownCandles.length === 0 ? "Loading history…" : "Refreshing latest…"}
+          {ownOhlcCount === 0 ? "Loading history…" : "Refreshing latest…"}
         </div>
       )}
       {allCandles.length > 0 && (
