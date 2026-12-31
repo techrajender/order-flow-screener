@@ -38,6 +38,7 @@ import {
   clampText,
   clampTo,
   computePriceBounds,
+  fitVisiblePriceView,
   drawCandlestick,
   drawChartGrid,
   drawCrosshair,
@@ -250,6 +251,7 @@ export default function FootprintChart() {
   const dragRef = useRef<DragState | null>(null);
   const zoneRef = useRef<Zone>("pan");
   const layoutRef = useRef<Layout | null>(null);
+  const autoFitKeyRef = useRef("");
   const bubblesRef = useRef<Bubble[]>([]);
 
   const decimals = priceDecimals(tickSize, ticker?.price);
@@ -285,6 +287,27 @@ export default function FootprintChart() {
       const pocColor = ind.pocColor ?? p.poc;
       const plotW = plotR - plotL;
       const plotH = plotB - plotT;
+
+      // Auto-fit a clean visible view whenever a symbol, timeframe, or chart mode first loads (or after Reset).
+      const fitKey = `${symbol}|${timeframe}|${isCandleChart ? "candle" : "fp"}|${allCandles.length >= 20 ? "hist" : "init"}`;
+      if (autoFitKeyRef.current !== fitKey && plotH > 40 && plotW > 40) {
+        autoFitKeyRef.current = fitKey;
+        view.colW = isCandleChart ? 14 : COL_W.initial;
+        view.followX = true;
+        view.followY = true;
+        view.scrollX = 0;
+        const pad = isCandleChart
+          ? Math.min(Math.round(plotW * 0.45), Math.max(RIGHT_PAD, Math.round(view.colW * 5)))
+          : RIGHT_PAD;
+        const approxStart = Math.max(0, Math.floor(allCandles.length - (plotW - pad) / view.colW));
+        const fit = fitVisiblePriceView(allCandles, approxStart, maxPrice, tick, plotH);
+        if (fit) {
+          view.rowH = fit.rowH;
+          view.scrollY = fit.scrollY;
+          view.ladderMax = maxPrice;
+        }
+      }
+
       const { rowH, colW } = view;
       const totalH = rows * rowH;
 
@@ -937,7 +960,7 @@ export default function FootprintChart() {
         extraTags,
       });
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
+    [allCandles, symbol, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1145,10 +1168,11 @@ export default function FootprintChart() {
   }, [redraw, requestOlderHistory, zoomPriceAt, zoomTimeAt]);
 
   const resetChart = useCallback(() => {
+    autoFitKeyRef.current = "";
     viewRef.current = {
       ...viewRef.current,
       rowH: ROW_H.initial,
-      colW: COL_W.initial,
+      colW: splitView === "off" && cellView === "candle" ? 14 : COL_W.initial,
       followX: true,
       followY: true,
       scrollX: 0,
@@ -1156,7 +1180,7 @@ export default function FootprintChart() {
     };
     redraw();
     requestOlderHistory();
-  }, [redraw, requestOlderHistory]);
+  }, [cellView, redraw, requestOlderHistory, splitView]);
 
   const handleMouseMove = (e: React.MouseEvent) => {
     const rect = containerRef.current!.getBoundingClientRect();
@@ -1685,10 +1709,10 @@ export default function FootprintChart() {
             onPointerMove={(e) => {
               if (!splitDragRef.current || !splitContainerRef.current) return;
               const rect = splitContainerRef.current.getBoundingClientRect();
-              const raw = splitView === "side"
+              const pos = splitView === "side"
                 ? (e.clientX - rect.left) / Math.max(1, rect.width)
                 : (e.clientY - rect.top) / Math.max(1, rect.height);
-              setSplitRatio(raw);
+              setSplitRatio(pos);
             }}
             onPointerUp={(e) => {
               splitDragRef.current = false;

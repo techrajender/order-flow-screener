@@ -122,6 +122,35 @@ export function computePriceBounds(candles: FootprintCandle[]): { maxPrice: numb
 }
 
 /**
+ * Compute a clean visible row height and vertical scroll so the active candles
+ * fill ~78% of `plotH` centered vertically (works across all tick sizes and volatility).
+ */
+export function fitVisiblePriceView(
+  candles: FootprintCandle[],
+  startIndex: number,
+  maxPrice: number,
+  tick: number,
+  plotH: number
+): { rowH: number; scrollY: number } | null {
+  if (!candles.length || !(tick > 0) || !(plotH > 0)) return null;
+  let hi = -Infinity;
+  let lo = Infinity;
+  const from = Math.max(0, Math.min(candles.length - 1, startIndex));
+  for (let i = from; i < candles.length; i++) {
+    const c = candles[i];
+    if (Number.isFinite(c.high) && c.high > hi) hi = c.high;
+    if (Number.isFinite(c.low) && c.low < lo) lo = c.low;
+  }
+  if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null;
+  const spanRows = Math.max(6, (hi - lo) / tick);
+  const rowH = clampTo((plotH * 0.78) / spanRows, ROW_H);
+  const midPrice = (hi + lo) / 2;
+  const midRow = (maxPrice - midPrice) / tick;
+  const scrollY = midRow * rowH - plotH / 2 + rowH / 2;
+  return { rowH, scrollY };
+}
+
+/**
  * Aggregate OHLCV candles into a larger timeframe bucket (shared live feed, no extra WS).
  * If the target timeframe is smaller than or equal to the source spacing, returns input as-is.
  */

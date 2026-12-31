@@ -26,6 +26,7 @@ import {
   candleIndexAt,
   clampTo,
   computePriceBounds,
+  fitVisiblePriceView,
   drawCandlestick,
   drawChartGrid,
   drawCrosshair,
@@ -200,6 +201,7 @@ export default function SplitCandlestickPane() {
   const dragRef = useRef<ChartDragState | null>(null);
   const zoneRef = useRef<ChartZone>("pan");
   const layoutRef = useRef<ChartLayout | null>(null);
+  const autoFitKeyRef = useRef("");
   const decimals = priceDecimals(tickSize, ticker?.price);
 
   const draw = useCallback(
@@ -224,6 +226,25 @@ export default function SplitCandlestickPane() {
       const plotB = H;
       const plotW = plotR - plotL;
       const plotH = plotB - plotT;
+
+      // Auto-fit a clean visible view whenever the pane's symbol or interval first loads (or after Reset).
+      const fitKey = `${symbol}|${effectiveTf}|${allCandles.length >= 20 ? "hist" : "init"}`;
+      if (autoFitKeyRef.current !== fitKey && plotH > 40 && plotW > 40) {
+        autoFitKeyRef.current = fitKey;
+        view.colW = 14;
+        view.followX = true;
+        view.followY = true;
+        view.scrollX = 0;
+        const pad = Math.min(Math.round(plotW * 0.45), Math.max(RIGHT_PAD, Math.round(view.colW * 5)));
+        const approxStart = Math.max(0, Math.floor(allCandles.length - (plotW - pad) / view.colW));
+        const fit = fitVisiblePriceView(allCandles, approxStart, maxPrice, tick, plotH);
+        if (fit) {
+          view.rowH = fit.rowH;
+          view.scrollY = fit.scrollY;
+          view.ladderMax = maxPrice;
+        }
+      }
+
       const { rowH, colW } = view;
       const totalH = rows * rowH;
 
@@ -353,7 +374,7 @@ export default function SplitCandlestickPane() {
         p,
       });
     },
-    [allCandles, tickSize, ticker, ind, candleStyle, smcSettings, smcResult, effectiveTf, decimals, countdown, syncCrosshair, crosshairTime, crosshairPrice]
+    [allCandles, symbol, tickSize, ticker, ind, candleStyle, smcSettings, smcResult, effectiveTf, decimals, countdown, syncCrosshair, crosshairTime, crosshairPrice]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -454,6 +475,7 @@ export default function SplitCandlestickPane() {
   };
 
   const resetChart = () => {
+    autoFitKeyRef.current = "";
     const view = viewRef.current;
     view.colW = 14;
     view.rowH = ROW_H.initial;
