@@ -328,12 +328,23 @@ export class MarketDataManager {
     this.absorption.setOptions(next);
   }
 
+  private bgRefreshRunning = false;
+
   reloadChartData(): void {
     if (this.replaying) return;
     const state = this.store.getState();
     const venue = this.currentVenue ?? state.venue;
     const symbol = this.currentSymbol || state.symbol;
     if (!venue || !symbol) return;
+    // Background refresh: keep live candles, WebSockets, and zoom/pan intact when data is already loaded.
+    if (this.currentVenue && (state.candles.length > 0 || state.currentCandle !== null)) {
+      if (!this.bgRefreshRunning) {
+        const gen = this.historyGen;
+        const controller = new AbortController();
+        void this.refreshChartInBackground(gen, controller.signal, true);
+      }
+      return;
+    }
     const marketType = this.currentVenue ? this.currentMarketType : state.marketType;
     const timeframe = this.currentVenue ? this.currentTimeframe : state.timeframe;
     const tickSize = this.currentTickSize || state.tickSize;
@@ -347,6 +358,88 @@ export class MarketDataManager {
     this.disconnect();
     this.subscribe(venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues);
     if (recorder) this.setRecorder(recorder);
+  }
+
+  /** Merge latest exchange OHLC silently in the background without blanking the chart or restarting streams. */
+  private async refreshChartInBackground(gen: number, signal: AbortSignal, force = false): Promise<void> {
+    if (this.bgRefreshRunning || this.replaying || !this.currentSymbol) return;
+    this.bgRefreshRunning = true;
+    this.store.setState({ isRefreshing: true });
+    try {
+      const store = this.store.getState();
+      const target = Math.min(getChartCandleLimit(), Math.max(store.candles.length + 20, 120));
+      const count = force ? Math.min(target, 500) : Math.min(target, 120);
+      const bars = await fetchOhlcKlines(
+        this.currentSymbol,
+        this.currentMarketType,
+        this.currentTimeframe,
+        Date.now(),
+        count,
+        signal,
+        this.klineSourceVenue(),
+        force
+      );
+      if (gen !== this.historyGen || !bars.length) return;
+      this.rememberKlines(bars);
+      const byTime = new Map(bars.map((bar) => [bar.openTime, bar]));
+      const currentOpen = this.currentCandleRef?.openTime ?? null;
+      const merged = new Map<number, FootprintCandle>();
+      for (const candle of this.store.getState().candles) {
+        const bar = byTime.get(candle.openTime);
+        if (!bar) {
+          merged.set(candle.openTime, candle);
+          continue;
+        }
+        const next: FootprintCandle = {
+          ...candle,
+          open: bar.open,
+          high: candle.complete || candle.ohlcOnly ? bar.high : Math.max(candle.high, bar.high),
+          low: candle.complete || candle.ohlcOnly ? bar.low : Math.min(candle.low, bar.low),
+          close: candle.complete || candle.ohlcOnly ? bar.close : candle.close,
+        };
+        merged.set(candle.openTime, next);
+      }
+      // Insert any missed bars in strict chronological order (excluding the live candle).
+      const lastBarOpen = bars[bars.length - 1]?.openTime ?? 0;
+      for (const bar of bars) {
+        if (merged.has(bar.openTime) || (currentOpen !== null && bar.openTime >= currentOpen)) continue;
+        merged.set(bar.openTime, {
+          ...candleFromOhlc(bar, this.currentTimeframe),
+          complete: bar.openTime < lastBarOpen,
+        });
+      }
+      const nextCandles = trimChartCandles(
+        [...merged.values()].sort((a, b) => a.openTime - b.openTime),
+        getChartCandleLimit()
+      );
+      let cvd = 0;
+      for (const candle of nextCandles) {
+        cvd += candle.delta;
+        candle.cumulativeDelta = cvd;
+      }
+      this.cumulativeDelta = cvd;
+      if (this.currentCandleRef) {
+        const liveBar = byTime.get(this.currentCandleRef.openTime);
+        if (liveBar) {
+          this.currentCandleRef.open = liveBar.open;
+          this.currentCandleRef.high = Number.isFinite(this.currentCandleRef.high)
+            ? Math.max(this.currentCandleRef.high, liveBar.high)
+            : liveBar.high;
+          this.currentCandleRef.low = Number.isFinite(this.currentCandleRef.low)
+            ? Math.min(this.currentCandleRef.low, liveBar.low)
+            : liveBar.low;
+        }
+        this.currentCandleRef.cumulativeDelta = cvd + this.currentCandleRef.delta;
+        this.pendingCandle = { ...this.currentCandleRef };
+      }
+      this.store.setState({ candles: nextCandles, historyStatus: "ready" });
+      this.scheduleFlush();
+    } catch {
+      // Keep existing live chart data untouched if a background refresh fails.
+    } finally {
+      this.bgRefreshRunning = false;
+      if (gen === this.historyGen) this.store.setState({ isRefreshing: false });
+    }
   }
 
   /** Once-a-second work: open interest, depth snapshot, iceberg confirmation, venue stats. */

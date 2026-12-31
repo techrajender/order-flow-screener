@@ -12,8 +12,10 @@ import IndicatorsMenu from "./IndicatorsMenu";
 import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
 import SmcSettingsMenu from "./SmcSettingsMenu";
+import SplitCandlestickPane from "./SplitCandlestickPane";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
+import { type ChartSplitMode } from "@/lib/store/uiStore";
 import { ARRIVAL_SLACK_MS } from "@/lib/engine/derivatives";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
@@ -108,6 +110,12 @@ const VIEWS: { value: FootprintView; label: string; title: string }[] = [
   { value: "candle", label: "Candles", title: "Candlestick chart only (no footprint ladder)" },
 ];
 
+const SPLIT_OPTIONS: { value: ChartSplitMode; label: string; title: string }[] = [
+  { value: "off", label: "Single", title: "Single chart view" },
+  { value: "side", label: "Split", title: "Footprint + Candlestick side by side" },
+  { value: "stack", label: "Stack", title: "Footprint + Candlestick stacked" },
+];
+
 const MODES: { value: FootprintMode; label: string; title: string }[] = [
   { value: "bidask", label: "Bid × Ask", title: "Sell volume (hit bid) × buy volume (lifted ask)" },
   { value: "delta", label: "Delta", title: "Buy minus sell volume per level" },
@@ -166,6 +174,7 @@ export default function FootprintChart() {
   const selectedVenues = useSessionStore((s) => s.selectedVenues);
   const imbalanceThreshold = useSessionStore((s) => s.imbalanceThreshold);
   const historyStatus = useSessionStore((s) => s.historyStatus);
+  const isRefreshing = useSessionStore((s) => s.isRefreshing);
   const microEvents = useSessionStore((s) => s.microEvents);
   const depthVersion = useSessionStore((s) => s.depthVersion);
   const marketSession = useMarketSession();
@@ -191,6 +200,15 @@ export default function FootprintChart() {
   const candleVa = useUIStore((s) => s.candleValueArea);
   const candleStyle = useUIStore((s) => s.candleStyle);
   const smcSettings = useUIStore((s) => s.smc);
+  const splitView = useUIStore((s) => s.splitView);
+  const setSplitView = useUIStore((s) => s.setSplitView);
+  const splitRatio = useUIStore((s) => s.splitRatio);
+  const setSplitRatio = useUIStore((s) => s.setSplitRatio);
+  const splitSyncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const splitDragRef = useRef(false);
+  const crosshairTime = useSessionStore((s) => s.crosshairTime);
+  const crosshairPrice = useSessionStore((s) => s.crosshairPrice);
   const setCrosshair = useSessionStore((s) => s.setCrosshair);
   const mode = useUIStore((s) => s.footprintMode);
   const setMode = useUIStore((s) => s.setFootprintMode);
@@ -256,7 +274,7 @@ export default function FootprintChart() {
       const { maxPrice, minPrice } = bounds;
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
 
-      const isCandleChart = cellView === "candle";
+      const isCandleChart = splitView === "off" && cellView === "candle";
       const profileW = !isCandleChart && showProfile ? Math.round(Math.min(150, Math.max(78, W * 0.12))) : 0;
       const plotL = profileW;
       const plotR = W - AXIS_W;
@@ -396,7 +414,7 @@ export default function FootprintChart() {
             }
           }
 
-          drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, imbOpt, tick, pocColor, false);
+          drawCandleColumn(ctx, candle, allCandles[ci - 1], x, colW, rowH, priceY, plotT, plotB, mode, cellView === "candle" ? "cluster" : cellView, showText, fontSize, showHeatmap || showLiquidity, p, ind, imbOpt, tick, pocColor, false);
 
           if (va && showVaBorder) {
             const yTop = priceY(va.vah);
@@ -796,8 +814,15 @@ export default function FootprintChart() {
         }
       }
 
-      // ── Crosshair lines ──
-      const mouse = mouseRef.current;
+      // ── Crosshair lines (mirrors synced crosshair from Split Candlestick pane when hovering there) ──
+      let chMouse = mouseRef.current;
+      if (!chMouse && splitView !== "off" && splitSyncCrosshair && crosshairTime !== null) {
+        const ci = candleIndexAt(allCandles, crosshairTime);
+        const cx = ci >= 0 ? colX(ci) + colW / 2 : -1;
+        const cy = crosshairPrice !== null ? priceY(crosshairPrice) + rowH / 2 : -1;
+        if (cx >= plotL && cx <= plotR && cy >= plotT && cy <= plotB) chMouse = { x: cx, y: cy };
+      }
+      const mouse = chMouse;
       const inPlot = mouse && mouse.x >= plotL && mouse.x <= plotR && mouse.y >= plotT && mouse.y <= plotB && !dragRef.current;
       if (inPlot && mouse) drawCrosshair(ctx, mouse, plotL, plotR, plotT, plotB, p);
 
@@ -912,7 +937,7 @@ export default function FootprintChart() {
         extraTags,
       });
     },
-    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
+    [allCandles, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);
@@ -1087,11 +1112,26 @@ export default function FootprintChart() {
     } else {
       manager.disconnect();
       manager.subscribe(venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues);
+      resetView();
     }
-    resetView();
   }, [marketSession, replaying, resetView, venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
 
-  const chartLoading = historyStatus === "loading";
+  const chartLoading = historyStatus === "loading" || isRefreshing;
+  // Automatically refresh latest chart data silently in the background (and on tab focus).
+  useEffect(() => {
+    if (replaying) return;
+    const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const manager = marketSession.manager;
+      if (typeof manager.reloadChartData === "function") manager.reloadChartData();
+    };
+    const id = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [marketSession, replaying]);
   const refreshTitle = replaying ? "Exit the replay to reload chart data" : "Reload chart data";
 
   const zoomChart = useCallback((factor: number) => {
@@ -1403,14 +1443,18 @@ export default function FootprintChart() {
             </>
           )}
           <span className={`candle-countdown ${countdownTone}`} title="Time left in the current candle">{countdown}</span>
-          {cellView !== "candle" && (
+          {(splitView !== "off" || cellView !== "candle") && (
             <Segmented size="xs" value={mode} options={MODES} onChange={setMode} ariaLabel="Footprint cell mode" />
           )}
-          <Segmented size="xs" value={cellView} options={VIEWS} onChange={setCellView} ariaLabel="Chart view" />
+          {splitView === "off" && (
+            <Segmented size="xs" value={cellView} options={VIEWS} onChange={setCellView} ariaLabel="Chart view" />
+          )}
+          <Segmented size="xs" value={splitView} options={SPLIT_OPTIONS} onChange={setSplitView} ariaLabel="Chart split layout" />
           <span className="actions-divider" />
-          {cellView !== "candle" ? <IndicatorsMenu /> : <SmcSettingsMenu />}
+          {(splitView !== "off" || cellView !== "candle") && <IndicatorsMenu />}
+          {(splitView !== "off" || cellView === "candle") && <SmcSettingsMenu />}
           <ChartSettingsMenu />
-          {cellView !== "candle" && (
+          {(splitView !== "off" || cellView !== "candle") && (
             <>
               <Button
                 className={`chip ${showProfile ? "is-active" : ""}`}
@@ -1516,8 +1560,14 @@ export default function FootprintChart() {
       }
     >
       <div
+        ref={splitContainerRef}
+        className={splitView === "off" ? undefined : `chart-split-container is-${splitView}`}
+        style={splitView === "off" ? { display: "contents" } : undefined}
+      >
+      <div
         ref={containerRef}
         className="canvas-host"
+        style={splitView === "off" ? undefined : { flex: `${splitRatio} 1 0` }}
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
@@ -1528,6 +1578,40 @@ export default function FootprintChart() {
         onContextMenu={handleContextMenu}
       >
         <canvas ref={canvasRef} />
+        {splitView !== "off" && (
+          <div
+            className="split-pane-header"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <div className="split-pane-badge">
+              <span>Footprint · {displaySymbol(symbol)}</span>
+              <select
+                aria-label="Footprint pane interval"
+                value={timeframe}
+                disabled={replaying}
+                onChange={(e) => setTimeframe(e.target.value as typeof timeframe)}
+              >
+                {TIMEFRAME_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="split-pane-btn is-active"
+                aria-label={cellView === "profile" ? "Profile view. Click for Cluster." : "Cluster view. Click for Profile."}
+                title={cellView === "profile" ? "Profile view: click to switch to Cluster" : "Cluster view: click to switch to Profile"}
+                onClick={() => setCellView(cellView === "profile" ? "cluster" : "profile")}
+              >
+                {cellView === "profile" ? "Profile" : "Cluster"}
+              </button>
+              <span className="split-pane-tf">{allCandles.length} bars</span>
+            </div>
+          </div>
+        )}
         {allCandles.length === 0 && (
           <div className="canvas-overlay">
             <div className="spinner" />
@@ -1556,8 +1640,10 @@ export default function FootprintChart() {
             </Button>
           </div>
         )}
-        {allCandles.length > 0 && historyStatus === "loading" && (
-          <div className="history-chip">Loading footprint…</div>
+        {allCandles.length > 0 && (historyStatus === "loading" || isRefreshing) && (
+          <div className="history-chip">
+            {historyStatus === "loading" ? "Loading history…" : "Refreshing latest…"}
+          </div>
         )}
         {allCandles.length > 0 && (
           <div
@@ -1581,6 +1667,43 @@ export default function FootprintChart() {
             </button>
           </div>
         )}
+      </div>
+      {splitView !== "off" && (
+        <>
+          <div
+            role="separator"
+            aria-orientation={splitView === "side" ? "vertical" : "horizontal"}
+            aria-label="Resize split chart panes"
+            title="Drag to resize · Double-click to reset 50/50"
+            className={`split-resizer is-${splitView}`}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              splitDragRef.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!splitDragRef.current || !splitContainerRef.current) return;
+              const rect = splitContainerRef.current.getBoundingClientRect();
+              const raw = splitView === "side"
+                ? (e.clientX - rect.left) / Math.max(1, rect.width)
+                : (e.clientY - rect.top) / Math.max(1, rect.height);
+              setSplitRatio(raw);
+            }}
+            onPointerUp={(e) => {
+              splitDragRef.current = false;
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+            }}
+            onPointerCancel={() => {
+              splitDragRef.current = false;
+            }}
+            onDoubleClick={() => setSplitRatio(0.5)}
+          />
+          <div className="split-pane-wrap" style={{ flex: `${1 - splitRatio} 1 0` }}>
+            <SplitCandlestickPane />
+          </div>
+        </>
+      )}
       </div>
       <ChartContextMenu
         position={contextMenu}

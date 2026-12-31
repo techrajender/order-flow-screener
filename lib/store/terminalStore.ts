@@ -79,6 +79,8 @@ export interface MarketDataState {
   crosshairTime: number | null;
   crosshairPrice: number | null;
   historyStatus: "idle" | "loading" | "ready" | "error";
+  /** True while silently fetching the latest OHLC update in the background. */
+  isRefreshing: boolean;
 }
 
 // ----------------------------------------------------------
@@ -181,6 +183,7 @@ const INITIAL_MARKET: MarketDataState = {
   crosshairTime: null,
   crosshairPrice: null,
   historyStatus: "idle",
+  isRefreshing: false,
 };
 
 // ----------------------------------------------------------

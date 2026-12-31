@@ -9,9 +9,16 @@ import {
   TEXT_MAX_SIZES,
   TEXT_MIN_SIZES,
   useUIStore,
+  type ChartSplitMode,
   type FootprintView,
   type IndicatorSettings,
 } from "@/lib/store/uiStore";
+
+const SPLIT_MODES: { value: ChartSplitMode; label: string; title: string }[] = [
+  { value: "off", label: "Off", title: "Single chart" },
+  { value: "side", label: "Side", title: "Footprint + Candles side by side" },
+  { value: "stack", label: "Stack", title: "Footprint + Candles stacked" },
+];
 
 const CHART_VIEWS: { value: FootprintView; label: string; title: string }[] = [
   { value: "cluster", label: "Cluster", title: "Equal-width footprint cells" },
@@ -157,7 +164,13 @@ export default function ChartSettingsMenu() {
   const activeScript = useUIStore((s) => s.activeScript);
   const footprintView = useUIStore((s) => s.footprintView);
   const setFootprintView = useUIStore((s) => s.setFootprintView);
-  const isCandleChart = footprintView === "candle";
+  const splitView = useUIStore((s) => s.splitView);
+  const setSplitView = useUIStore((s) => s.setSplitView);
+  const splitSyncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
+  const setSplitSyncCrosshair = useUIStore((s) => s.setSplitSyncCrosshair);
+  const splitSyncInterval = useUIStore((s) => s.splitSyncInterval);
+  const setSplitSyncInterval = useUIStore((s) => s.setSplitSyncInterval);
+  const isCandleChart = splitView === "off" && footprintView === "candle";
   const historyCandles = useUIStore((s) => s.historyCandles);
   const setHistoryCandles = useUIStore((s) => s.setHistoryCandles);
   const candleStyle = useUIStore((s) => s.candleStyle);
@@ -256,6 +269,34 @@ export default function ChartSettingsMenu() {
               onChange={(v) => setCandleStyle("hollowBull", v)}
               label="Hollow bullish candles"
             />
+          </div>
+        </MenuSection>
+
+        <MenuSection title="Split View" collapsible>
+          <Row label="Layout">
+            <Segmented<ChartSplitMode>
+              size="xs"
+              value={splitView}
+              onChange={setSplitView}
+              options={SPLIT_MODES}
+              ariaLabel="Split chart layout"
+            />
+          </Row>
+          <MenuCheckbox
+            checked={splitSyncCrosshair}
+            onChange={setSplitSyncCrosshair}
+            label="Sync crosshair"
+            hint="Mirror time & price cursor across both panes"
+          />
+          <MenuCheckbox
+            checked={splitSyncInterval}
+            onChange={setSplitSyncInterval}
+            label="Sync interval"
+            hint="Off lets Candles aggregate to a higher timeframe"
+          />
+          <div className="menu-row">
+            <span>Symbol</span>
+            <span style={{ color: "var(--text-muted)", fontSize: 11 }}>Always shared ({scriptLabel})</span>
           </div>
         </MenuSection>
 

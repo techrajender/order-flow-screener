@@ -359,6 +359,11 @@ describe("indicator settings", () => {
       storeMod.useUIStore.getState().setSmcSetting("enabled", true);
       storeMod.useUIStore.getState().setSmcSetting("swingLength", 8);
       storeMod.useUIStore.getState().setSmcSetting("showPredictionCandle", true);
+      storeMod.useUIStore.getState().setSplitView("side");
+      storeMod.useUIStore.getState().setSplitRatio(0.65);
+      storeMod.useUIStore.getState().setSplitSyncCrosshair(false);
+      storeMod.useUIStore.getState().setSplitSyncInterval(false);
+      storeMod.useUIStore.getState().setSplitCandleTimeframe("15m");
 
       // Simulate browser refresh: fresh module instance hydrated on mount.
       jest.resetModules();
@@ -399,6 +404,11 @@ describe("indicator settings", () => {
         swingLength: 8,
         showPredictionCandle: true,
       });
+      expect(storeMod.useUIStore.getState().splitView).toBe("side");
+      expect(storeMod.useUIStore.getState().splitRatio).toBe(0.65);
+      expect(storeMod.useUIStore.getState().splitSyncCrosshair).toBe(false);
+      expect(storeMod.useUIStore.getState().splitSyncInterval).toBe(false);
+      expect(storeMod.useUIStore.getState().splitCandleTimeframe).toBe("15m");
 
       // Simulate Fast Refresh: fresh module instance mutated BEFORE hydrateUIPreferences runs.
       jest.resetModules();

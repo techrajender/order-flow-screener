@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { applyTheme, type Theme } from "@/lib/theme";
-import type { HeatmapSettings, MarketType, PanelVisibility, ToolProfile, VenueSelection } from "@/lib/types/market";
+import type { HeatmapSettings, MarketType, PanelVisibility, Timeframe, ToolProfile, VenueSelection } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
 import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
 import { DEFAULT_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
@@ -84,6 +84,7 @@ export const PROFILE_PANELS: Record<ToolProfile, PanelVisibility> = {
 export type FootprintMode = "bidask" | "delta" | "deltachange" | "volume";
 /** Cluster: equal-width cells. Profile: cell width follows volume, as a histogram inside the candle. */
 export type FootprintView = "cluster" | "profile" | "candle";
+export type ChartSplitMode = "off" | "side" | "stack";
 export type ChartTextSize = "small" | "medium" | "large";
 export const TEXT_MIN_SIZES = [6, 7, 8, 9] as const;
 export const TEXT_MAX_SIZES = [14, 18, 22, 28] as const;
@@ -417,6 +418,16 @@ export interface UIStore {
   heatmap: HeatmapSettings;
   footprintMode: FootprintMode;
   footprintView: FootprintView;
+  /** Split layout showing Footprint and plain Candlestick side-by-side or stacked. */
+  splitView: ChartSplitMode;
+  /** Fraction (0.2..0.8) of the container width/height allocated to the Footprint pane. */
+  splitRatio: number;
+  /** Sync crosshair time & price between split Footprint and Candlestick panes. */
+  splitSyncCrosshair: boolean;
+  /** Keep the split Candlestick pane locked to the main chart timeframe. */
+  splitSyncInterval: boolean;
+  /** Optional timeframe for the split Candlestick pane when splitSyncInterval is off. */
+  splitCandleTimeframe: Timeframe | null;
   indicators: IndicatorSettings;
   /** The studies dock under the chart starts folded into a single bar. */
   studiesCollapsed: boolean;
@@ -481,6 +492,11 @@ export interface UIStore {
   setHeatmapVisible: (mode: keyof HeatmapSettings, visible: boolean) => void;
   setFootprintMode: (mode: FootprintMode) => void;
   setFootprintView: (view: FootprintView) => void;
+  setSplitView: (mode: ChartSplitMode) => void;
+  setSplitRatio: (ratio: number) => void;
+  setSplitSyncCrosshair: (sync: boolean) => void;
+  setSplitSyncInterval: (sync: boolean) => void;
+  setSplitCandleTimeframe: (tf: Timeframe | null) => void;
   setDefaultExchange: (exchange: DefaultExchange) => void;
   setHistoryCandles: (limit: HistoryCandleLimit) => void;
 }
@@ -599,6 +615,18 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
       saved.footprintView === "profile" || saved.footprintView === "candle"
         ? saved.footprintView
         : "cluster",
+    splitView: saved.splitView === "side" || saved.splitView === "stack" ? saved.splitView : "off",
+    splitRatio:
+      typeof saved.splitRatio === "number" && Number.isFinite(saved.splitRatio)
+        ? Math.min(0.8, Math.max(0.2, Number(saved.splitRatio.toFixed(3))))
+        : 0.5,
+    splitSyncCrosshair: typeof saved.splitSyncCrosshair === "boolean" ? saved.splitSyncCrosshair : true,
+    splitSyncInterval: typeof saved.splitSyncInterval === "boolean" ? saved.splitSyncInterval : true,
+    splitCandleTimeframe:
+      typeof saved.splitCandleTimeframe === "string" &&
+      ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"].includes(saved.splitCandleTimeframe)
+        ? (saved.splitCandleTimeframe as Timeframe)
+        : null,
     defaultVenue: defaults.venue,
     defaultMarketType: defaults.marketType,
     activeScript,
@@ -634,6 +662,11 @@ export const useUIStore = create<UIStore>()(
         heatmap: { tradedVolume: false, restingLiquidity: false },
         footprintMode: "bidask",
         footprintView: "cluster",
+        splitView: "off",
+        splitRatio: 0.5,
+        splitSyncCrosshair: true,
+        splitSyncInterval: true,
+        splitCandleTimeframe: null,
         indicators: DEFAULT_INDICATORS,
         studiesCollapsed: true,
         view: "terminal",
@@ -912,6 +945,16 @@ export const useUIStore = create<UIStore>()(
           })),
         setFootprintMode: (footprintMode) => persistSet({ footprintMode }),
         setFootprintView: (footprintView) => persistSet({ footprintView }),
+        setSplitView: (splitView) => persistSet({ splitView }),
+        setSplitRatio: (ratio) =>
+          persistSet({
+            splitRatio: Number.isFinite(ratio)
+              ? Math.min(0.8, Math.max(0.2, Number(ratio.toFixed(3))))
+              : 0.5,
+          }),
+        setSplitSyncCrosshair: (splitSyncCrosshair) => persistSet({ splitSyncCrosshair }),
+        setSplitSyncInterval: (splitSyncInterval) => persistSet({ splitSyncInterval }),
+        setSplitCandleTimeframe: (splitCandleTimeframe) => persistSet({ splitCandleTimeframe }),
         setDefaultExchange: (exchange) => {
           const next = sanitizeDefaultExchange(exchange);
           persistSet({ defaultVenue: next.venue, defaultMarketType: next.marketType });
@@ -935,6 +978,11 @@ export const useUIStore = create<UIStore>()(
         heatmap: state.heatmap,
         footprintMode: state.footprintMode,
         footprintView: state.footprintView,
+        splitView: state.splitView,
+        splitRatio: state.splitRatio,
+        splitSyncCrosshair: state.splitSyncCrosshair,
+        splitSyncInterval: state.splitSyncInterval,
+        splitCandleTimeframe: state.splitCandleTimeframe,
         indicators: state.indicators,
         studiesCollapsed: state.studiesCollapsed,
         view: state.view,

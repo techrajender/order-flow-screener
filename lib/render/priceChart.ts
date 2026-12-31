@@ -6,6 +6,7 @@
 
 import { monoFont, withAlpha, type Palette } from "@/hooks/useCanvas";
 import { DEFAULT_CANDLE_STYLE, type CandlestickStyle } from "@/lib/engine/candleStyle";
+import { TIMEFRAME_MS, createEmptyCandle } from "@/lib/engine/orderFlowEngine";
 import { formatCandleOpen, formatPriceValue, priceDecimals } from "@/lib/format";
 import type { ChartTextSize, FootprintMode, IndicatorSettings } from "@/lib/store/uiStore";
 import type { FootprintCandle, Timeframe } from "@/lib/types/market";
@@ -118,6 +119,47 @@ export function computePriceBounds(candles: FootprintCandle[]): { maxPrice: numb
     }
   }
   return Number.isFinite(maxPrice) && Number.isFinite(minPrice) ? { maxPrice, minPrice } : null;
+}
+
+/**
+ * Aggregate OHLCV candles into a larger timeframe bucket (shared live feed, no extra WS).
+ * If the target timeframe is smaller than or equal to the source spacing, returns input as-is.
+ */
+export function resampleCandles(candles: FootprintCandle[], targetTf: Timeframe): FootprintCandle[] {
+  if (candles.length < 2) return candles;
+  const bucketMs = TIMEFRAME_MS[targetTf];
+  if (!(bucketMs > 0)) return candles;
+  const sampleDelta = candles[candles.length - 1].openTime - candles[candles.length - 2].openTime;
+  if (sampleDelta > 0 && bucketMs <= sampleDelta) return candles;
+
+  const out: FootprintCandle[] = [];
+  for (const c of candles) {
+    const bucketOpen = Math.floor(c.openTime / bucketMs) * bucketMs;
+    const prev = out[out.length - 1];
+    if (!prev || prev.openTime !== bucketOpen) {
+      out.push({
+        ...createEmptyCandle(bucketOpen, targetTf),
+        open: c.open || c.close,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+        delta: c.delta,
+        tradeCount: c.tradeCount,
+        complete: c.complete,
+        ohlcOnly: true,
+      });
+    } else {
+      if (c.high > prev.high) prev.high = c.high;
+      if (c.low < prev.low) prev.low = c.low;
+      prev.close = c.close;
+      prev.volume += c.volume;
+      prev.delta += c.delta;
+      prev.tradeCount += c.tradeCount;
+      prev.complete = c.complete;
+    }
+  }
+  return out;
 }
 
 /** Background grid aligned to the price ladder. */

@@ -533,9 +533,13 @@ async function fetchBybitKlines(
     .sort((a, b) => a.openTime - b.openTime);
 }
 
+const klineInflight = new Map<string, Promise<OhlcBar[]>>();
+const klineCache = new Map<string, { at: number; bars: OhlcBar[] }>();
+const KLINE_CACHE_TTL_MS = 5_000;
+
 /**
- * Public klines for candle OHLC. History loads these candlesticks first, then
- * footprint prints fill the same columns without replacing the kline prices.
+ * Public klines for candle OHLC. Deduplicates concurrent requests and shares a
+ * short cache for the same symbol/interval/venue so split panes use one API call.
  */
 export async function fetchOhlcKlines(
   symbol: string,
@@ -544,23 +548,54 @@ export async function fetchOhlcKlines(
   endTime: number,
   limit: number,
   signal: AbortSignal,
-  venue?: Venue
+  venue?: Venue,
+  force = false
 ): Promise<OhlcBar[]> {
   if (marketType === "forex" || !(limit > 0)) return [];
   const source = klineVenue(venue, marketType);
   const end = endTime > 0 ? Math.floor(endTime) : Date.now();
-  if (source === "bybit-futures" || source === "bybit-spot") {
-    return fetchBybitKlines(source, symbol, timeframe, end, limit, signal);
+  const page = source === "bybit-futures" || source === "bybit-spot"
+    ? Math.min(1000, Math.max(1, Math.ceil(limit)))
+    : Math.min(source === "binance-futures" || marketType === "perpetual" ? 1500 : 1000, Math.max(1, Math.ceil(limit)));
+  // Bucket endTime to 5s so simultaneous callers for the same symbol & interval share one request.
+  const cacheKey = `${source}|${symbol.toUpperCase()}|${marketType}|${timeframe}|${page}|${Math.floor(end / KLINE_CACHE_TTL_MS)}`;
+  if (!force) {
+    const cached = klineCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < KLINE_CACHE_TTL_MS) return cached.bars;
+    const inflight = klineInflight.get(cacheKey);
+    if (inflight) return inflight;
   }
-  const futures = source === "binance-futures" || marketType === "perpetual";
-  const native = historyNativeSymbol(futures ? "binance-futures" : "binance-spot", symbol);
-  const base = futures ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
-  const page = Math.min(futures ? 1500 : 1000, Math.max(1, Math.ceil(limit)));
-  const rows = (await getJson(
-    `${base}?symbol=${encodeURIComponent(native)}&interval=${encodeURIComponent(timeframe)}&endTime=${end}&limit=${page}`,
-    signal
-  )) as unknown[][];
-  return Array.isArray(rows) ? parseOhlcKlines(rows) : [];
+
+  const run = (async (): Promise<OhlcBar[]> => {
+    if (source === "bybit-futures" || source === "bybit-spot") {
+      return fetchBybitKlines(source, symbol, timeframe, end, limit, signal);
+    }
+    const futures = source === "binance-futures" || marketType === "perpetual";
+    const native = historyNativeSymbol(futures ? "binance-futures" : "binance-spot", symbol);
+    const base = futures ? "https://fapi.binance.com/fapi/v1/klines" : "https://api.binance.com/api/v3/klines";
+    const rows = (await getJson(
+      `${base}?symbol=${encodeURIComponent(native)}&interval=${encodeURIComponent(timeframe)}&endTime=${end}&limit=${page}`,
+      signal
+    )) as unknown[][];
+    return Array.isArray(rows) ? parseOhlcKlines(rows) : [];
+  })();
+
+  if (!force) {
+    klineInflight.set(cacheKey, run);
+  }
+  try {
+    const bars = await run;
+    if (bars.length > 0) {
+      klineCache.set(cacheKey, { at: Date.now(), bars });
+      if (klineCache.size > 40) {
+        const oldest = klineCache.keys().next().value;
+        if (oldest) klineCache.delete(oldest);
+      }
+    }
+    return bars;
+  } finally {
+    if (!force) klineInflight.delete(cacheKey);
+  }
 }
 
 /** True when a venue can walk further back than its latest public page. */
