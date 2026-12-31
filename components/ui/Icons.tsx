@@ -43,6 +43,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Upload,
   type LucideProps,
 } from "lucide-react";
 
@@ -62,6 +63,7 @@ export const Icon = {
   Bell: () => <Bell {...base} />,
   BellRing: () => <BellRing {...base} />,
   Download: () => <Download {...base} />,
+  Upload: () => <Upload {...base} size={14} />,
   Record: () => <Circle {...base} fill="currentColor" size={12} />,
   History: () => <History {...base} />,
   Play: () => <Play {...base} size={14} fill="currentColor" />,

@@ -9,22 +9,36 @@ import {
   type GridItem,
   type GridPanelId,
 } from "@/lib/layout/gridPanels";
+import {
+  buildLayoutBundle,
+  cleanLayoutName,
+  parseLayoutBundle,
+  type WorkspaceLayoutBundle,
+} from "@/lib/layout/layoutBundle";
+import {
+  captureChartSnapshot,
+  sanitizeChartSnapshot,
+  useUIStore,
+  type ChartSnapshot,
+} from "@/lib/store/uiStore";
 
 // Workspace layout: "classic" is the fixed terminal layout; "grid" is the
-// user's own arrangement. The working grid is saved continuously, and users
-// can keep named layouts to switch between. Everything persists per browser.
+// user's own arrangement. Named layouts capture both the grid arrangement AND
+// the chart split/stack tree, per-pane SMC/settings, and script settings, and
+// can be saved in the browser or exported/imported as portable JSON files.
 
 export type LayoutMode = "classic" | "grid";
 
 export interface SavedLayout {
   id: string;
   name: string;
+  mode?: LayoutMode;
   layout: GridItem[];
+  chart?: ChartSnapshot;
   savedAt: number;
 }
 
 export const MAX_SAVED_LAYOUTS = 12;
-const MAX_NAME = 32;
 
 interface LayoutStore {
   mode: LayoutMode;
@@ -44,6 +58,8 @@ interface LayoutStore {
   load: (id: string) => void;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
+  exportBundle: (id?: string) => WorkspaceLayoutBundle<ChartSnapshot>;
+  importBundle: (raw: unknown) => { ok: true; id: string; name: string } | { ok: false; error: string };
 }
 
 const sameLayout = (a: GridItem[], b: GridItem[]) => {
@@ -52,7 +68,7 @@ const sameLayout = (a: GridItem[], b: GridItem[]) => {
   return key(a) === key(b);
 };
 
-const cleanName = (name: string) => name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME);
+const cleanName = (name: string) => cleanLayoutName(name, 32);
 
 const newId = () => `layout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -93,28 +109,45 @@ export const useLayoutStore = create<LayoutStore>()(
       saveAs: (rawName) => {
         const name = cleanName(rawName);
         if (!name) return null;
-        const { saved, layout } = get();
+        const { saved, layout, mode } = get();
+        const chart = captureChartSnapshot();
         const existing = saved.find((s) => s.name.toLowerCase() === name.toLowerCase());
         if (existing) {
           // Same name overwrites, so users don't pile up near-duplicates.
           set({
-            saved: saved.map((s) => (s.id === existing.id ? { ...s, layout: layout.map((i) => ({ ...i })), savedAt: Date.now() } : s)),
+            saved: saved.map((s) =>
+              s.id === existing.id
+                ? { ...s, mode, layout: layout.map((i) => ({ ...i })), chart, savedAt: Date.now() }
+                : s
+            ),
             activeId: existing.id,
             dirty: false,
           });
           return existing.id;
         }
         if (saved.length >= MAX_SAVED_LAYOUTS) return null;
-        const entry: SavedLayout = { id: newId(), name, layout: layout.map((i) => ({ ...i })), savedAt: Date.now() };
+        const entry: SavedLayout = {
+          id: newId(),
+          name,
+          mode,
+          layout: layout.map((i) => ({ ...i })),
+          chart,
+          savedAt: Date.now(),
+        };
         set({ saved: [...saved, entry], activeId: entry.id, dirty: false });
         return entry.id;
       },
 
       saveActive: () => {
-        const { activeId, saved, layout } = get();
+        const { activeId, saved, layout, mode } = get();
         if (!activeId) return;
+        const chart = captureChartSnapshot();
         set({
-          saved: saved.map((s) => (s.id === activeId ? { ...s, layout: layout.map((i) => ({ ...i })), savedAt: Date.now() } : s)),
+          saved: saved.map((s) =>
+            s.id === activeId
+              ? { ...s, mode, layout: layout.map((i) => ({ ...i })), chart, savedAt: Date.now() }
+              : s
+          ),
           dirty: false,
         });
       },
@@ -122,7 +155,14 @@ export const useLayoutStore = create<LayoutStore>()(
       load: (id) => {
         const entry = get().saved.find((s) => s.id === id);
         if (!entry) return;
-        set({ layout: fitToScreen(sanitizeLayout(entry.layout)), activeId: id, dirty: false, mode: "grid" });
+        if (entry.chart) useUIStore.getState().applyChartSnapshot(entry.chart);
+        set({
+          layout: fitToScreen(sanitizeLayout(entry.layout)),
+          activeId: id,
+          dirty: false,
+          editing: false,
+          mode: entry.mode ?? "grid",
+        });
       },
 
       rename: (id, rawName) => {
@@ -134,6 +174,57 @@ export const useLayoutStore = create<LayoutStore>()(
       remove: (id) => {
         const { saved, activeId } = get();
         set({ saved: saved.filter((s) => s.id !== id), activeId: activeId === id ? null : activeId, dirty: activeId === id ? false : get().dirty });
+      },
+
+      exportBundle: (id) => {
+        const { saved, activeId, mode, layout } = get();
+        const entry = id ? saved.find((s) => s.id === id) : undefined;
+        const fallbackName = saved.find((s) => s.id === activeId)?.name ?? "Current layout";
+        if (entry) {
+          return buildLayoutBundle(
+            entry.name,
+            entry.mode ?? "grid",
+            entry.layout,
+            entry.chart ?? captureChartSnapshot(),
+            entry.savedAt
+          );
+        }
+        return buildLayoutBundle(fallbackName, mode, layout, captureChartSnapshot());
+      },
+
+      importBundle: (raw) => {
+        const parsed = parseLayoutBundle(raw);
+        if (!parsed.ok) return parsed;
+        const { bundle } = parsed;
+        const { saved } = get();
+        const existing = saved.find((s) => s.name.toLowerCase() === bundle.name.toLowerCase());
+        if (!existing && saved.length >= MAX_SAVED_LAYOUTS) {
+          return { ok: false, error: `Up to ${MAX_SAVED_LAYOUTS} saved layouts; delete one first.` };
+        }
+        const chart = bundle.chart ? sanitizeChartSnapshot(bundle.chart) : undefined;
+        const grid = bundle.grid.length > 0 ? bundle.grid : get().layout;
+        const id = existing?.id ?? newId();
+        const entry: SavedLayout = {
+          id,
+          name: bundle.name,
+          mode: bundle.mode,
+          layout: grid.map((i) => ({ ...i })),
+          chart,
+          savedAt: Date.now(),
+        };
+        const nextSaved = existing
+          ? saved.map((s) => (s.id === existing.id ? entry : s))
+          : [...saved, entry];
+        if (chart) useUIStore.getState().applyChartSnapshot(chart);
+        set({
+          saved: nextSaved,
+          activeId: id,
+          dirty: false,
+          editing: false,
+          mode: bundle.mode,
+          layout: grid.map((i) => ({ ...i })),
+        });
+        return { ok: true, id, name: bundle.name };
       },
     }),
     {
@@ -155,7 +246,13 @@ export const useLayoutStore = create<LayoutStore>()(
           ? p.saved
               .filter((s): s is SavedLayout => !!s && typeof s.id === "string" && typeof s.name === "string")
               .slice(0, MAX_SAVED_LAYOUTS)
-              .map((s) => ({ ...s, name: cleanName(s.name) || "Untitled", layout: fitToScreen(sanitizeLayout(s.layout)) }))
+              .map((s) => ({
+                ...s,
+                name: cleanName(s.name) || "Untitled",
+                mode: s.mode === "classic" || s.mode === "grid" ? s.mode : "grid",
+                layout: fitToScreen(sanitizeLayout(s.layout)),
+                chart: s.chart ? sanitizeChartSnapshot(s.chart) : undefined,
+              }))
           : [];
         const layout = fitToScreen(sanitizeLayout(p.layout));
         return {

@@ -700,6 +700,7 @@ export interface UIStore {
   updateChartPane: (leafId: string, patch: Partial<Pick<ChartLeafNode, "view" | "timeframe">>) => void;
   setChartSplitRatio: (splitId: string, ratio: number) => void;
   setActivePaneId: (paneId: string | null) => void;
+  applyChartSnapshot: (snapshot: unknown) => void;
   setDefaultExchange: (exchange: DefaultExchange) => void;
   setHistoryCandles: (limit: HistoryCandleLimit) => void;
 }
@@ -1277,6 +1278,28 @@ export const useUIStore = create<UIStore>()(
             };
           }),
         setActivePaneId: (activePaneId) => set({ activePaneId }),
+        applyChartSnapshot: (raw) =>
+          persistSet((state) => {
+            const snap = sanitizeChartSnapshot(raw, state);
+            const active = resolveScriptSettings(
+              snap.scriptSettings[state.activeScript],
+              snap.scriptDefaults
+            );
+            setChartCandleLimit(active.historyCandles);
+            if (snap.theme && typeof document !== "undefined") applyTheme(snap.theme);
+            return {
+              ...snap,
+              theme: snap.theme ?? state.theme,
+              indicators: active.indicators,
+              absorption: active.absorption,
+              imbalance: active.imbalance,
+              supportResistanceStyle: active.supportResistanceStyle,
+              candleValueArea: active.candleValueArea,
+              candleStyle: active.candleStyle,
+              smc: active.smc,
+              historyCandles: active.historyCandles,
+            };
+          }),
         updateChartPane: (leafId, patch) =>
           persistSet((state) => {
             const chartLayout = updateLeaf(state.chartLayout, leafId, patch);
@@ -1374,4 +1397,128 @@ export function hydrateUIPreferences(): void {
     uiHydrated = true;
     uiHydrating = false;
   }
+}
+
+/** Portable JSON-serializable snapshot of chart layout, per-pane settings, and script defaults. */
+export interface ChartSnapshot {
+  chartLayout: ChartLayoutNode;
+  activePaneId: string | null;
+  paneSettings: Record<string, Partial<ScriptSettings>>;
+  footprintMode: FootprintMode;
+  footprintView: FootprintView;
+  splitView: ChartSplitMode;
+  splitRatio: number;
+  splitSyncCrosshair: boolean;
+  splitSyncInterval: boolean;
+  splitCandleTimeframe: Timeframe | null;
+  panels: PanelVisibility;
+  heatmap: HeatmapSettings;
+  scriptDefaults: ScriptSettings;
+  scriptSettings: Record<string, Partial<ScriptSettings>>;
+  theme?: Theme;
+}
+
+const VALID_TFS = new Set<string>(["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"]);
+const VALID_THEMES = new Set<string>(["dark", "dark-dull", "light", "light-dull"]);
+
+function deepClone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function captureChartSnapshot(state: UIStore = useUIStore.getState()): ChartSnapshot {
+  return deepClone({
+    chartLayout: state.chartLayout,
+    activePaneId: getActivePaneId(state),
+    paneSettings: prunePaneSettings(state.chartLayout, state.paneSettings),
+    footprintMode: state.footprintMode,
+    footprintView: state.footprintView,
+    splitView: state.splitView,
+    splitRatio: state.splitRatio,
+    splitSyncCrosshair: state.splitSyncCrosshair,
+    splitSyncInterval: state.splitSyncInterval,
+    splitCandleTimeframe: state.splitCandleTimeframe,
+    panels: state.panels,
+    heatmap: state.heatmap,
+    scriptDefaults: state.scriptDefaults,
+    scriptSettings: state.scriptSettings,
+    theme: state.theme,
+  });
+}
+
+export function sanitizeChartSnapshot(raw: unknown, fallback: UIStore = useUIStore.getState()): ChartSnapshot {
+  const s = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Partial<ChartSnapshot>;
+  const fbView: FootprintView =
+    s.footprintView === "profile" || s.footprintView === "candle"
+      ? s.footprintView
+      : s.footprintView === "cluster"
+        ? "cluster"
+        : fallback.footprintView;
+  const fbSplit: ChartSplitMode =
+    s.splitView === "side" || s.splitView === "stack"
+      ? s.splitView
+      : s.splitView === "off"
+        ? "off"
+        : fallback.splitView;
+  const fbRatio =
+    typeof s.splitRatio === "number" && Number.isFinite(s.splitRatio)
+      ? Math.min(0.8, Math.max(0.2, Number(s.splitRatio.toFixed(3))))
+      : fallback.splitRatio;
+  const fbSyncInterval =
+    typeof s.splitSyncInterval === "boolean" ? s.splitSyncInterval : fallback.splitSyncInterval;
+  const fbCandleTf =
+    typeof s.splitCandleTimeframe === "string" && VALID_TFS.has(s.splitCandleTimeframe)
+      ? (s.splitCandleTimeframe as Timeframe)
+      : null;
+
+  const chartLayout = sanitizeChartLayout(
+    s.chartLayout,
+    fbSplit,
+    fbView,
+    fbRatio,
+    fbSyncInterval ? null : fbCandleTf
+  );
+  const activePaneId =
+    chartLayout.type === "split"
+      ? typeof s.activePaneId === "string" && findLeaf(chartLayout, s.activePaneId)
+        ? s.activePaneId
+        : firstLeaf(chartLayout).id
+      : null;
+  const scriptDefaults =
+    s.scriptDefaults && typeof s.scriptDefaults === "object" && !Array.isArray(s.scriptDefaults)
+      ? sanitizeScriptSettings(s.scriptDefaults)
+      : deepClone(fallback.scriptDefaults);
+  const scriptSettings =
+    s.scriptSettings && typeof s.scriptSettings === "object" && !Array.isArray(s.scriptSettings)
+      ? sanitizeScriptSettingsMap(s.scriptSettings)
+      : deepClone(fallback.scriptSettings);
+
+  return {
+    chartLayout,
+    activePaneId,
+    paneSettings: sanitizePaneSettingsMap(s.paneSettings, chartLayout),
+    footprintMode:
+      s.footprintMode === "delta" || s.footprintMode === "deltachange" || s.footprintMode === "volume"
+        ? s.footprintMode
+        : s.footprintMode === "bidask"
+          ? "bidask"
+          : fallback.footprintMode,
+    footprintView: firstLeaf(chartLayout).view,
+    splitView: deriveTopSplitMode(chartLayout),
+    splitRatio: chartLayout.type === "split" ? chartLayout.ratio : fbRatio,
+    splitSyncCrosshair:
+      typeof s.splitSyncCrosshair === "boolean" ? s.splitSyncCrosshair : fallback.splitSyncCrosshair,
+    splitSyncInterval: fbSyncInterval,
+    splitCandleTimeframe: fbCandleTf,
+    panels:
+      s.panels && typeof s.panels === "object"
+        ? { ...fallback.panels, ...s.panels }
+        : { ...fallback.panels },
+    heatmap:
+      s.heatmap && typeof s.heatmap === "object"
+        ? { ...fallback.heatmap, ...s.heatmap }
+        : { ...fallback.heatmap },
+    scriptDefaults,
+    scriptSettings,
+    theme: typeof s.theme === "string" && VALID_THEMES.has(s.theme) ? (s.theme as Theme) : undefined,
+  };
 }
