@@ -185,15 +185,25 @@ export default function PositionsPanel({
             type="button"
             className="studies-bar"
             aria-expanded={false}
-            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, ${watchingAlerts} alerts, P/L ${formatBlotterPnl(marks.totalPnl)}`}
+            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, ${watchingAlerts} alerts, equity ${formatBlotterMoney(marks.equity)}, free margin ${formatBlotterMoney(marks.freeMargin)}, balance ${formatBlotterMoney(marks.balance)}, margin ${formatBlotterMoney(marks.margin)}, margin level ${formatMarginLevel(marks.marginLevel)}, P/L ${formatBlotterPnl(marks.totalPnl)}`}
             onClick={() => setCollapsed(false)}
           >
             <strong>Positions</strong>
-            <span className="studies-bar-list positions-bar-stats">
+            <span className="positions-bar-account">
+              <span>Equity <b>{formatBlotterMoney(marks.equity)}</b></span>
+              <span>Free Margin <b>{formatBlotterMoney(marks.freeMargin)}</b></span>
+              <span>Balance <b>{formatBlotterMoney(marks.balance)}</b></span>
+              <span>Margin <b>{formatBlotterMoney(marks.margin)}</b></span>
+              <span>
+                Margin level{" "}
+                <b className={marks.marginLevel !== null && marks.marginLevel >= 100 ? "is-buy" : undefined}>{formatMarginLevel(marks.marginLevel)}</b>
+              </span>
+            </span>
+            <span className="positions-bar-stats positions-bar-counts">
               <span className="is-open"><b>{positions.length}</b> Open</span>
-              <span className="is-pending"><b>{pending.length}</b> Pending</span>
+              {pending.length > 0 && <span className="is-pending"><b>{pending.length}</b> Pending</span>}
               <span className="is-history"><b>{history.length}</b> History</span>
-              <span className="is-alert"><b>{watchingAlerts}</b> Alerts</span>
+              {watchingAlerts > 0 && <span className="is-alert"><b>{watchingAlerts}</b> {watchingAlerts === 1 ? "Alert" : "Alerts"}</span>}
             </span>
             <span className="positions-bar-stats positions-bar-pnl">
               <span className={marks.totalPnl < 0 ? "is-sell" : marks.totalPnl > 0 ? "is-buy" : "is-flat"}>

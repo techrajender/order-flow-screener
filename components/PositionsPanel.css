@@ -40,6 +40,55 @@
 
 .positions-bar-pnl {
   flex: none;
+  margin-left: 26px;
+}
+
+/* Account figures on the left, order counts on the right. Each row wraps inside a
+   one-line box, so a figure that does not fit drops out whole instead of being cut. */
+.positions-bar-account,
+.positions-bar-counts {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 30px;
+  overflow: hidden;
+}
+
+.positions-bar-account {
+  flex: 1 1 0;
+  column-gap: 16px;
+}
+
+.positions-bar-counts {
+  flex: 0 1 auto;
+  gap: 0 16px;
+}
+
+.positions-bar-account > span,
+.positions-bar-counts > span {
+  height: 30px;
+}
+
+.positions-bar-account > span {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.positions-bar-account b {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.positions-bar-account b.is-buy {
+  color: var(--buy);
 }
 
 .positions-bar-stats > span {
