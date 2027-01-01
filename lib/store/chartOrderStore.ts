@@ -1,18 +1,29 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import {
+  closeChartOrder,
+  computeOrderMargin,
   createDefaultDraft,
   effectiveEntryPrice,
+  exitMarkPrice,
   flipDraftTargets,
   getOrderTypeLabel,
   orderExitHit,
   pendingOrderTriggered,
+  priceAlertTriggered,
+  protectiveClosePrice,
   roundOrderPrice,
+  type CancelledChartOrder,
   type ChartOrder,
+  type ClosedChartOrder,
+  type CloseReason,
   type OrderDraft,
   type OrderHandleKind,
+  type OrderLedgerSnapshot,
   type OrderSide,
   type PillDisplayMode,
+  type PriceAlert,
+  type PriceAlertDirection,
 } from "@/lib/engine/chartOrders";
 
 interface ChartOrderStore {
@@ -21,6 +32,10 @@ interface ChartOrderStore {
   pillDisplay: PillDisplayMode;
   showZoneFill: boolean;
   orders: ChartOrder[];
+  history: ClosedChartOrder[];
+  cancelled: CancelledChartOrder[];
+  priceAlerts: PriceAlert[];
+  ledgerReady: boolean;
   drafts: Record<string, OrderDraft>;
   hiddenDrafts: Record<string, boolean>;
   selectedOrderId: string | null; // "draft", a placed order id, or null when every level is shown at full strength
@@ -43,11 +58,30 @@ interface ChartOrderStore {
     tickSize: number
   ) => void;
   clearOrderLeg: (symbol: string, orderId: string, isDraft: boolean, kind: OrderHandleKind) => void;
+  updatePlacedOrder: (
+    orderId: string,
+    patch: { qty?: number; entryPrice?: number; tpPrice?: number | null; slPrice?: number | null },
+    refPrice: number,
+    tickSize: number,
+    contractSize?: number
+  ) => void;
   removeOrder: (orderId: string) => void;
+  closeOrder: (orderId: string, closePrice: number, reason: CloseReason, contractSize?: number) => void;
+  closeAllPositions: (symbol: string, bid: number, ask: number, lastPrice: number, contractSize?: number) => void;
   clearSymbolOrders: (symbol: string) => void;
+  clearHistory: () => void;
+  addPriceAlert: (symbol: string, price: number, note?: string, direction?: PriceAlertDirection) => void;
+  setPriceAlertEnabled: (id: string, enabled: boolean) => void;
+  removePriceAlert: (id: string) => void;
+  syncPriceAlerts: (symbol: string, lastPrice: number, previousPrice: number) => void;
   selectOrder: (orderId: string | null) => void;
-  syncMarketOrders: (symbol: string, bid: number, ask: number, lastPrice: number) => void;
+  syncMarketOrders: (symbol: string, bid: number, ask: number, lastPrice: number, contractSize?: number) => void;
+  hydrateLedger: (snapshot: Partial<OrderLedgerSnapshot>) => void;
+  markLedgerReady: (ready: boolean) => void;
 }
+
+const MAX_HISTORY = 200;
+const MAX_PRICE_ALERTS = 40;
 
 const makeOrderId = () => `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -59,6 +93,10 @@ export const useChartOrderStore = create<ChartOrderStore>()(
       pillDisplay: "usd",
       showZoneFill: true,
       orders: [],
+      history: [],
+      cancelled: [],
+      priceAlerts: [],
+      ledgerReady: false,
       drafts: {},
       hiddenDrafts: {},
       selectedOrderId: "draft",
@@ -131,6 +169,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         // Market fills keep the live current price. Pending triggers still snap to the order step.
         const entry = draft.kind === "market" ? rawEntry : roundOrderPrice(rawEntry, tickSize);
         if (!(entry > 0) || !(draft.qty > 0)) return null;
+        const now = Date.now();
         const order: ChartOrder = {
           id: makeOrderId(),
           symbol,
@@ -143,7 +182,14 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           slPrice: draft.tpslEnabled && draft.slPrice && draft.slPrice > 0 ? roundOrderPrice(draft.slPrice, tickSize) : null,
           leverage: draft.leverage,
           status: draft.kind === "market" ? "active" : "pending",
-          createdAt: Date.now(),
+          createdAt: now,
+          updatedAt: now,
+          filledAt: draft.kind === "market" ? now : null,
+          contractSize,
+          margin: computeOrderMargin(entry, draft.qty, draft.leverage, contractSize),
+          placedBid: bid,
+          placedAsk: ask,
+          placedLast: lastPrice,
         };
         const nextDraft = createDefaultDraft(refPrice, tickSize, draft.side, draft.leverage, contractSize);
         nextDraft.kind = draft.kind;
@@ -219,8 +265,12 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             return { drafts: { ...s.drafts, [symbol]: next } };
           }
           if (kind === "entry") {
+            const order = s.orders.find((item) => item.id === orderId);
             return {
               orders: s.orders.filter((o) => o.id !== orderId),
+              cancelled: order
+                ? [{ ...order, status: "cancelled" as const, cancelledAt: Date.now(), updatedAt: Date.now() }, ...s.cancelled]
+                : s.cancelled,
               selectedOrderId: s.selectedOrderId === orderId ? "draft" : s.selectedOrderId,
             };
           }
@@ -233,24 +283,142 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           };
         }),
 
-      removeOrder: (orderId) =>
+      updatePlacedOrder: (orderId, patch, refPrice, tickSize, contractSize = 1) =>
         set((s) => ({
-          orders: s.orders.filter((o) => o.id !== orderId),
-          selectedOrderId: s.selectedOrderId === orderId ? "draft" : s.selectedOrderId,
+          orders: s.orders.map((ord) => {
+            if (ord.id !== orderId) return ord;
+            const next = { ...ord, updatedAt: Date.now() };
+            if (ord.status === "pending") {
+              if (patch.qty && patch.qty > 0) next.qty = patch.qty;
+              if (patch.entryPrice && patch.entryPrice > 0) {
+                next.entryPrice = roundOrderPrice(patch.entryPrice, tickSize);
+                next.orderTypeLabel = getOrderTypeLabel("pending", ord.side, next.entryPrice, refPrice);
+              }
+            }
+            if (patch.tpPrice !== undefined) {
+              next.tpPrice = patch.tpPrice && patch.tpPrice > 0 ? roundOrderPrice(patch.tpPrice, tickSize) : null;
+            }
+            if (patch.slPrice !== undefined) {
+              next.slPrice = patch.slPrice && patch.slPrice > 0 ? roundOrderPrice(patch.slPrice, tickSize) : null;
+            }
+            next.margin = computeOrderMargin(next.entryPrice, next.qty, next.leverage, contractSize);
+            return next;
+          }),
+          selectedOrderId: orderId,
         })),
 
+      removeOrder: (orderId) =>
+        set((s) => {
+          const order = s.orders.find((item) => item.id === orderId);
+          return {
+            orders: s.orders.filter((o) => o.id !== orderId),
+            cancelled: order
+              ? [{ ...order, status: "cancelled" as const, cancelledAt: Date.now(), updatedAt: Date.now() }, ...s.cancelled]
+              : s.cancelled,
+            selectedOrderId: s.selectedOrderId === orderId ? "draft" : s.selectedOrderId,
+          };
+        }),
+
+      closeOrder: (orderId, closePrice, reason, contractSize = 1) =>
+        set((s) => {
+          const order = s.orders.find((item) => item.id === orderId);
+          if (!order || order.status !== "active" || !(closePrice > 0)) return s;
+          const closed = closeChartOrder(order, closePrice, reason, contractSize);
+          return {
+            orders: s.orders.filter((item) => item.id !== orderId),
+            history: [closed, ...s.history].slice(0, MAX_HISTORY),
+            selectedOrderId: s.selectedOrderId === orderId ? null : s.selectedOrderId,
+          };
+        }),
+
+      closeAllPositions: (symbol, bid, ask, lastPrice, contractSize = 1) =>
+        set((s) => {
+          const closed: ClosedChartOrder[] = [];
+          const next: ChartOrder[] = [];
+          for (const order of s.orders) {
+            if (order.symbol !== symbol || order.status !== "active") {
+              next.push(order);
+              continue;
+            }
+            const closePrice = exitMarkPrice(order.side, bid, ask, lastPrice);
+            if (!(closePrice > 0)) {
+              next.push(order);
+              continue;
+            }
+            closed.push(closeChartOrder(order, closePrice, "manual", contractSize));
+          }
+          if (closed.length === 0) return s;
+          const closedIds = new Set(closed.map((order) => order.id));
+          return {
+            orders: next,
+            history: [...closed, ...s.history].slice(0, MAX_HISTORY),
+            selectedOrderId: s.selectedOrderId && closedIds.has(s.selectedOrderId) ? null : s.selectedOrderId,
+          };
+        }),
+
       clearSymbolOrders: (symbol) =>
+        set((s) => {
+          const now = Date.now();
+          const archived = s.orders
+            .filter((order) => order.symbol === symbol)
+            .map((order) => ({ ...order, status: "cancelled" as const, cancelledAt: now, updatedAt: now }));
+          return {
+            orders: s.orders.filter((o) => o.symbol !== symbol),
+            cancelled: [...archived, ...s.cancelled],
+            selectedOrderId: "draft",
+          };
+        }),
+
+      clearHistory: () => set({ history: [] }),
+
+      addPriceAlert: (symbol, price, note = "", direction) =>
+        set((s) => {
+          if (!(price > 0) || !symbol) return s;
+          const alert: PriceAlert = {
+            id: `px-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            symbol,
+            price,
+            createdAt: Date.now(),
+            triggeredAt: null,
+            note: note.trim(),
+            enabled: true,
+            direction,
+          };
+          return { priceAlerts: [alert, ...s.priceAlerts].slice(0, MAX_PRICE_ALERTS) };
+        }),
+
+      setPriceAlertEnabled: (id, enabled) =>
         set((s) => ({
-          orders: s.orders.filter((o) => o.symbol !== symbol),
-          selectedOrderId: "draft",
+          priceAlerts: s.priceAlerts.map((alert) => (alert.id === id ? { ...alert, enabled } : alert)),
         })),
+
+      removePriceAlert: (id) => set((s) => ({ priceAlerts: s.priceAlerts.filter((alert) => alert.id !== id) })),
+
+      syncPriceAlerts: (symbol, lastPrice, previousPrice) =>
+        set((s) => {
+          let changed = false;
+          const next = s.priceAlerts.map((alert) => {
+            if (
+              alert.symbol !== symbol ||
+              alert.enabled === false ||
+              alert.triggeredAt ||
+              !priceAlertTriggered(alert.price, lastPrice, previousPrice, alert.direction)
+            ) {
+              return alert;
+            }
+            changed = true;
+            return { ...alert, triggeredAt: Date.now() };
+          });
+          return changed ? { priceAlerts: next } : s;
+        }),
 
       selectOrder: (orderId) => set({ selectedOrderId: orderId }),
 
-      syncMarketOrders: (symbol, bid, ask, lastPrice) =>
+      syncMarketOrders: (symbol, bid, ask, lastPrice, contractSize = 1) =>
         set((s) => {
           let changed = false;
           const next: ChartOrder[] = [];
+          const closed: ClosedChartOrder[] = [];
           for (const order of s.orders) {
             if (order.symbol !== symbol) {
               next.push(order);
@@ -258,12 +426,18 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             }
             let current = order;
             if (current.status === "pending" && pendingOrderTriggered(current, bid, ask, lastPrice)) {
-              current = { ...current, status: "active" };
+              const now = Date.now();
+              current = { ...current, status: "active", filledAt: now, updatedAt: now };
               changed = true;
             }
-            if (current.status === "active" && orderExitHit(current, bid, ask, lastPrice)) {
-              changed = true;
-              continue;
+            const exit = current.status === "active" ? orderExitHit(current, bid, ask, lastPrice) : null;
+            if (exit) {
+              const closePrice = protectiveClosePrice(current, exit) || exitMarkPrice(current.side, bid, ask, lastPrice);
+              if (closePrice > 0) {
+                closed.push(closeChartOrder(current, closePrice, exit, contractSize));
+                changed = true;
+                continue;
+              }
             }
             next.push(current);
           }
@@ -271,20 +445,56 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           const selectedStillOpen = next.some((order) => order.id === s.selectedOrderId);
           return {
             orders: next,
+            history: closed.length ? [...closed, ...s.history].slice(0, MAX_HISTORY) : s.history,
             selectedOrderId: s.selectedOrderId && s.selectedOrderId !== "draft" && !selectedStillOpen ? null : s.selectedOrderId,
           };
         }),
+
+      hydrateLedger: (snapshot) =>
+        set((s) => ({
+          orders: Array.isArray(snapshot.orders) ? snapshot.orders : s.orders,
+          history: Array.isArray(snapshot.history) ? snapshot.history : s.history,
+          cancelled: Array.isArray(snapshot.cancelled) ? snapshot.cancelled : s.cancelled,
+          priceAlerts: Array.isArray(snapshot.priceAlerts) ? snapshot.priceAlerts : s.priceAlerts,
+          defaultLeverage: typeof snapshot.defaultLeverage === "number" ? snapshot.defaultLeverage : s.defaultLeverage,
+          pillDisplay: snapshot.pillDisplay === "pips" || snapshot.pillDisplay === "usd" ? snapshot.pillDisplay : s.pillDisplay,
+          showZoneFill: typeof snapshot.showZoneFill === "boolean" ? snapshot.showZoneFill : s.showZoneFill,
+        })),
+
+      markLedgerReady: (ready) => set({ ledgerReady: ready }),
     }),
     {
       name: "oft-chart-orders",
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         orders: state.orders,
+        history: state.history,
+        cancelled: state.cancelled,
+        priceAlerts: state.priceAlerts,
         defaultLeverage: state.defaultLeverage,
         pillDisplay: state.pillDisplay,
         showZoneFill: state.showZoneFill,
       }),
+      migrate: (persisted) => {
+        const saved = (persisted ?? {}) as Partial<ChartOrderStore>;
+        return {
+          ...saved,
+          history: Array.isArray(saved.history) ? saved.history : [],
+          cancelled: Array.isArray(saved.cancelled) ? saved.cancelled : [],
+          priceAlerts: Array.isArray(saved.priceAlerts) ? saved.priceAlerts : [],
+        };
+      },
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<ChartOrderStore>;
+        return {
+          ...current,
+          ...saved,
+          history: Array.isArray(saved.history) ? saved.history : current.history,
+          cancelled: Array.isArray(saved.cancelled) ? saved.cancelled : current.cancelled,
+          priceAlerts: Array.isArray(saved.priceAlerts) ? saved.priceAlerts : current.priceAlerts,
+        };
+      },
     }
   )
 );

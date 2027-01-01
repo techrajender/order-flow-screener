@@ -81,6 +81,63 @@ export interface ChartOrder {
   leverage: number;
   status: "pending" | "active";
   createdAt: number;
+  updatedAt?: number;
+  filledAt?: number | null;
+  contractSize?: number;
+  margin?: number;
+  placedBid?: number;
+  placedAsk?: number;
+  placedLast?: number;
+}
+
+export type CloseReason = "tp" | "sl" | "manual";
+
+export interface ClosedChartOrder extends Omit<ChartOrder, "status"> {
+  status: "closed";
+  closePrice: number;
+  closeReason: CloseReason;
+  closedAt: number;
+  pnl: number;
+}
+
+export interface CancelledChartOrder extends Omit<ChartOrder, "status"> {
+  status: "cancelled";
+  cancelledAt: number;
+}
+
+export type PriceAlertDirection = "above" | "below";
+
+export interface PriceAlert {
+  id: string;
+  symbol: string;
+  price: number;
+  createdAt: number;
+  triggeredAt: number | null;
+  note?: string;
+  enabled?: boolean;
+  direction?: PriceAlertDirection;
+}
+
+/** Paper-account starting cash used by the positions blotter. */
+export const PAPER_STARTING_BALANCE = 10_000;
+
+export interface PaperAccount {
+  balance: number;
+  equity: number;
+  margin: number;
+  freeMargin: number;
+  marginLevel: number | null;
+  totalPnl: number;
+}
+
+export interface OrderLedgerSnapshot {
+  orders: ChartOrder[];
+  history: ClosedChartOrder[];
+  cancelled: CancelledChartOrder[];
+  priceAlerts: PriceAlert[];
+  defaultLeverage: number;
+  pillDisplay: PillDisplayMode;
+  showZoneFill: boolean;
 }
 
 export interface OrderDraft {
@@ -216,6 +273,69 @@ export function computeOrderMargin(entryPrice: number, qty: number, leverage: nu
   return (entryPrice * units) / Math.max(1, leverage);
 }
 
+/** Bid for a buy exit, ask for a sell exit, falling back to last. */
+export function exitMarkPrice(side: OrderSide, bid: number, ask: number, lastPrice: number): number {
+  if (side === "buy") return bid > 0 ? bid : lastPrice;
+  return ask > 0 ? ask : lastPrice;
+}
+
+/** Close a filled trade at the protective level that was touched. */
+export function protectiveClosePrice(order: Pick<ChartOrder, "tpPrice" | "slPrice">, reason: "tp" | "sl"): number {
+  const price = reason === "tp" ? order.tpPrice : order.slPrice;
+  return price && price > 0 ? price : 0;
+}
+
+export function closeChartOrder(
+  order: ChartOrder,
+  closePrice: number,
+  reason: CloseReason,
+  contractSize = 1,
+  closedAt = Date.now()
+): ClosedChartOrder {
+  return {
+    ...order,
+    status: "closed",
+    closePrice,
+    closeReason: reason,
+    closedAt,
+    pnl: computeOrderPnl(order.side, order.entryPrice, closePrice, order.qty, contractSize),
+  };
+}
+
+export function computePaperAccount(
+  realizedPnl: number,
+  unrealizedPnl: number,
+  margin: number,
+  startingBalance = PAPER_STARTING_BALANCE
+): PaperAccount {
+  const balance = startingBalance + realizedPnl;
+  const equity = balance + unrealizedPnl;
+  const freeMargin = equity - margin;
+  return {
+    balance,
+    equity,
+    margin,
+    freeMargin,
+    marginLevel: margin > 0 ? (equity / margin) * 100 : null,
+    totalPnl: unrealizedPnl,
+  };
+}
+
+/** True when last price crosses a resting price alert in the requested direction. */
+export function priceAlertTriggered(
+  alertPrice: number,
+  lastPrice: number,
+  previousPrice: number,
+  direction?: PriceAlertDirection
+): boolean {
+  if (!(alertPrice > 0) || !(lastPrice > 0) || !(previousPrice > 0)) return false;
+  const crossedUp = previousPrice < alertPrice && lastPrice >= alertPrice;
+  const crossedDown = previousPrice > alertPrice && lastPrice <= alertPrice;
+  if (direction === "above") return crossedUp;
+  if (direction === "below") return crossedDown;
+  return crossedUp || crossedDown;
+}
+
 /** Signed pip distance from `entryPrice` to `targetPrice`. */
 export function priceToPips(targetPrice: number, entryPrice: number, pipSize: number): number {
   if (!(pipSize > 0)) return 0;
@@ -268,6 +388,31 @@ export function formatOrderQty(qty: number): string {
   if (!Number.isFinite(qty) || qty <= 0) return "0";
   const text = qty.toFixed(qtyDecimals(qty));
   return text.replace(/\.?0+$/, "");
+}
+
+/** Volume shown in the positions blotter, always two decimals like 0.50. */
+export function formatBlotterVolume(qty: number): string {
+  if (!Number.isFinite(qty) || qty <= 0) return "0.00";
+  return qty.toFixed(2);
+}
+
+export function formatBlotterMoney(value: number): string {
+  if (!Number.isFinite(value)) return "$0.00";
+  const abs = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return value < 0 ? `-$${abs}` : `$${abs}`;
+}
+
+export function formatBlotterPnl(value: number): string {
+  if (!Number.isFinite(value)) return "$0.00";
+  const abs = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (value < 0) return `-$${abs}`;
+  if (value > 0) return `+$${abs}`;
+  return `$${abs}`;
+}
+
+export function formatMarginLevel(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return `${Math.round(value).toLocaleString("en-US")}%`;
 }
 
 export function formatOrderUsd(value: number, signed = false): string {

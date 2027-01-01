@@ -1,6 +1,7 @@
 import {
   computeOrderMargin,
   computeOrderPnl,
+  computePaperAccount,
   computeOrderRiskReward,
   computePipValue,
   convertPriceToTargetInput,
@@ -16,6 +17,7 @@ import {
   orderExitHit,
   orderUnits,
   pendingOrderTriggered,
+  priceAlertTriggered,
   priceToPips,
   resolvePendingOrderType,
 } from "@/lib/engine/chartOrders";
@@ -484,6 +486,7 @@ describe("chartOrderStore", () => {
 
     store.syncMarketOrders("BTCUSDT", 50100, 50101, 50100);
     expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
+    expect(useChartOrderStore.getState().history.find((order) => order.id === placed?.id)?.closeReason).toBe("tp");
   });
 
   it("fills a pending order, then closes it when SL is hit", () => {
@@ -505,5 +508,59 @@ describe("chartOrderStore", () => {
 
     store.syncMarketOrders("BTCUSDT", 49800, 49801, 49800);
     expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
+    expect(useChartOrderStore.getState().history.find((order) => order.id === placed?.id)?.closeReason).toBe("sl");
+  });
+
+  it("records a manual close in history and updates the paper account", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.clearHistory();
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.5, tpslEnabled: true, tpPrice: 51000, slPrice: 49000 }, 50000, 0.1);
+    const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    expect(placed?.status).toBe("active");
+
+    store.closeOrder(placed!.id, 49980, "manual", 1);
+    const closed = useChartOrderStore.getState().history.find((order) => order.id === placed?.id);
+    expect(closed?.closePrice).toBe(49980);
+    expect(closed?.pnl).toBeCloseTo(-10, 5);
+
+    const account = computePaperAccount(closed?.pnl ?? 0, 0, 0);
+    expect(account.balance).toBeCloseTo(9990, 5);
+    expect(account.equity).toBeCloseTo(9990, 5);
+    expect(priceAlertTriggered(50000, 50010, 49990)).toBe(true);
+    expect(priceAlertTriggered(50000, 49980, 49990)).toBe(false);
+  });
+
+  it("edits a pending order inline and only TP/SL on an open trade", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft(
+      "BTCUSDT",
+      { kind: "pending", side: "buy", entryPrice: 49200, qty: 0.1, tpslEnabled: true, tpPrice: 49600, slPrice: 49000 },
+      50000,
+      0.1
+    );
+    const pending = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    store.updatePlacedOrder(pending!.id, { qty: 0.25, entryPrice: 49150, tpPrice: 49700, slPrice: null }, 50000, 0.1);
+    const edited = useChartOrderStore.getState().orders.find((order) => order.id === pending?.id);
+    expect(edited?.qty).toBe(0.25);
+    expect(edited?.entryPrice).toBe(49150);
+    expect(edited?.tpPrice).toBe(49700);
+    expect(edited?.slPrice).toBeNull();
+    expect(edited?.orderTypeLabel).toBe("Buy Limit");
+
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.1, tpslEnabled: true, tpPrice: 51000, slPrice: 49000 }, 50000, 0.1);
+    const live = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    store.updatePlacedOrder(live!.id, { qty: 2, entryPrice: 1, tpPrice: 52000, slPrice: 48000 }, 50000, 0.1);
+    const filled = useChartOrderStore.getState().orders.find((order) => order.id === live?.id);
+    expect(filled?.qty).toBe(0.1);
+    expect(filled?.entryPrice).toBe(live?.entryPrice);
+    expect(filled?.tpPrice).toBe(52000);
+    expect(filled?.slPrice).toBe(48000);
   });
 });

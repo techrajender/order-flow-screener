@@ -1,0 +1,463 @@
+.positions-blotter {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.positions-blotter.is-collapsed {
+  height: auto;
+}
+
+.positions-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--glass-line);
+  flex: none;
+}
+
+.positions-tablist {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.positions-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.positions-tab:hover {
+  color: var(--text-secondary);
+}
+
+.positions-tab.is-active {
+  color: var(--text-primary);
+  border-bottom-color: #4c8dff;
+}
+
+.positions-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #4c8dff;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.positions-tab-actions,
+.positions-row-actions,
+.positions-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.positions-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.positions-icon-btn:hover:not(:disabled) {
+  background: var(--glass-fill-hover);
+  color: var(--text-primary);
+}
+
+.positions-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.positions-chevron {
+  display: inline-grid;
+  place-items: center;
+}
+
+.positions-menu {
+  position: relative;
+}
+
+.positions-menu-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  min-width: 132px;
+  padding: 4px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-panel-alt);
+  box-shadow: 0 10px 28px var(--shadow);
+}
+
+.positions-menu-pop button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.positions-menu-pop button:hover {
+  background: var(--glass-fill-hover);
+  color: var(--text-primary);
+}
+
+.positions-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.positions-table-wrap {
+  min-width: 0;
+}
+
+.positions-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.positions-table th,
+.positions-table td {
+  padding: 7px 12px;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.positions-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.positions-table td {
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-muted);
+  font-family: var(--font-mono);
+}
+
+.positions-table tbody tr {
+  cursor: pointer;
+}
+
+.positions-table tbody tr:hover,
+.positions-table tbody tr.is-selected {
+  background: var(--glass-fill);
+}
+
+.positions-table .is-buy {
+  color: var(--buy);
+  font-weight: 600;
+}
+
+.positions-table .is-sell {
+  color: var(--sell);
+  font-weight: 600;
+}
+
+.positions-symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-weight: 500;
+}
+
+.positions-empty {
+  padding: 28px 12px !important;
+  color: var(--text-muted) !important;
+  font-family: var(--font-ui) !important;
+  text-align: center !important;
+  cursor: default;
+}
+
+.positions-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-top: 1px solid var(--glass-line);
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.positions-account {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.positions-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.positions-stat strong {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.positions-stat strong.is-buy,
+.positions-total.is-buy strong {
+  color: var(--buy);
+}
+
+.positions-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.positions-total strong {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.positions-total.is-sell strong {
+  color: var(--sell);
+}
+
+.positions-close-all {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.positions-close-all:hover:not(:disabled) {
+  background: var(--glass-fill-hover);
+  color: var(--text-primary);
+}
+
+.positions-close-all:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.positions-alerts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.positions-alert-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.positions-inline-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.positions-inline,
+.positions-alert-form input {
+  width: 108px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.positions-inline {
+  border-color: #4c8dff;
+  background: color-mix(in srgb, #4c8dff, transparent 86%);
+  box-shadow: 0 0 0 1px #4c8dff;
+  color: var(--text-primary);
+}
+
+.positions-table tbody tr.is-editing {
+  background: color-mix(in srgb, #4c8dff, transparent 92%);
+}
+
+.positions-tick,
+.positions-cross {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.positions-tick {
+  color: var(--buy);
+}
+
+.positions-cross {
+  color: var(--sell);
+}
+
+.positions-tick:hover,
+.positions-cross:hover {
+  background: var(--glass-fill-hover);
+}
+
+.positions-alert-form input[aria-label="Alert note"] {
+  width: min(280px, 36vw);
+  font-family: var(--font-ui);
+}
+
+.positions-cell-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.positions-cell-btn:hover,
+.positions-cell-btn:focus {
+  color: inherit;
+  text-decoration: none;
+}
+
+.positions-day td {
+  background: var(--bg-panel-alt);
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.positions-alert-hint {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.positions-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-active);
+  cursor: pointer;
+}
+
+.positions-switch span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.positions-switch.is-on {
+  background: color-mix(in srgb, #4c8dff, transparent 55%);
+}
+
+.positions-switch.is-on span {
+  transform: translateX(12px);
+  background: #4c8dff;
+}
+
+.positions-table .is-warn {
+  color: var(--warn);
+}
+
+.positions-alert-form button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-sm);
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .positions-footer,
+  .positions-account {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+}

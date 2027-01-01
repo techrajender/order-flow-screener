@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect } from "react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
 import { useChartOrderExecution } from "@/hooks/useChartOrderExecution";
+import { useChartOrderDb } from "@/hooks/useChartOrderDb";
 import { useAlertStore } from "@/lib/store/alertStore";
 import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
@@ -34,6 +35,7 @@ import VenuesPanel from "@/components/VenuesPanel";
 import GlobalTooltip from "@/components/GlobalTooltip";
 import HoverHint from "@/components/HoverHint";
 import StatusBar from "@/components/StatusBar";
+import PositionsPanel from "@/components/PositionsPanel";
 import BugReportDialog from "@/components/BugReportDialog";
 import { Icon } from "@/components/ui/Icons";
 import type { PanelVisibility } from "@/lib/types/market";
@@ -68,6 +70,7 @@ export default function Terminal() {
 function SessionTerminal() {
   useMarketData();
   useAlerts();
+  useChartOrderDb();
   useChartOrderExecution();
 
   const panels = useUIStore((s) => s.panels);
@@ -226,6 +229,8 @@ function SessionTerminal() {
         )}
       </div>
       )}
+
+      {view !== "surfaces" && <PositionsPanel />}
 
       <StatusBar />
       <AlertToasts />

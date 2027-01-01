@@ -63,7 +63,7 @@ const DISPLAY_MODES: readonly { value: PillDisplayMode; label: string }[] = [
  * Dedicated side order-planning panel (Exness / TradingView style).
  * Docked beside the Candlestick chart view so users can drag Entry / TP / SL
  * lines directly on the canvas or type values here. All orders are simulated
- * locally (paper) and persisted in localStorage.
+ * locally (paper) and persisted in SQLite by default, or Postgres when ORDERS_DB=postgres.
  */
 export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const symbol = useSessionStore((s) => s.symbol);
@@ -94,6 +94,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const resetDraft = useChartOrderStore((s) => s.resetDraft);
   const placeDraft = useChartOrderStore((s) => s.placeDraft);
   const removeOrder = useChartOrderStore((s) => s.removeOrder);
+  const closeOrder = useChartOrderStore((s) => s.closeOrder);
   const clearSymbolOrders = useChartOrderStore((s) => s.clearSymbolOrders);
   const selectOrder = useChartOrderStore((s) => s.selectOrder);
 
@@ -566,7 +567,11 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                       aria-label={`Cancel ${ord.orderTypeLabel}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        removeOrder(ord.id);
+                        if (ord.status === "active") {
+                          closeOrder(ord.id, exitQuote, "manual", contractSize);
+                        } else {
+                          removeOrder(ord.id);
+                        }
                       }}
                     >
                       <Icon.Close />

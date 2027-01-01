@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "jest"
+    "test": "jest",
+    "db:migrate": "node scripts/migrate-orders.mjs"
   },
   "dependencies": {
     "@siebly/htx-api": "1.0.8",
@@ -23,6 +24,7 @@
     "lucide-react": "1.59.0",
     "next": "16.4.6",
     "okx-api": "3.2.10",
+    "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-grid-layout": "2.3.0",
@@ -33,6 +35,7 @@
     "@tailwindcss/turbopack": "^4",
     "@types/jest": "^30.0.0",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
