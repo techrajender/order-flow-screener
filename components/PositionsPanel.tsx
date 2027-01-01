@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AssetLogo } from "@/components/AssetLogo";
 import { Icon } from "@/components/ui/Icons";
 import { displaySymbol } from "@/lib/config/stocks";
@@ -20,7 +20,8 @@ import {
   type ClosedChartOrder,
   type PriceAlert,
 } from "@/lib/engine/chartOrders";
-import { formatPriceValue, priceDecimals } from "@/lib/format";
+import { formatDuration, formatPriceValue, priceDecimals } from "@/lib/format";
+import { useNow } from "@/hooks/useNow";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import type { MarketType } from "@/lib/types/market";
 import { refreshOrderLedger } from "@/hooks/useChartOrderDb";
@@ -193,6 +194,8 @@ export default function PositionsPanel({
               <span className="is-pending"><b>{pending.length}</b> Pending</span>
               <span className="is-history"><b>{history.length}</b> History</span>
               <span className="is-alert"><b>{watchingAlerts}</b> Alerts</span>
+            </span>
+            <span className="positions-bar-stats positions-bar-pnl">
               <span className={marks.totalPnl < 0 ? "is-sell" : marks.totalPnl > 0 ? "is-buy" : "is-flat"}>
                 P/L <b>{formatBlotterPnl(marks.totalPnl)}</b>
               </span>
@@ -353,7 +356,7 @@ export default function PositionsPanel({
         </div>
       </div>
 
-      <div className="positions-body">
+      <div className="positions-body" key={tab}>
           {tab === "positions" && (
             <PositionTable
               rows={positions}
@@ -467,6 +470,43 @@ type OrderPatch = { qty?: number; entryPrice?: number; tpPrice?: number | null; 
 
 type EditField = "qty" | "entry" | "tp" | "sl";
 
+/** Rows each blotter list renders at first, and adds each time the user scrolls near the end. */
+const PAGE_SIZE = 20;
+
+/** Sits under a list and asks for the next page when it scrolls into view. */
+function LazyRows({
+  limit,
+  total,
+  onLimit,
+}: {
+  limit: number;
+  total: number;
+  onLimit: React.Dispatch<React.SetStateAction<number>>;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const hasMore = limit < total;
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onLimit((current) => current + PAGE_SIZE);
+      },
+      { root: node.closest(".positions-body"), rootMargin: "0px 0px 60px 0px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+    // `limit` re-arms the observer when a page leaves the marker still in view.
+  }, [hasMore, limit, onLimit]);
+
+  if (total <= PAGE_SIZE) return null;
+  return (
+    <div className="positions-more" ref={ref}>
+      {hasMore ? `Showing ${limit} of ${total} · scroll for more` : `All ${total} shown`}
+    </div>
+  );
+}
+
 function priceDraft(price: number | null, decimals: number): string {
   return price && price > 0 ? formatPriceValue(price, decimals) : "";
 }
@@ -543,6 +583,7 @@ function PositionTable({
 }) {
   const [editing, setEditing] = useState<{ id: string; field: EditField } | null>(null);
   const [draft, setDraft] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
   const begin = (order: ChartOrder, field: EditField) => {
     setEditing({ id: order.id, field });
@@ -559,7 +600,7 @@ function PositionTable({
   };
   return (
     <div className="positions-table-wrap">
-      <table className="positions-table">
+      <table className="positions-table is-open-positions">
         <thead>
           <tr>
             <th>Symbol</th>
@@ -569,6 +610,8 @@ function PositionTable({
             <th>Current Price</th>
             <th>T/P</th>
             <th>S/L</th>
+            <th>Entry time</th>
+            <th>Exit time</th>
             <th>Points</th>
             <th>P/L, USD</th>
             <th aria-label="Actions" />
@@ -577,12 +620,12 @@ function PositionTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={10} className="positions-empty">
+              <td colSpan={12} className="positions-empty">
                 {empty}
               </td>
             </tr>
           )}
-          {rows.map((order) => {
+          {rows.slice(0, limit).map((order) => {
             const quote = liveQuote(order.symbol, sessionSymbol, bid, ask, last);
             const current = quote ? exitMarkPrice(order.side, quote.bid, quote.ask, quote.last) : 0;
             const size = contractSizeFor(order.symbol, marketType);
@@ -622,6 +665,10 @@ function PositionTable({
                     </button>
                   )}
                 </td>
+                <td title={formatTradeTime(openTime(order))}>{formatEntryTime(openTime(order))}</td>
+                <td>
+                  <RunningTime since={openTime(order)} />
+                </td>
                 <td className={points === null ? "" : points < 0 ? "is-sell" : points > 0 ? "is-buy" : ""} title="Price points gained or lost">
                   {points === null ? "—" : formatTradePoints(points, decimals)}
                 </td>
@@ -660,6 +707,7 @@ function PositionTable({
           })}
         </tbody>
       </table>
+      <LazyRows limit={limit} total={rows.length} onLimit={setLimit} />
     </div>
   );
 }
@@ -683,6 +731,7 @@ function PendingTable({
 }) {
   const [editing, setEditing] = useState<{ id: string; field: EditField } | null>(null);
   const [draft, setDraft] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
   const begin = (order: ChartOrder, field: EditField) => {
     setEditing({ id: order.id, field });
@@ -741,7 +790,7 @@ function PendingTable({
               </td>
             </tr>
           )}
-          {rows.map((order) => (
+          {rows.slice(0, limit).map((order) => (
             <tr
               key={order.id}
               className={`${selectedOrderId === order.id ? "is-selected" : ""} ${editing?.id === order.id ? "is-editing" : ""}`}
@@ -820,6 +869,7 @@ function PendingTable({
           ))}
         </tbody>
       </table>
+      <LazyRows limit={limit} total={rows.length} onLimit={setLimit} />
     </div>
   );
 }
@@ -865,8 +915,36 @@ function formatTradePoints(points: number, decimals: number) {
   return `${sign}${formatPriceValue(Math.abs(points), decimals)}`;
 }
 
-function openTime(order: ClosedChartOrder) {
+/** When the trade actually started: the fill for pending orders, otherwise placement. */
+function openTime(order: ChartOrder | ClosedChartOrder) {
   return order.filledAt && order.filledAt > 0 ? order.filledAt : order.createdAt;
+}
+
+/** Date and time without the year, so the open-positions row stays compact. */
+function formatEntryTime(timestamp: number) {
+  return new Date(timestamp).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+function formatRunningFor(ms: number) {
+  const hours = Math.floor(ms / 3_600_000);
+  return hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : formatDuration(ms);
+}
+
+/** Exit-time cell of an open trade: still running, with the time since entry. Ticks on its own each second. */
+function RunningTime({ since }: { since: number }) {
+  const now = useNow(1000);
+  return (
+    <span className="positions-running" title="Still open. Time since entry.">
+      Running {now > 0 ? <b>{formatRunningFor(now - since)}</b> : null}
+    </span>
+  );
 }
 
 function closeOutcome(order: ClosedChartOrder): { target: boolean; stop: boolean; manual: boolean } {
@@ -882,12 +960,21 @@ function HitCell({ hit, label, tone }: { hit: boolean; label: string; tone: "buy
 }
 
 function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; empty: string; decimals: number }) {
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const groups = new Map<string, ClosedChartOrder[]>();
   for (const order of rows) {
     const label = historyDayLabel(order.closedAt);
     const bucket = groups.get(label) ?? [];
     bucket.push(order);
     groups.set(label, bucket);
+  }
+  // Day totals cover every trade of the day; only the rows under them load page by page.
+  const visibleGroups: { label: string; trades: ClosedChartOrder[]; visible: ClosedChartOrder[] }[] = [];
+  let room = limit;
+  for (const [label, trades] of groups) {
+    if (room <= 0) break;
+    visibleGroups.push({ label, trades, visible: trades.slice(0, room) });
+    room -= trades.length;
   }
   const targetHits = rows.filter((order) => order.closeReason === "tp").length;
   const stopHits = rows.filter((order) => order.closeReason === "sl").length;
@@ -918,6 +1005,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
             <th>Position</th>
             <th>Open time</th>
             <th>Close time</th>
+            <th>Duration</th>
             <th>Target hit</th>
             <th>SL hit</th>
             <th>Manual</th>
@@ -928,12 +1016,12 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={15} className="positions-empty">
+              <td colSpan={16} className="positions-empty">
                 {empty}
               </td>
             </tr>
           )}
-          {[...groups.entries()].map(([label, trades]) => {
+          {visibleGroups.map(({ label, trades, visible }) => {
             const total = trades.reduce((sum, trade) => sum + trade.pnl, 0);
             const points = trades.reduce((sum, trade) => sum + tradePoints(trade), 0);
             const targets = trades.filter((trade) => trade.closeReason === "tp").length;
@@ -941,7 +1029,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
             return (
               <React.Fragment key={label}>
                 <tr className="positions-day">
-                  <td colSpan={13}>
+                  <td colSpan={14}>
                     {label} · {trades.length} {trades.length === 1 ? "trade" : "trades"}
                     {" · "}
                     {targets} target · {stops} SL
@@ -949,7 +1037,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
                   <td className={points < 0 ? "is-sell" : points > 0 ? "is-buy" : ""}>{formatTradePoints(points, decimals)}</td>
                   <td className={total < 0 ? "is-sell" : total > 0 ? "is-buy" : ""}>{formatBlotterPnl(total)}</td>
                 </tr>
-                {trades.map((order) => {
+                {visible.map((order) => {
                   const outcome = closeOutcome(order);
                   const points = tradePoints(order);
                   return (
@@ -969,6 +1057,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
                       <td>{order.id.slice(-8)}</td>
                       <td title="Time the position opened">{formatTradeTime(openTime(order))}</td>
                       <td title="Time the position closed">{formatTradeTime(order.closedAt)}</td>
+                      <td title="How long the trade was open">{formatRunningFor(order.closedAt - openTime(order))}</td>
                       <HitCell hit={outcome.target} label="Hit" tone="buy" />
                       <HitCell hit={outcome.stop} label="Hit" tone="sell" />
                       <HitCell hit={outcome.manual} label="Closed" tone="manual" />
@@ -984,6 +1073,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
           })}
         </tbody>
       </table>
+      <LazyRows limit={limit} total={rows.length} onLimit={setLimit} />
     </div>
   );
 }
@@ -1013,6 +1103,7 @@ function AlertsTable({
   onToggle: (id: string, enabled: boolean) => void;
   onRemove: (id: string) => void;
 }) {
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const direction = lastPrice > 0 && Number(alertPrice) > 0 && Number(alertPrice) < lastPrice ? "below" : "above";
   return (
     <div className="positions-alerts">
@@ -1065,7 +1156,7 @@ function AlertsTable({
                 </td>
               </tr>
             )}
-            {priceAlerts.map((alert) => {
+            {priceAlerts.slice(0, limit).map((alert) => {
               const side = alert.direction ?? "above";
               return (
                 <tr key={alert.id}>
@@ -1105,6 +1196,7 @@ function AlertsTable({
             })}
           </tbody>
         </table>
+        <LazyRows limit={limit} total={priceAlerts.length} onLimit={setLimit} />
       </div>
     </div>
   );

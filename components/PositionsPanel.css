@@ -22,6 +22,7 @@
 .positions-blotter.is-collapsed {
   flex-direction: row;
   align-items: center;
+  gap: var(--gap);
   height: auto;
   overflow: visible;
   background: transparent;
@@ -29,69 +30,59 @@
   box-shadow: none;
 }
 
+/* Collapsed-bar figures: coloured text only, with the number as the headline. */
 .positions-bar-stats {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 16px;
+  height: 30px; /* Room for the large digits inside the clipped list. */
 }
 
-.positions-bar-stats span {
+.positions-bar-pnl {
+  flex: none;
+}
+
+.positions-bar-stats > span {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .positions-bar-stats b {
   font-family: var(--font-mono);
+  font-size: 17px;
   font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
-.positions-bar-stats .is-open {
+.positions-bar-stats .is-open,
+.positions-bar-stats .is-buy {
   color: var(--buy);
-  background: var(--buy-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--buy) 22%, transparent);
 }
 
 .positions-bar-stats .is-pending {
   color: #4c8dff;
-  background: color-mix(in srgb, #4c8dff 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #4c8dff 24%, transparent);
 }
 
 .positions-bar-stats .is-history {
   color: var(--vwap);
-  background: color-mix(in srgb, var(--vwap) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vwap) 24%, transparent);
 }
 
 .positions-bar-stats .is-alert {
   color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 24%, transparent);
-}
-
-.positions-bar-stats .is-buy {
-  color: var(--buy);
-  background: var(--buy-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--buy) 22%, transparent);
 }
 
 .positions-bar-stats .is-sell {
   color: var(--sell);
-  background: var(--sell-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sell) 22%, transparent);
 }
 
 .positions-bar-stats .is-flat {
   color: var(--text-secondary);
-  background: var(--glass-fill);
-  box-shadow: inset 0 0 0 1px var(--glass-line);
 }
 
 .positions-blotter.is-maximized {
@@ -104,7 +95,6 @@
   box-shadow: 0 18px 50px -20px var(--shadow);
 }
 
-.positions-blotter .positions-body,
 .positions-blotter .positions-tabs,
 .positions-blotter .positions-footer {
   overflow: hidden;
@@ -309,6 +299,40 @@
 
 .positions-table .is-sell {
   color: var(--sell);
+  font-weight: 600;
+}
+
+.positions-table.is-open-positions th,
+.positions-table.is-open-positions td {
+  padding-inline: 8px;
+}
+
+/* Edit and close stay reachable when the row is wider than the panel. */
+.positions-table.is-open-positions th:last-child,
+.positions-table.is-open-positions tr:not(:has(.positions-empty)) > td:last-child {
+  position: sticky;
+  right: 0;
+  background: var(--bg-panel);
+}
+
+.positions-table.is-open-positions th:last-child {
+  z-index: 2;
+}
+
+.positions-more {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  padding: 8px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.positions-running {
+  color: #4c8dff;
+}
+
+.positions-running b {
   font-weight: 600;
 }
 

@@ -13,6 +13,28 @@
   --ord-sell: var(--sell);
 }
 
+/* Docked beside the workspace: full height, with the same card look as the other panels. */
+.order-dock {
+  display: flex;
+  flex: none;
+  width: 292px;
+  min-height: 0;
+}
+
+.order-dock > .order-panel {
+  width: 100%;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 18px 40px -22px var(--shadow);
+  overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .order-dock {
+    width: 100%;
+  }
+}
+
 .order-panel-header {
   display: flex;
   align-items: center;

@@ -34,6 +34,7 @@ import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import SplitCandlestickPane from "./SplitCandlestickPane";
 import ChartPaneBadge from "./ChartPaneBadge";
 import { usePaneCandles } from "@/hooks/usePaneCandles";
+import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import {
   MAX_CHART_PANES,
   countLeaves,
@@ -190,11 +191,6 @@ function volumeHeat(ink: string, t: number): string {
 function containsLeaf(node: ChartLayoutNode, leafId: string): boolean {
   if (node.type === "leaf") return node.id === leafId;
   return containsLeaf(node.first, leafId) || containsLeaf(node.second, leafId);
-}
-
-function hasCandleLeaf(node: ChartLayoutNode): boolean {
-  if (node.type === "leaf") return node.view === "candle";
-  return hasCandleLeaf(node.first) || hasCandleLeaf(node.second);
 }
 
 interface PaneActions {
@@ -412,10 +408,7 @@ export default function FootprintChart() {
   const toggleOrderPanel = useChartOrderStore((s) => s.togglePanel);
 
   const paneCount = useMemo(() => countLeaves(chartLayout), [chartLayout]);
-  const showOrderToggle = useMemo(
-    () => (paneCount === 1 ? cellView === "candle" : hasCandleLeaf(chartLayout)),
-    [paneCount, cellView, chartLayout]
-  );
+  const { available: showOrderToggle, inline: showInlineOrderPanel } = useOrderPanelPlacement();
   const primaryLeafId = useMemo(() => {
     const first = (n: ChartLayoutNode): string => (n.type === "leaf" ? n.id : first(n.first));
     return first(chartLayout);
@@ -672,7 +665,7 @@ export default function FootprintChart() {
             onRegisterPrimaryActions={handleRegisterPrimaryActions}
           />
         </div>
-        {showOrderToggle && orderPanelOpen && (
+        {showInlineOrderPanel && (
           <ChartOrderPanel onClose={() => setOrderPanelOpen(false)} />
         )}
       </div>

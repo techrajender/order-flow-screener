@@ -5,7 +5,10 @@ import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
 import { useChartOrderExecution } from "@/hooks/useChartOrderExecution";
 import { useChartOrderDb } from "@/hooks/useChartOrderDb";
+import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
+import { useChartOrderStore } from "@/lib/store/chartOrderStore";
+import ChartOrderPanel from "@/components/ChartOrderPanel";
 import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
 import { MarketSessionProvider, useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
@@ -130,6 +133,8 @@ function SessionTerminal() {
 
   const layoutMode = useLayoutStore((s) => s.mode);
   const view = useUIStore((s) => s.view);
+  const { docked: orderPanelDocked } = useOrderPanelPlacement();
+  const setOrderPanelOpen = useChartOrderStore((s) => s.setPanelOpen);
 
   useLayoutEffect(() => {
     applyTheme(theme);
@@ -265,6 +270,12 @@ function SessionTerminal() {
           {studiesDock}
           {blotter}
         </div>
+
+        {orderPanelDocked && (
+          <div className="order-dock">
+            <ChartOrderPanel onClose={() => setOrderPanelOpen(false)} />
+          </div>
+        )}
 
         {showSidebar && (
           <aside className="sidebar" style={{ width: sidebarWidth }} ref={sidebarRef}>

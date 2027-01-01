@@ -1186,7 +1186,7 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .panel-value.tone-accent { color: var(--text-primary) !important; }
 
 /* ─── Collapsible studies dock ─── */
-.studies-dock.is-collapsed { height: auto !important; }
+.studies-dock.is-collapsed { align-items: center; flex-wrap: nowrap; height: auto !important; }
 .studies-swap {
   position: absolute; z-index: 6; top: calc(var(--gap) / -2 - 8px); right: 10px;
   display: inline-grid; place-items: center; width: 22px; height: 16px; padding: 0;
