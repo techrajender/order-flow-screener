@@ -9,6 +9,10 @@ import {
   flipDraftTargets,
   getOrderTypeLabel,
   orderExitHit,
+  orderLevelsError,
+  orderQuantityError,
+  orderTicketError,
+  orderTriggerError,
   pendingOrderTriggered,
   priceAlertTriggered,
   protectiveClosePrice,
@@ -175,7 +179,19 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         const rawEntry = effectiveEntryPrice(draft, bid, ask, lastPrice);
         // Market fills keep the live current price. Pending triggers still snap to the order step.
         const entry = draft.kind === "market" ? rawEntry : roundOrderPrice(rawEntry, tickSize);
-        if (!(entry > 0) || !(draft.qty > 0)) return null;
+        if (
+          orderTicketError({
+            side: draft.side,
+            kind: draft.kind,
+            entryPrice: entry,
+            qty: draft.qty,
+            tpPrice: draft.tpPrice,
+            slPrice: draft.slPrice,
+            tpslEnabled: draft.tpslEnabled,
+          })
+        ) {
+          return null;
+        }
         const now = Date.now();
         const order: ChartOrder = {
           id: makeOrderId(),
@@ -232,8 +248,17 @@ export const useChartOrderStore = create<ChartOrderStore>()(
               next.slPrice = rounded;
               next.tpslEnabled = true;
             }
+            const entry = next.kind === "pending" ? next.entryPrice : refPrice;
+            if (orderLevelsError(next.side, entry, next.tpPrice, next.slPrice)) return s;
             return { drafts: { ...s.drafts, [symbol]: next }, selectedOrderId: "draft" };
           }
+          const current = s.orders.find((ord) => ord.id === orderId);
+          if (!current) return s;
+          const nextEntry = kind === "entry" ? rounded : current.entryPrice;
+          const nextTp = kind === "tp" ? rounded : current.tpPrice;
+          const nextSl = kind === "sl" ? rounded : current.slPrice;
+          if (kind === "entry" && orderTriggerError(rounded)) return s;
+          if (orderLevelsError(current.side, nextEntry, nextTp, nextSl)) return s;
           return {
             orders: s.orders.map((ord) => {
               if (ord.id !== orderId) return ord;
@@ -296,8 +321,12 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             if (ord.id !== orderId) return ord;
             const next = { ...ord, updatedAt: Date.now() };
             if (ord.status === "pending") {
-              if (patch.qty && patch.qty > 0) next.qty = patch.qty;
-              if (patch.entryPrice && patch.entryPrice > 0) {
+              if (patch.qty !== undefined) {
+                if (orderQuantityError(patch.qty)) return ord;
+                next.qty = patch.qty;
+              }
+              if (patch.entryPrice !== undefined) {
+                if (orderTriggerError(patch.entryPrice)) return ord;
                 next.entryPrice = roundOrderPrice(patch.entryPrice, tickSize);
                 next.orderTypeLabel = getOrderTypeLabel("pending", ord.side, next.entryPrice, refPrice);
               }
@@ -308,6 +337,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             if (patch.slPrice !== undefined) {
               next.slPrice = patch.slPrice && patch.slPrice > 0 ? roundOrderPrice(patch.slPrice, tickSize) : null;
             }
+            if (orderLevelsError(next.side, next.entryPrice, next.tpPrice, next.slPrice)) return ord;
             next.margin = computeOrderMargin(next.entryPrice, next.qty, next.leverage, contractSize);
             return next;
           }),

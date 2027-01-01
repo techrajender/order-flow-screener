@@ -11,11 +11,17 @@ import {
   effectiveEntryPrice,
   flipDraftTargets,
   formatOrderPillPnl,
+  formatOrderPriceInput,
   getContractSize,
   getOrderPriceStep,
   getPipSize,
   orderExitHit,
   parseBlotterPrice,
+  orderQuantityError,
+  orderTicketError,
+  orderTriggerError,
+  stopLossError,
+  takeProfitError,
   orderUnits,
   pendingOrderTriggered,
   priceAlertTriggered,
@@ -102,6 +108,34 @@ describe("chartOrders math", () => {
     expect(
       orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49350, 49351, 49350, { high: 49400, low: 49190, openTime: 1 }, 0)
     ).toBe("sl");
+  });
+
+  it("rejects a zero quantity, a zero trigger, and take profit or stop loss on the wrong side", () => {
+    expect(orderQuantityError(0)).toBe("Quantity must be greater than 0");
+    expect(orderQuantityError(0.01)).toBeNull();
+    expect(orderTriggerError(0)).toBe("Trigger price must be greater than 0");
+    expect(takeProfitError("buy", 50000, 49900)).toBe("Buy take profit must be above the entry price");
+    expect(takeProfitError("sell", 50000, 50100)).toBe("Sell take profit must be below the entry price");
+    expect(stopLossError("buy", 50000, 50100)).toBe("Buy stop loss must be below the entry price");
+    expect(stopLossError("sell", 50000, 49900)).toBe("Sell stop loss must be above the entry price");
+    expect(takeProfitError("buy", 50000, null)).toBeNull();
+    expect(
+      orderTicketError({
+        side: "buy",
+        kind: "pending",
+        entryPrice: 49000,
+        qty: 0.01,
+        tpPrice: 50000,
+        slPrice: 48000,
+        tpslEnabled: true,
+      })
+    ).toBeNull();
+  });
+
+  it("pads a whole trigger, take profit, or stop loss with two decimals", () => {
+    expect(formatOrderPriceInput(49600, 1)).toBe("49600.00");
+    expect(formatOrderPriceInput(49600, 2)).toBe("49600.00");
+    expect(formatOrderPriceInput(1.23456, 5)).toBe("1.23456");
   });
 
   it("keeps grouped blotter prices when saving take profit or stop loss", () => {

@@ -31,7 +31,8 @@ starts around the live price.
    instruments use the quantity directly.
 4. For a pending order, set the trigger as a **Price** or as **Pips away** from
    the market. The window labels the result as Buy Limit, Buy Stop, Sell Limit
-   or Sell Stop.
+   or Sell Stop. A whole price such as `49600` is shown as `49600.00` after you
+   leave the field. Take profit and stop loss in price mode use the same format.
 5. **Take Profit / Stop Loss** starts on. The prices stay empty until you type
    them or drag them on the chart. You can enter them as a price, pips, dollars
    or percent. The labels beside the fields can show USD or pips.
@@ -39,6 +40,16 @@ starts around the live price.
 7. Open **More** for risk/reward, margin, leverage (`1` to `100`), pip value,
    contract size, and volume in units and USD.
 8. Click **Place**.
+
+Place stays disabled until the ticket is valid:
+
+- Quantity must be greater than 0.
+- A pending trigger price must be greater than 0.
+- A buy take profit must be above the entry price, and a buy stop loss must be below it.
+- A sell take profit must be below the entry price, and a sell stop loss must be above it.
+- An empty take profit or stop loss is allowed.
+
+The same checks apply when you drop a line on the chart and when you edit quantity, trigger, take profit or stop loss in Positions. An invalid drop leaves the previous price. An invalid edit stays open and shows the reason.
 
 A market order fills at the current last price. A pending order waits at its
 trigger price.

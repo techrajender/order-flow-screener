@@ -418,6 +418,13 @@ export function formatBlotterVolume(qty: number): string {
   return qty.toFixed(2);
 }
 
+/** Order-window price text. A whole number such as 49600 becomes 49600.00. */
+export function formatOrderPriceInput(price: number, decimals: number): string {
+  if (!Number.isFinite(price)) return "";
+  const places = Math.max(2, Number.isFinite(decimals) ? Math.trunc(decimals) : 2);
+  return price.toFixed(places);
+}
+
 export function formatBlotterMoney(value: number): string {
   if (!Number.isFinite(value)) return "$0.00";
   const abs = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -435,6 +442,62 @@ export function formatBlotterPnl(value: number): string {
 export function formatMarginLevel(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
   return `${Math.round(value).toLocaleString("en-US")}%`;
+}
+
+export function orderQuantityError(qty: number): string | null {
+  if (!Number.isFinite(qty) || !(qty > 0)) return "Quantity must be greater than 0";
+  return null;
+}
+
+export function orderTriggerError(price: number): string | null {
+  if (!Number.isFinite(price) || !(price > 0)) return "Trigger price must be greater than 0";
+  return null;
+}
+
+/** Empty take profit is allowed. A set price must sit on the profit side of entry. */
+export function takeProfitError(side: OrderSide, entryPrice: number, tpPrice: number | null | undefined): string | null {
+  if (tpPrice == null || tpPrice === 0) return null;
+  if (!Number.isFinite(tpPrice) || !(tpPrice > 0)) return "Take profit must be greater than 0";
+  if (!(entryPrice > 0)) return null;
+  if (side === "buy" && !(tpPrice > entryPrice)) return "Buy take profit must be above the entry price";
+  if (side === "sell" && !(tpPrice < entryPrice)) return "Sell take profit must be below the entry price";
+  return null;
+}
+
+/** Empty stop loss is allowed. A set price must sit on the loss side of entry. */
+export function stopLossError(side: OrderSide, entryPrice: number, slPrice: number | null | undefined): string | null {
+  if (slPrice == null || slPrice === 0) return null;
+  if (!Number.isFinite(slPrice) || !(slPrice > 0)) return "Stop loss must be greater than 0";
+  if (!(entryPrice > 0)) return null;
+  if (side === "buy" && !(slPrice < entryPrice)) return "Buy stop loss must be below the entry price";
+  if (side === "sell" && !(slPrice > entryPrice)) return "Sell stop loss must be above the entry price";
+  return null;
+}
+
+export function orderLevelsError(
+  side: OrderSide,
+  entryPrice: number,
+  tpPrice: number | null | undefined,
+  slPrice: number | null | undefined
+): string | null {
+  return takeProfitError(side, entryPrice, tpPrice) ?? stopLossError(side, entryPrice, slPrice);
+}
+
+/** First problem on the order ticket, or null when it can be placed. */
+export function orderTicketError(input: {
+  side: OrderSide;
+  kind: OrderKind;
+  entryPrice: number;
+  qty: number;
+  tpPrice: number | null;
+  slPrice: number | null;
+  tpslEnabled: boolean;
+}): string | null {
+  return (
+    orderQuantityError(input.qty) ??
+    (input.kind === "pending" ? orderTriggerError(input.entryPrice) : input.entryPrice > 0 ? null : "No live price") ??
+    (input.tpslEnabled ? orderLevelsError(input.side, input.entryPrice, input.tpPrice, input.slPrice) : null)
+  );
 }
 
 /**

@@ -416,6 +416,13 @@
   gap: 4px;
 }
 
+.order-field-error {
+  margin: 0;
+  color: var(--sell);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
 .order-submit-btn {
   width: 100%;
   height: 36px;

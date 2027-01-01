@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { displaySymbol } from "@/lib/config/stocks";
 import { formatPriceValue, priceDecimals } from "@/lib/format";
 import { getTickDecimals } from "@/lib/engine/orderFlowEngine";
@@ -13,6 +13,7 @@ import {
   convertPriceToTargetInput,
   convertTargetInputToPrice,
   effectiveEntryPrice,
+  formatOrderPriceInput,
   formatOrderQty,
   formatOrderUsd,
   formatPipValue,
@@ -20,6 +21,11 @@ import {
   getOrderPriceStep,
   getOrderTypeLabel,
   getPipSize,
+  orderQuantityError,
+  orderTicketError,
+  orderTriggerError,
+  stopLossError,
+  takeProfitError,
   ORDER_QTY_SHORTCUTS,
   orderQtyStep,
   orderUnits,
@@ -58,6 +64,47 @@ const DISPLAY_MODES: readonly { value: PillDisplayMode; label: string }[] = [
   { value: "usd", label: "USD" },
   { value: "pips", label: "Pips" },
 ];
+
+function parseOrderPriceText(value: string): number | null {
+  const next = Number(value.trim().replace(/[$,\s]/g, ""));
+  return Number.isFinite(next) ? next : null;
+}
+
+/** Keeps the typed text while focused, then pads a whole price such as 49600 to 49600.00. */
+function OrderPriceInput({
+  id,
+  price,
+  decimals,
+  onPrice,
+}: {
+  id: string;
+  price: number;
+  decimals: number;
+  onPrice: (price: number) => void;
+}) {
+  const formatted = formatOrderPriceInput(price, decimals);
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode="decimal"
+      value={text ?? formatted}
+      onFocus={() => setText(formatted)}
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        const parsed = parseOrderPriceText(next);
+        if (parsed != null && parsed > 0) onPrice(parsed);
+      }}
+      onBlur={() => {
+        const parsed = parseOrderPriceText(text ?? formatted);
+        if (parsed != null && parsed > 0) onPrice(parsed);
+        setText(null);
+      }}
+    />
+  );
+}
 
 /**
  * Dedicated side order-planning panel (Exness / TradingView style).
@@ -110,7 +157,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const contractSize = getContractSize(symbol, marketType);
   const priceStep = getOrderPriceStep(symbol, marketType, tickSize);
   const decimals = Math.max(priceDecimals(tickSize, refPrice), getTickDecimals(pipSize));
-  const pipDecimals = getTickDecimals(pipSize);
+  const priceInputDecimals = Math.max(2, decimals);
 
   // Quick top-of-book imbalance meter matching the SELL/BUY pressure bar.
   const bidDepth = bids.slice(0, 5).reduce((sum, l) => sum + l.size, 0);
@@ -159,11 +206,21 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const notional = entryPrice * units;
   const margin = computeOrderMargin(entryPrice, draft.qty, draft.leverage, contractSize);
   const pipValue = computePipValue(draft.qty, pipSize, contractSize);
+  const qtyError = orderQuantityError(draft.qty);
+  const triggerError = draft.kind === "pending" ? orderTriggerError(draft.entryPrice) : null;
+  const tpError = draft.tpslEnabled ? takeProfitError(draft.side, entryPrice, draft.tpPrice) : null;
+  const slError = draft.tpslEnabled ? stopLossError(draft.side, entryPrice, draft.slPrice) : null;
+  const ticketError = orderTicketError({
+    side: draft.side,
+    kind: draft.kind,
+    entryPrice,
+    qty: draft.qty,
+    tpPrice: draft.tpPrice,
+    slPrice: draft.slPrice,
+    tpslEnabled: draft.tpslEnabled,
+  });
 
-  const triggerValue =
-    draft.triggerMode === "price"
-      ? Number(draft.entryPrice.toFixed(pipDecimals))
-      : Math.abs(distPips);
+  const triggerValue = Math.abs(distPips);
 
   const handleTriggerChange = (val: number) => {
     if (!Number.isFinite(val)) return;
@@ -297,19 +354,29 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
             </div>
             <div className="order-stepper">
               <button type="button" onClick={() => nudgeTrigger(-1)} aria-label="Decrease trigger price">−</button>
-              <input
-                id="ord-trigger-input"
-                type="number"
-                step={draft.triggerMode === "price" ? pipSize : 1}
-                value={triggerValue}
-                onChange={(e) => handleTriggerChange(Number(e.target.value))}
-              />
+              {draft.triggerMode === "price" ? (
+                <OrderPriceInput
+                  id="ord-trigger-input"
+                  price={draft.entryPrice}
+                  decimals={priceInputDecimals}
+                  onPrice={(price) => handleTriggerChange(price)}
+                />
+              ) : (
+                <input
+                  id="ord-trigger-input"
+                  type="number"
+                  step={1}
+                  value={triggerValue}
+                  onChange={(e) => handleTriggerChange(Number(e.target.value))}
+                />
+              )}
               <button type="button" onClick={() => nudgeTrigger(1)} aria-label="Increase trigger price">+</button>
             </div>
             <div className="order-field-meta">
               <span>{draft.triggerMode === "price" ? "Fixed price · drag line" : "Pips from market"}</span>
               <span>{Math.abs(distPips)} pips from market</span>
             </div>
+            {triggerError && <p className="order-field-error">{triggerError}</p>}
           </div>
         )}
 
@@ -345,6 +412,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
               </button>
             ))}
           </div>
+          {qtyError && <p className="order-field-error">{qtyError}</p>}
         </div>
 
         <div className="order-tpsl-card">
@@ -413,15 +481,25 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="order-stepper">
                   <button type="button" onClick={() => nudgeTarget(true, -1)} aria-label="Lower take profit">−</button>
-                  <input
-                    id="ord-tp-input"
-                    type="number"
-                    step={draft.targetMode === "price" ? pipSize : draft.targetMode === "pips" ? 1 : draft.targetMode === "pct" ? 0.1 : 10}
-                    value={tpInput}
-                    onChange={(e) => handleTargetChange(true, Number(e.target.value))}
-                  />
+                  {draft.targetMode === "price" ? (
+                    <OrderPriceInput
+                      id="ord-tp-input"
+                      price={draft.tpPrice && draft.tpPrice > 0 ? draft.tpPrice : 0}
+                      decimals={priceInputDecimals}
+                      onPrice={(price) => handleTargetChange(true, price)}
+                    />
+                  ) : (
+                    <input
+                      id="ord-tp-input"
+                      type="number"
+                      step={draft.targetMode === "pips" ? 1 : draft.targetMode === "pct" ? 0.1 : 10}
+                      value={tpInput}
+                      onChange={(e) => handleTargetChange(true, Number(e.target.value))}
+                    />
+                  )}
                   <button type="button" onClick={() => nudgeTarget(true, 1)} aria-label="Raise take profit">+</button>
                 </div>
+                {tpError && <p className="order-field-error">{tpError}</p>}
               </div>
 
               <div className="order-target">
@@ -437,15 +515,25 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                 </div>
                 <div className="order-stepper">
                   <button type="button" onClick={() => nudgeTarget(false, -1)} aria-label="Lower stop loss">−</button>
-                  <input
-                    id="ord-sl-input"
-                    type="number"
-                    step={draft.targetMode === "price" ? pipSize : draft.targetMode === "pips" ? 1 : draft.targetMode === "pct" ? 0.1 : 10}
-                    value={slInput}
-                    onChange={(e) => handleTargetChange(false, Number(e.target.value))}
-                  />
+                  {draft.targetMode === "price" ? (
+                    <OrderPriceInput
+                      id="ord-sl-input"
+                      price={draft.slPrice && draft.slPrice > 0 ? draft.slPrice : 0}
+                      decimals={priceInputDecimals}
+                      onPrice={(price) => handleTargetChange(false, price)}
+                    />
+                  ) : (
+                    <input
+                      id="ord-sl-input"
+                      type="number"
+                      step={draft.targetMode === "pips" ? 1 : draft.targetMode === "pct" ? 0.1 : 10}
+                      value={slInput}
+                      onChange={(e) => handleTargetChange(false, Number(e.target.value))}
+                    />
+                  )}
                   <button type="button" onClick={() => nudgeTarget(false, 1)} aria-label="Raise stop loss">+</button>
                 </div>
+                {slError && <p className="order-field-error">{slError}</p>}
               </div>
             </>
           )}
@@ -454,11 +542,12 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           className={`order-submit-btn ${draft.side === "buy" ? "is-buy" : "is-sell"}`}
-          disabled={!(entryPrice > 0) || !(draft.qty > 0)}
+          disabled={Boolean(ticketError)}
           onClick={() => placeDraft(symbol, bidPrice, askPrice, refPrice, priceStep, contractSize)}
         >
           Place {typeLabel}
         </button>
+        {ticketError && <p className="order-field-error">{ticketError}</p>}
 
         <div className="order-summary">
           {draft.showDetails && (

@@ -13,6 +13,9 @@ import {
   formatBlotterPnl,
   formatBlotterVolume,
   parseBlotterPrice,
+  orderLevelsError,
+  orderQuantityError,
+  orderTriggerError,
   formatMarginLevel,
   getContractSize,
   getOrderPriceStep,
@@ -132,7 +135,7 @@ export default function PositionsPanel({
   const lastPrice = ticker?.price ?? currentCandle?.close ?? 0;
   const bestBid = bids[0]?.price ?? lastPrice;
   const bestAsk = asks[0]?.price ?? lastPrice;
-  const decimals = priceDecimals(tickSize, lastPrice || bestBid || bestAsk);
+  const decimals = Math.max(2, priceDecimals(tickSize, lastPrice || bestBid || bestAsk));
   const priceStep = getOrderPriceStep(symbol, marketType, tickSize);
 
   const positions = useMemo(() => orders.filter((order) => order.status === "active"), [orders]);
@@ -518,18 +521,20 @@ function LazyRows({
 }
 
 function priceDraft(price: number | null, decimals: number): string {
-  return price && price > 0 ? formatPriceValue(price, decimals) : "";
+  return price && price > 0 ? formatPriceValue(price, Math.max(2, decimals)) : "";
 }
 
 function InlineNumber({
   label,
   value,
+  error,
   onChange,
   onCommit,
   onCancel,
 }: {
   label: string;
   value: string;
+  error?: string;
   onChange: (value: string) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -537,8 +542,9 @@ function InlineNumber({
   return (
     <span className="positions-inline-edit" onClick={(event) => event.stopPropagation()}>
       <input
-        className="positions-inline"
+        className={`positions-inline ${error ? "is-invalid" : ""}`}
         aria-label={label}
+        aria-invalid={Boolean(error)}
         inputMode="decimal"
         value={value}
         autoFocus
@@ -560,6 +566,7 @@ function InlineNumber({
       <button type="button" className="positions-cross" aria-label={`Cancel ${label}`} onClick={onCancel}>
         <Icon.Close />
       </button>
+      {error ? <span className="positions-inline-error">{error}</span> : null}
     </span>
   );
 }
@@ -593,20 +600,33 @@ function PositionTable({
 }) {
   const [editing, setEditing] = useState<{ id: string; field: EditField } | null>(null);
   const [draft, setDraft] = useState("");
+  const [editError, setEditError] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const begin = (order: ChartOrder, field: EditField) => {
     setEditing({ id: order.id, field });
     setDraft(priceDraft(field === "tp" ? order.tpPrice : order.slPrice, decimals));
+    setEditError("");
     onSelect(order);
   };
 
   const commit = (order: ChartOrder) => {
     if (!editing || editing.id !== order.id) return;
     const price = parseBlotterPrice(draft);
-    if (price === undefined) return;
+    if (price === undefined) {
+      setEditError("Enter a price greater than 0, or clear the field");
+      return;
+    }
+    const nextTp = editing.field === "tp" ? price : order.tpPrice;
+    const nextSl = editing.field === "sl" ? price : order.slPrice;
+    const problem = orderLevelsError(order.side, order.entryPrice, nextTp, nextSl);
+    if (problem) {
+      setEditError(problem);
+      return;
+    }
     onSave(order, editing.field === "tp" ? { tpPrice: price } : { slPrice: price });
     setEditing(null);
+    setEditError("");
   };
   return (
     <div className="positions-table-wrap">
@@ -659,7 +679,7 @@ function PositionTable({
                 <td>{current > 0 ? formatPriceValue(current, decimals) : "—"}</td>
                 <td>
                   {editing?.id === order.id && editing.field === "tp" ? (
-                    <InlineNumber label="Take profit" value={draft} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => setEditing(null)} />
+                    <InlineNumber label="Take profit" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
                   ) : (
                     <button type="button" className="positions-cell-btn" onClick={(event) => { event.stopPropagation(); begin(order, "tp"); }}>
                       {order.tpPrice ? formatPriceValue(order.tpPrice, decimals) : "—"}
@@ -668,7 +688,7 @@ function PositionTable({
                 </td>
                 <td>
                   {editing?.id === order.id && editing.field === "sl" ? (
-                    <InlineNumber label="Stop loss" value={draft} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => setEditing(null)} />
+                    <InlineNumber label="Stop loss" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
                   ) : (
                     <button type="button" className="positions-cell-btn" onClick={(event) => { event.stopPropagation(); begin(order, "sl"); }}>
                       {order.slPrice ? formatPriceValue(order.slPrice, decimals) : "—"}
@@ -741,6 +761,7 @@ function PendingTable({
 }) {
   const [editing, setEditing] = useState<{ id: string; field: EditField } | null>(null);
   const [draft, setDraft] = useState("");
+  const [editError, setEditError] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const begin = (order: ChartOrder, field: EditField) => {
@@ -754,6 +775,7 @@ function PendingTable({
             ? priceDraft(order.tpPrice, decimals)
             : priceDraft(order.slPrice, decimals)
     );
+    setEditError("");
     onSelect(order);
   };
 
@@ -761,22 +783,37 @@ function PendingTable({
     if (!editing || editing.id !== order.id) return;
     if (editing.field === "qty") {
       const nextQty = Number(draft.replace(/[$,\s]/g, ""));
-      if (!(nextQty > 0)) return;
+      const problem = orderQuantityError(nextQty);
+      if (problem) {
+        setEditError(problem);
+        return;
+      }
       onSave(order, { qty: nextQty });
     } else if (editing.field === "entry") {
       const nextEntry = parseBlotterPrice(draft);
-      if (!(nextEntry && nextEntry > 0)) return;
+      const problem = nextEntry == null ? "Trigger price must be greater than 0" : orderTriggerError(nextEntry) ?? orderLevelsError(order.side, nextEntry, order.tpPrice, order.slPrice);
+      if (problem || nextEntry == null) {
+        setEditError(problem ?? "Trigger price must be greater than 0");
+        return;
+      }
       onSave(order, { entryPrice: nextEntry });
-    } else if (editing.field === "tp") {
-      const price = parseBlotterPrice(draft);
-      if (price === undefined) return;
-      onSave(order, { tpPrice: price });
     } else {
       const price = parseBlotterPrice(draft);
-      if (price === undefined) return;
-      onSave(order, { slPrice: price });
+      if (price === undefined) {
+        setEditError("Enter a price greater than 0, or clear the field");
+        return;
+      }
+      const nextTp = editing.field === "tp" ? price : order.tpPrice;
+      const nextSl = editing.field === "sl" ? price : order.slPrice;
+      const problem = orderLevelsError(order.side, order.entryPrice, nextTp, nextSl);
+      if (problem) {
+        setEditError(problem);
+        return;
+      }
+      onSave(order, editing.field === "tp" ? { tpPrice: price } : { slPrice: price });
     }
     setEditing(null);
+    setEditError("");
   };
   return (
     <div className="positions-table-wrap">
@@ -815,7 +852,7 @@ function PendingTable({
               <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.orderTypeLabel}</td>
               <td>
                 {editing?.id === order.id && editing.field === "qty" ? (
-                  <InlineNumber label="Volume" value={draft} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => setEditing(null)} />
+                  <InlineNumber label="Volume" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
                 ) : (
                   <button type="button" className="positions-cell-btn" onClick={(event) => { event.stopPropagation(); begin(order, "qty"); }}>
                     {formatBlotterVolume(order.qty)}
@@ -824,7 +861,7 @@ function PendingTable({
               </td>
               <td>
                 {editing?.id === order.id && editing.field === "entry" ? (
-                  <InlineNumber label="Pending price" value={draft} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => setEditing(null)} />
+                  <InlineNumber label="Pending price" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
                 ) : (
                   <button type="button" className="positions-cell-btn" onClick={(event) => { event.stopPropagation(); begin(order, "entry"); }}>
                     {formatPriceValue(order.entryPrice, decimals)}
@@ -833,7 +870,7 @@ function PendingTable({
               </td>
               <td>
                 {editing?.id === order.id && editing.field === "tp" ? (
-                  <InlineNumber label="Take profit" value={draft} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => setEditing(null)} />
+                  <InlineNumber label="Take profit" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
                 ) : (
                   <button type="button" className="positions-cell-btn" onClick={(event) => { event.stopPropagation(); begin(order, "tp"); }}>
                     {order.tpPrice ? formatPriceValue(order.tpPrice, decimals) : "—"}
@@ -842,7 +879,7 @@ function PendingTable({
               </td>
               <td>
                 {editing?.id === order.id && editing.field === "sl" ? (
-                  <InlineNumber label="Stop loss" value={draft} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => setEditing(null)} />
+                  <InlineNumber label="Stop loss" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
                 ) : (
                   <button type="button" className="positions-cell-btn" onClick={(event) => { event.stopPropagation(); begin(order, "sl"); }}>
                     {order.slPrice ? formatPriceValue(order.slPrice, decimals) : "—"}
