@@ -734,6 +734,22 @@ function formatTradeTime(timestamp: number) {
   });
 }
 
+function openTime(order: ClosedChartOrder) {
+  return order.filledAt && order.filledAt > 0 ? order.filledAt : order.createdAt;
+}
+
+function closeOutcome(order: ClosedChartOrder): { target: boolean; stop: boolean; manual: boolean } {
+  return {
+    target: order.closeReason === "tp",
+    stop: order.closeReason === "sl",
+    manual: order.closeReason !== "tp" && order.closeReason !== "sl",
+  };
+}
+
+function HitCell({ hit, label, tone }: { hit: boolean; label: string; tone: "buy" | "sell" | "manual" }) {
+  return <td className={hit ? `positions-hit is-hit is-${tone}` : "positions-hit"}>{hit ? label : "—"}</td>;
+}
+
 function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; empty: string; decimals: number }) {
   const groups = new Map<string, ClosedChartOrder[]>();
   for (const order of rows) {
@@ -742,9 +758,22 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
     bucket.push(order);
     groups.set(label, bucket);
   }
+  const targetHits = rows.filter((order) => order.closeReason === "tp").length;
+  const stopHits = rows.filter((order) => order.closeReason === "sl").length;
+  const manualCloses = rows.length - targetHits - stopHits;
+  const decided = targetHits + stopHits;
+  const targetRate = decided > 0 ? Math.round((targetHits / decided) * 100) : null;
 
   return (
     <div className="positions-table-wrap">
+      {rows.length > 0 && (
+        <div className="positions-history-summary" aria-label="Closed trade outcomes">
+          <span className="is-buy">Target hit {targetHits}</span>
+          <span className="is-sell">SL hit {stopHits}</span>
+          <span>Manual {manualCloses}</span>
+          {targetRate !== null && <span>Target rate {targetRate}%</span>}
+        </div>
+      )}
       <table className="positions-table">
         <thead>
           <tr>
@@ -758,47 +787,60 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
             <th>Position</th>
             <th>Open time</th>
             <th>Close time</th>
+            <th>Target hit</th>
+            <th>SL hit</th>
+            <th>Manual</th>
             <th>P/L, USD</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={11} className="positions-empty">
+              <td colSpan={14} className="positions-empty">
                 {empty}
               </td>
             </tr>
           )}
           {[...groups.entries()].map(([label, trades]) => {
             const total = trades.reduce((sum, trade) => sum + trade.pnl, 0);
+            const targets = trades.filter((trade) => trade.closeReason === "tp").length;
+            const stops = trades.filter((trade) => trade.closeReason === "sl").length;
             return (
               <React.Fragment key={label}>
                 <tr className="positions-day">
-                  <td colSpan={10}>
+                  <td colSpan={13}>
                     {label} · {trades.length} {trades.length === 1 ? "trade" : "trades"}
+                    {" · "}
+                    {targets} target · {stops} SL
                   </td>
                   <td className={total < 0 ? "is-sell" : total > 0 ? "is-buy" : ""}>{formatBlotterPnl(total)}</td>
                 </tr>
-                {trades.map((order) => (
-                  <tr key={`${order.id}-${order.closedAt}`}>
-                    <td>
-                      <span className="positions-symbol">
-                        <AssetLogo symbol={order.symbol} size={16} />
-                        {displaySymbol(order.symbol)}
-                      </span>
-                    </td>
-                    <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.side === "buy" ? "BUY" : "SELL"}</td>
-                    <td>{formatBlotterVolume(order.qty)}</td>
-                    <td>{formatPriceValue(order.entryPrice, decimals)}</td>
-                    <td>{formatPriceValue(order.closePrice, decimals)}</td>
-                    <td>{order.tpPrice ? formatPriceValue(order.tpPrice, decimals) : "—"}</td>
-                    <td>{order.slPrice ? formatPriceValue(order.slPrice, decimals) : "—"}</td>
-                    <td>{order.id.slice(-8)}</td>
-                    <td>{formatTradeTime(order.createdAt)}</td>
-                    <td>{formatTradeTime(order.closedAt)}</td>
-                    <td className={order.pnl < 0 ? "is-sell" : order.pnl > 0 ? "is-buy" : ""}>{formatBlotterPnl(order.pnl)}</td>
-                  </tr>
-                ))}
+                {trades.map((order) => {
+                  const outcome = closeOutcome(order);
+                  return (
+                    <tr key={`${order.id}-${order.closedAt}`}>
+                      <td>
+                        <span className="positions-symbol">
+                          <AssetLogo symbol={order.symbol} size={16} />
+                          {displaySymbol(order.symbol)}
+                        </span>
+                      </td>
+                      <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.side === "buy" ? "BUY" : "SELL"}</td>
+                      <td>{formatBlotterVolume(order.qty)}</td>
+                      <td>{formatPriceValue(order.entryPrice, decimals)}</td>
+                      <td>{formatPriceValue(order.closePrice, decimals)}</td>
+                      <td>{order.tpPrice ? formatPriceValue(order.tpPrice, decimals) : "—"}</td>
+                      <td>{order.slPrice ? formatPriceValue(order.slPrice, decimals) : "—"}</td>
+                      <td>{order.id.slice(-8)}</td>
+                      <td title="Time the position opened">{formatTradeTime(openTime(order))}</td>
+                      <td title="Time the position closed">{formatTradeTime(order.closedAt)}</td>
+                      <HitCell hit={outcome.target} label="Hit" tone="buy" />
+                      <HitCell hit={outcome.stop} label="Hit" tone="sell" />
+                      <HitCell hit={outcome.manual} label="Closed" tone="manual" />
+                      <td className={order.pnl < 0 ? "is-sell" : order.pnl > 0 ? "is-buy" : ""}>{formatBlotterPnl(order.pnl)}</td>
+                    </tr>
+                  );
+                })}
               </React.Fragment>
             );
           })}
