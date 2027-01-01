@@ -15,6 +15,7 @@ import {
   getOrderPriceStep,
   getPipSize,
   orderExitHit,
+  parseBlotterPrice,
   orderUnits,
   pendingOrderTriggered,
   priceAlertTriggered,
@@ -100,6 +101,14 @@ describe("chartOrders math", () => {
     expect(
       orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49350, 49351, 49350, { high: 49400, low: 49190, openTime: 1 }, 0)
     ).toBe("sl");
+  });
+
+  it("keeps grouped blotter prices when saving take profit or stop loss", () => {
+    expect(parseBlotterPrice("48,800.0")).toBe(48800);
+    expect(parseBlotterPrice("$49,000")).toBe(49000);
+    expect(parseBlotterPrice("  48850.5 ")).toBe(48850.5);
+    expect(parseBlotterPrice("")).toBeNull();
+    expect(parseBlotterPrice("abc")).toBeUndefined();
   });
 
   it("starts clean without TP/SL lines and flips targets when set", () => {

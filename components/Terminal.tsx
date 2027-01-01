@@ -77,11 +77,16 @@ function SessionTerminal() {
   const theme = useUIStore((s) => s.theme);
   const studiesCollapsed = useUIStore((s) => s.studiesCollapsed);
   const setStudiesCollapsed = useUIStore((s) => s.setStudiesCollapsed);
+  const positionsAboveStudies = useUIStore((s) => s.positionsAboveStudies);
+  const setPositionsAboveStudies = useUIStore((s) => s.setPositionsAboveStudies);
   const [sidebarWidth, setSidebarWidth] = React.useState(320);
   const [dockHeight, setDockHeight] = React.useState(236);
+  const [blotterHeight, setBlotterHeight] = React.useState(228);
+  const [blotterCollapsed, setBlotterCollapsed] = React.useState(false);
   const [obiHeight, setObiHeight] = React.useState(160);
   const [bookShare, setBookShare] = React.useState(0.56);
   const sidebarRef = React.useRef<HTMLElement>(null);
+  const workspaceMainRef = React.useRef<HTMLDivElement>(null);
 
   const session = useMarketSession();
   const sessionRestoredRef = React.useRef(false);
@@ -152,6 +157,88 @@ function SessionTerminal() {
   // Liquidations and open interest exist only for perpetual markets.
   const studies = STUDIES.filter((study) => panels[study.key] && (!study.perpOnly || marketType === "perpetual"));
   const showSidebar = panels.orderBook || panels.obi || panels.timeSales;
+  const classicStudies = layoutMode === "classic" && view !== "surfaces" && studies.length > 0;
+  const equalizePanes = () => {
+    setStudiesCollapsed(false);
+    setBlotterCollapsed(false);
+    const main = workspaceMainRef.current;
+    const available = Math.max(360, (main?.clientHeight ?? 640) - 120 - 16);
+    const each = clamp(Math.round(available / 2), 180, 560);
+    setDockHeight(each);
+    setBlotterHeight(each);
+  };
+  const blotter = (
+    <PositionsPanel
+      height={blotterHeight}
+      onHeightChange={setBlotterHeight}
+      collapsed={blotterCollapsed}
+      onCollapsedChange={setBlotterCollapsed}
+      onEqualize={classicStudies ? equalizePanes : undefined}
+    />
+  );
+  const studiesDock = classicStudies ? (
+    studiesCollapsed ? (
+      <div className={`studies-dock is-collapsed ${positionsAboveStudies ? "is-below-blotter" : ""}`}>
+        <button type="button" className="studies-bar" aria-expanded={false} onClick={() => setStudiesCollapsed(false)}>
+          <strong>Studies</strong>
+          <span className="studies-bar-list">{studies.map((study) => study.label).join("  ·  ")}</span>
+          <span className="studies-bar-chevron" style={{ transform: "rotate(180deg)" }}><Icon.Chevron /></span>
+        </button>
+        <button
+          type="button"
+          className="studies-swap"
+          aria-label="Equalize studies and positions"
+          title="Equalize studies and positions"
+          onClick={equalizePanes}
+        >
+          <Icon.Equal />
+        </button>
+        <button
+          type="button"
+          className="studies-swap"
+          aria-label={positionsAboveStudies ? "Move studies above positions" : "Move studies below positions"}
+          title={positionsAboveStudies ? "Move studies above positions" : "Move studies below positions"}
+          onClick={() => setPositionsAboveStudies(!positionsAboveStudies)}
+        >
+          {positionsAboveStudies ? <Icon.ChevronUp /> : <Icon.Chevron />}
+        </button>
+      </div>
+    ) : (
+      <div className={`studies-dock ${positionsAboveStudies ? "is-below-blotter" : ""}`} style={{ height: dockHeight }}>
+        <ResizeHandle
+          direction="top"
+          onResize={(d) => setDockHeight((h) => clamp(h - d, 180, 560))}
+          onDoubleClick={equalizePanes}
+        />
+        <button type="button" className="studies-collapse" aria-expanded onClick={() => setStudiesCollapsed(true)}>
+          <Icon.Chevron /> Hide studies
+        </button>
+        <button
+          type="button"
+          className="studies-swap is-equalize"
+          aria-label="Equalize studies and positions"
+          title="Equalize studies and positions"
+          onClick={equalizePanes}
+        >
+          <Icon.Equal />
+        </button>
+        <button
+          type="button"
+          className="studies-swap"
+          aria-label={positionsAboveStudies ? "Move studies above positions" : "Move studies below positions"}
+          title={positionsAboveStudies ? "Move studies above positions" : "Move studies below positions"}
+          onClick={() => setPositionsAboveStudies(!positionsAboveStudies)}
+        >
+          {positionsAboveStudies ? <Icon.ChevronUp /> : <Icon.Chevron />}
+        </button>
+        {studies.map(({ key, Component }) => (
+          <div key={key} className="study-slot">
+            <Component />
+          </div>
+        ))}
+      </div>
+    )
+  ) : null;
 
   return (
     <div className="terminal">
@@ -165,36 +252,18 @@ function SessionTerminal() {
       {view === "surfaces" ? (
         <SurfacesView />
       ) : layoutMode === "grid" ? (
-        <GridWorkspace />
+        <div className={`grid-shell ${positionsAboveStudies ? "is-positions-above" : ""}`}>
+          <GridWorkspace />
+          {blotter}
+        </div>
       ) : (
       <div className="workspace">
-        <div className="workspace-main">
+        <div className={`workspace-main ${positionsAboveStudies ? "is-positions-above" : ""}`} ref={workspaceMainRef}>
           <div className="chart-area">
             <FootprintChart />
           </div>
-          {studies.length > 0 && studiesCollapsed && (
-            // Folded: one quiet bar that names what is inside, so the chart keeps the room.
-            <div className="studies-dock is-collapsed">
-              <button type="button" className="studies-bar" aria-expanded={false} onClick={() => setStudiesCollapsed(false)}>
-                <strong>Studies</strong>
-                <span className="studies-bar-list">{studies.map((study) => study.label).join("  ·  ")}</span>
-                <span className="studies-bar-chevron" style={{ transform: "rotate(180deg)" }}><Icon.Chevron /></span>
-              </button>
-            </div>
-          )}
-          {studies.length > 0 && !studiesCollapsed && (
-            <div className="studies-dock" style={{ height: dockHeight }}>
-              <ResizeHandle direction="top" onResize={(d) => setDockHeight((h) => clamp(h - d, 180, 560))} />
-              <button type="button" className="studies-collapse" aria-expanded onClick={() => setStudiesCollapsed(true)}>
-                <Icon.Chevron /> Hide studies
-              </button>
-              {studies.map(({ key, Component }) => (
-                <div key={key} className="study-slot">
-                  <Component />
-                </div>
-              ))}
-            </div>
-          )}
+          {studiesDock}
+          {blotter}
         </div>
 
         {showSidebar && (
@@ -230,8 +299,6 @@ function SessionTerminal() {
       </div>
       )}
 
-      {view !== "surfaces" && <PositionsPanel />}
-
       <StatusBar />
       <AlertToasts />
     </div>
@@ -245,9 +312,11 @@ function clamp(value: number, min: number, max: number) {
 function ResizeHandle({
   direction,
   onResize,
+  onDoubleClick,
 }: {
   direction: "left" | "right" | "top" | "bottom";
   onResize: (delta: number) => void;
+  onDoubleClick?: () => void;
 }) {
   const start = React.useRef(0);
   const vertical = direction === "top" || direction === "bottom";
@@ -256,6 +325,8 @@ function ResizeHandle({
       className={`resize-handle resize-handle-${direction}`}
       role="separator"
       aria-orientation={vertical ? "horizontal" : "vertical"}
+      title={onDoubleClick ? "Drag to resize · double-click to equalize" : undefined}
+      onDoubleClick={onDoubleClick}
       onPointerDown={(event) => {
         event.preventDefault();
         start.current = vertical ? event.clientY : event.clientX;

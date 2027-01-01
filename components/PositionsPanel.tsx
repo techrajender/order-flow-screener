@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AssetLogo } from "@/components/AssetLogo";
 import { Icon } from "@/components/ui/Icons";
 import { displaySymbol } from "@/lib/config/stocks";
@@ -12,6 +12,7 @@ import {
   formatBlotterMoney,
   formatBlotterPnl,
   formatBlotterVolume,
+  parseBlotterPrice,
   formatMarginLevel,
   getContractSize,
   getOrderPriceStep,
@@ -24,6 +25,7 @@ import { useSessionStore } from "@/lib/session/SessionContext";
 import type { MarketType } from "@/lib/types/market";
 import { refreshOrderLedger } from "@/hooks/useChartOrderDb";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
+import { useUIStore } from "@/lib/store/uiStore";
 import "./PositionsPanel.css";
 
 type BlotterTab = "positions" | "pending" | "history" | "alerts";
@@ -44,7 +46,19 @@ function liveQuote(
   return { bid, ask, last };
 }
 
-export default function PositionsPanel() {
+export default function PositionsPanel({
+  height: heightProp,
+  onHeightChange,
+  collapsed: collapsedProp,
+  onCollapsedChange,
+  onEqualize,
+}: {
+  height?: number;
+  onHeightChange?: (height: number) => void;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
+  onEqualize?: () => void;
+} = {}) {
   const symbol = useSessionStore((s) => s.symbol);
   const marketType = useSessionStore((s) => s.marketType);
   const ticker = useSessionStore((s) => s.ticker);
@@ -68,14 +82,39 @@ export default function PositionsPanel() {
   const addPriceAlert = useChartOrderStore((s) => s.addPriceAlert);
   const setPriceAlertEnabled = useChartOrderStore((s) => s.setPriceAlertEnabled);
   const removePriceAlert = useChartOrderStore((s) => s.removePriceAlert);
+  const positionsAboveStudies = useUIStore((s) => s.positionsAboveStudies);
+  const setPositionsAboveStudies = useUIStore((s) => s.setPositionsAboveStudies);
+  const maximized = useUIStore((s) => s.maximizedPanel === "Positions");
+  const setMaximizedPanel = useUIStore((s) => s.setMaximizedPanel);
 
   const [tab, setTab] = useState<BlotterTab>("positions");
-  const [collapsed, setCollapsed] = useState(false);
-  const [height, setHeight] = useState(228);
+  const [collapsedState, setCollapsedState] = useState(false);
+  const [heightState, setHeightState] = useState(228);
+  const collapsed = collapsedProp ?? collapsedState;
+  const height = heightProp ?? heightState;
+  const setCollapsed = (value: boolean | ((current: boolean) => boolean)) => {
+    const next = typeof value === "function" ? value(collapsed) : value;
+    onCollapsedChange?.(next);
+    if (collapsedProp === undefined) setCollapsedState(next);
+  };
+  const setHeight = (value: number | ((current: number) => number)) => {
+    const next = typeof value === "function" ? value(height) : value;
+    onHeightChange?.(next);
+    if (heightProp === undefined) setHeightState(next);
+  };
   const [menuOpen, setMenuOpen] = useState(false);
   const [alertPrice, setAlertPrice] = useState("");
   const [alertNote, setAlertNote] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMaximizedPanel(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [maximized, setMaximizedPanel]);
 
   const refreshBlotter = async () => {
     if (refreshing) return;
@@ -125,30 +164,80 @@ export default function PositionsPanel() {
     closeOrder(order.id, exit, "manual", contractSizeFor(order.symbol, marketType));
   };
 
+  const watchingAlerts = priceAlerts.filter((alert) => !alert.triggeredAt).length;
   const tabs: { id: BlotterTab; label: string; count?: number }[] = [
     { id: "positions", label: "Open Positions", count: positions.length },
     { id: "pending", label: "Pending Orders", count: pending.length || undefined },
     { id: "history", label: "History" },
-    { id: "alerts", label: "Price Alerts", count: priceAlerts.filter((alert) => !alert.triggeredAt).length || undefined },
+    { id: "alerts", label: "Price Alerts", count: watchingAlerts || undefined },
   ];
 
   return (
     <section
-      className={`positions-blotter ${collapsed ? "is-collapsed" : ""}`}
-      style={collapsed ? undefined : { height }}
+      className={`positions-blotter ${collapsed ? "is-collapsed" : ""} ${maximized ? "is-maximized" : ""}`}
+      style={collapsed || maximized ? undefined : { height }}
       aria-label="Positions"
     >
-      {!collapsed && (
+      {collapsed ? (
+        <>
+          <button
+            type="button"
+            className="studies-bar"
+            aria-expanded={false}
+            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, ${watchingAlerts} alerts, P/L ${formatBlotterPnl(marks.totalPnl)}`}
+            onClick={() => setCollapsed(false)}
+          >
+            <strong>Positions</strong>
+            <span className="studies-bar-list positions-bar-stats">
+              <span className="is-open"><b>{positions.length}</b> Open</span>
+              <span className="is-pending"><b>{pending.length}</b> Pending</span>
+              <span className="is-history"><b>{history.length}</b> History</span>
+              <span className="is-alert"><b>{watchingAlerts}</b> Alerts</span>
+              <span className={marks.totalPnl < 0 ? "is-sell" : marks.totalPnl > 0 ? "is-buy" : "is-flat"}>
+                P/L <b>{formatBlotterPnl(marks.totalPnl)}</b>
+              </span>
+            </span>
+            <span className="studies-bar-chevron" style={{ transform: "rotate(180deg)" }}><Icon.Chevron /></span>
+          </button>
+          {onEqualize && (
+            <button
+              type="button"
+              className="studies-swap"
+              aria-label="Equalize studies and positions"
+              title="Equalize studies and positions"
+              onClick={onEqualize}
+            >
+              <Icon.Equal />
+            </button>
+          )}
+          <button
+            type="button"
+            className="studies-swap"
+            aria-label={positionsAboveStudies ? "Move positions below studies" : "Move positions above studies"}
+            title={positionsAboveStudies ? "Move positions below studies" : "Move positions above studies"}
+            onClick={() => setPositionsAboveStudies(!positionsAboveStudies)}
+          >
+            {positionsAboveStudies ? <Icon.Chevron /> : <Icon.ChevronUp />}
+          </button>
+        </>
+      ) : (
+        <>
+      {!maximized && (
         <span
           className="resize-handle resize-handle-top"
           role="separator"
           aria-orientation="horizontal"
+          title={onEqualize ? "Drag to resize · double-click to equalize" : "Drag to resize"}
+          onDoubleClick={() => onEqualize?.()}
           onPointerDown={(event) => {
             event.preventDefault();
             const startY = event.clientY;
             const startH = height;
+            const main = event.currentTarget.parentElement?.parentElement;
             const move = (moveEvent: PointerEvent) => {
-              setHeight(Math.min(420, Math.max(160, startH - (moveEvent.clientY - startY))));
+              const room = main ? Math.max(160, main.clientHeight - 120) : Math.round(window.innerHeight * 0.72);
+              const maxHeight = Math.min(Math.max(560, Math.round(window.innerHeight * 0.72)), room);
+              setHeight(Math.min(maxHeight, Math.max(160, startH - (moveEvent.clientY - startY))));
             };
             const stop = () => {
               window.removeEventListener("pointermove", move);
@@ -161,6 +250,29 @@ export default function PositionsPanel() {
           }}
         />
       )}
+      <button type="button" className="studies-collapse" aria-expanded onClick={() => setCollapsed(true)}>
+        <Icon.Chevron /> Hide positions
+      </button>
+      {onEqualize && (
+        <button
+          type="button"
+          className="studies-swap is-equalize"
+          aria-label="Equalize studies and positions"
+          title="Equalize studies and positions"
+          onClick={onEqualize}
+        >
+          <Icon.Equal />
+        </button>
+      )}
+      <button
+        type="button"
+        className="studies-swap"
+        aria-label={positionsAboveStudies ? "Move positions below studies" : "Move positions above studies"}
+        title={positionsAboveStudies ? "Move positions below studies" : "Move positions above studies"}
+        onClick={() => setPositionsAboveStudies(!positionsAboveStudies)}
+      >
+        {positionsAboveStudies ? <Icon.Chevron /> : <Icon.ChevronUp />}
+      </button>
 
       <div className="positions-tabs">
         <div className="positions-tablist" role="tablist" aria-label="Account blotter">
@@ -230,20 +342,18 @@ export default function PositionsPanel() {
           </div>
           <button
             type="button"
-            className="positions-icon-btn"
-            aria-label={collapsed ? "Expand positions" : "Collapse positions"}
-            aria-expanded={!collapsed}
-            onClick={() => setCollapsed((value) => !value)}
+            className={`ui-button chip panel-maximize ${maximized ? "is-active" : ""}`}
+            aria-pressed={maximized}
+            aria-label={maximized ? "Restore Positions" : "Maximize Positions"}
+            title={maximized ? "Restore panel (Esc)" : "Maximize panel"}
+            onClick={() => setMaximizedPanel(maximized ? null : "Positions")}
           >
-            <span className="positions-chevron" style={{ transform: collapsed ? "rotate(180deg)" : undefined }}>
-              <Icon.Chevron />
-            </span>
+            {maximized ? <Icon.Minimize /> : <Icon.Maximize />}
           </button>
         </div>
       </div>
 
-      {!collapsed && (
-        <div className="positions-body">
+      <div className="positions-body">
           {tab === "positions" && (
             <PositionTable
               rows={positions}
@@ -298,8 +408,7 @@ export default function PositionsPanel() {
               onRemove={removePriceAlert}
             />
           )}
-        </div>
-      )}
+      </div>
 
       <footer className="positions-footer">
         <div className="positions-account">
@@ -328,6 +437,8 @@ export default function PositionsPanel() {
           </button>
         </div>
       </footer>
+        </>
+      )}
     </section>
   );
 }
@@ -354,14 +465,11 @@ function AccountStat({
 
 type OrderPatch = { qty?: number; entryPrice?: number; tpPrice?: number | null; slPrice?: number | null };
 
-function parseOptionalPrice(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const next = Number(trimmed);
-  return Number.isFinite(next) && next > 0 ? next : null;
-}
-
 type EditField = "qty" | "entry" | "tp" | "sl";
+
+function priceDraft(price: number | null, decimals: number): string {
+  return price && price > 0 ? formatPriceValue(price, decimals) : "";
+}
 
 function InlineNumber({
   label,
@@ -438,13 +546,15 @@ function PositionTable({
 
   const begin = (order: ChartOrder, field: EditField) => {
     setEditing({ id: order.id, field });
-    setDraft(field === "tp" ? (order.tpPrice ? String(order.tpPrice) : "") : order.slPrice ? String(order.slPrice) : "");
+    setDraft(priceDraft(field === "tp" ? order.tpPrice : order.slPrice, decimals));
     onSelect(order);
   };
 
   const commit = (order: ChartOrder) => {
     if (!editing || editing.id !== order.id) return;
-    onSave(order, editing.field === "tp" ? { tpPrice: parseOptionalPrice(draft) } : { slPrice: parseOptionalPrice(draft) });
+    const price = parseBlotterPrice(draft);
+    if (price === undefined) return;
+    onSave(order, editing.field === "tp" ? { tpPrice: price } : { slPrice: price });
     setEditing(null);
   };
   return (
@@ -580,14 +690,10 @@ function PendingTable({
       field === "qty"
         ? String(order.qty)
         : field === "entry"
-          ? String(order.entryPrice)
+          ? priceDraft(order.entryPrice, decimals)
           : field === "tp"
-            ? order.tpPrice
-              ? String(order.tpPrice)
-              : ""
-            : order.slPrice
-              ? String(order.slPrice)
-              : ""
+            ? priceDraft(order.tpPrice, decimals)
+            : priceDraft(order.slPrice, decimals)
     );
     onSelect(order);
   };
@@ -595,17 +701,21 @@ function PendingTable({
   const commit = (order: ChartOrder) => {
     if (!editing || editing.id !== order.id) return;
     if (editing.field === "qty") {
-      const nextQty = Number(draft);
+      const nextQty = Number(draft.replace(/[$,\s]/g, ""));
       if (!(nextQty > 0)) return;
       onSave(order, { qty: nextQty });
     } else if (editing.field === "entry") {
-      const nextEntry = Number(draft);
-      if (!(nextEntry > 0)) return;
+      const nextEntry = parseBlotterPrice(draft);
+      if (!(nextEntry && nextEntry > 0)) return;
       onSave(order, { entryPrice: nextEntry });
     } else if (editing.field === "tp") {
-      onSave(order, { tpPrice: parseOptionalPrice(draft) });
+      const price = parseBlotterPrice(draft);
+      if (price === undefined) return;
+      onSave(order, { tpPrice: price });
     } else {
-      onSave(order, { slPrice: parseOptionalPrice(draft) });
+      const price = parseBlotterPrice(draft);
+      if (price === undefined) return;
+      onSave(order, { slPrice: price });
     }
     setEditing(null);
   };

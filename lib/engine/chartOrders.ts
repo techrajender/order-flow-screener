@@ -437,6 +437,18 @@ export function formatMarginLevel(value: number | null): string {
   return `${Math.round(value).toLocaleString("en-US")}%`;
 }
 
+/**
+ * Parse a blotter price field.
+ * Empty input clears the leg. Grouped prices such as "49,000.0" stay numbers.
+ * A non-empty value that is not a price returns undefined so the existing leg is kept.
+ */
+export function parseBlotterPrice(value: string): number | null | undefined {
+  const trimmed = value.trim().replace(/[$,\s]/g, "");
+  if (!trimmed) return null;
+  const next = Number(trimmed);
+  return Number.isFinite(next) && next > 0 ? next : undefined;
+}
+
 export function formatOrderUsd(value: number, signed = false): string {
   if (!Number.isFinite(value)) return "$0.00";
   const abs = Math.abs(value);

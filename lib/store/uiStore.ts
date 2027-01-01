@@ -629,6 +629,8 @@ export interface UIStore {
   indicators: IndicatorSettings;
   /** The studies dock under the chart starts folded into a single bar. */
   studiesCollapsed: boolean;
+  /** When true, the positions blotter sits above the studies dock. */
+  positionsAboveStudies: boolean;
   view: AppView;
   surface: SurfaceKind;
   cvdView: CvdView;
@@ -667,6 +669,7 @@ export interface UIStore {
   setSurface: (surface: SurfaceKind) => void;
   setMaximizedPanel: (panel: string | null) => void;
   setStudiesCollapsed: (collapsed: boolean) => void;
+  setPositionsAboveStudies: (above: boolean) => void;
   setIndicator: <K extends keyof IndicatorSettings>(key: K, value: IndicatorSettings[K]) => void;
   resetIndicators: () => void;
   resetOrderFlowIndicators: () => void;
@@ -841,6 +844,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
     cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
     liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
+    positionsAboveStudies: saved.positionsAboveStudies === true,
     footprintMode:
       saved.footprintMode === "delta" || saved.footprintMode === "deltachange" || saved.footprintMode === "volume"
         ? saved.footprintMode
@@ -906,6 +910,7 @@ export const useUIStore = create<UIStore>()(
         paneSettings: {},
         indicators: DEFAULT_INDICATORS,
         studiesCollapsed: true,
+        positionsAboveStudies: false,
         view: "terminal",
         surface: "liquidity",
         cvdView: "market",
@@ -958,6 +963,7 @@ export const useUIStore = create<UIStore>()(
         setSurface: (surface) => persistSet({ surface }),
         setMaximizedPanel: (maximizedPanel) => set({ maximizedPanel }),
         setStudiesCollapsed: (studiesCollapsed) => persistSet({ studiesCollapsed }),
+        setPositionsAboveStudies: (positionsAboveStudies) => persistSet({ positionsAboveStudies }),
         setIndicator: (key, value) =>
           persistSet((state) => {
             const cur = readTarget(state, "indicators");
@@ -1360,6 +1366,7 @@ export const useUIStore = create<UIStore>()(
         paneSettings: state.paneSettings,
         indicators: state.indicators,
         studiesCollapsed: state.studiesCollapsed,
+        positionsAboveStudies: state.positionsAboveStudies,
         view: state.view,
         surface: state.surface,
         cvdView: state.cvdView,

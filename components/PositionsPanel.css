@@ -3,16 +3,111 @@
   display: flex;
   flex-direction: column;
   flex: none;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   border: 1px solid var(--glass-line);
   border-radius: var(--radius-card);
-  background: var(--bg-panel);
+  background:
+    linear-gradient(180deg, var(--glass-sheen), transparent 96px),
+    var(--bg-panel);
+  box-shadow:
+    inset 0 1px 0 var(--glass-edge),
+    0 1px 0 rgba(0, 0, 0, 0.4),
+    0 18px 40px -22px var(--shadow);
   color: var(--text-primary);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .positions-blotter.is-collapsed {
+  flex-direction: row;
+  align-items: center;
   height: auto;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.positions-bar-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.positions-bar-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.positions-bar-stats b {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.positions-bar-stats .is-open {
+  color: var(--buy);
+  background: var(--buy-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--buy) 22%, transparent);
+}
+
+.positions-bar-stats .is-pending {
+  color: #4c8dff;
+  background: color-mix(in srgb, #4c8dff 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #4c8dff 24%, transparent);
+}
+
+.positions-bar-stats .is-history {
+  color: var(--vwap);
+  background: color-mix(in srgb, var(--vwap) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vwap) 24%, transparent);
+}
+
+.positions-bar-stats .is-alert {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 24%, transparent);
+}
+
+.positions-bar-stats .is-buy {
+  color: var(--buy);
+  background: var(--buy-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--buy) 22%, transparent);
+}
+
+.positions-bar-stats .is-sell {
+  color: var(--sell);
+  background: var(--sell-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sell) 22%, transparent);
+}
+
+.positions-bar-stats .is-flat {
+  color: var(--text-secondary);
+  background: var(--glass-fill);
+  box-shadow: inset 0 0 0 1px var(--glass-line);
+}
+
+.positions-blotter.is-maximized {
+  position: fixed;
+  inset: var(--gap);
+  z-index: 40;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  box-shadow: 0 18px 50px -20px var(--shadow);
+}
+
+.positions-blotter .positions-body,
+.positions-blotter .positions-tabs,
+.positions-blotter .positions-footer {
+  overflow: hidden;
 }
 
 .positions-tabs {
