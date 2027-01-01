@@ -356,8 +356,17 @@ export default function PositionsPanel({
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    closeAllPositions(symbol, bestBid, bestAsk, lastPrice, contractSizeFor(symbol, marketType));
                     setMenuOpen(false);
+                    void (async () => {
+                      try {
+                        for (const order of positions.filter((item) => item.symbol === symbol)) {
+                          await closeLiveOrder(order);
+                        }
+                        closeAllPositions(symbol, bestBid, bestAsk, lastPrice, contractSizeFor(symbol, marketType));
+                      } catch {
+                        // Leave remaining positions open if an exchange close failed.
+                      }
+                    })();
                   }}
                 >
                   Close all

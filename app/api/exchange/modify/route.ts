@@ -18,6 +18,8 @@ export async function POST(request: Request) {
     }
     const input: ModifyExchangeOrderInput = {
       localOrderId: body.localOrderId,
+      accountId: typeof body.accountId === "string" ? body.accountId : null,
+      remoteOrderId: typeof body.remoteOrderId === "string" ? body.remoteOrderId : null,
       side: body.side === "sell" ? "sell" : "buy",
       kind: body.kind === "pending" ? "pending" : "market",
       entryPrice: num(body.entryPrice),

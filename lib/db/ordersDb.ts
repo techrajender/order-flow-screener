@@ -35,6 +35,8 @@ interface OrderRow {
   placed_bid: number | string | null;
   placed_ask: number | string | null;
   placed_last: number | string | null;
+  account_id: string | null;
+  remote_order_id: string | null;
 }
 
 const globalForDb = globalThis as { ordersSql?: SqlClient; ordersSqlKey?: string };
@@ -89,7 +91,13 @@ function baseOrder(row: OrderRow): ChartOrder {
     placedBid: asNumber(row.placed_bid) ?? undefined,
     placedAsk: asNumber(row.placed_ask) ?? undefined,
     placedLast: asNumber(row.placed_last) ?? undefined,
+    accountId: row.account_id || null,
+    remoteOrderId: row.remote_order_id || null,
   };
+}
+
+function asText(value: string | null | undefined): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 async function setting(handle: SqlClient, key: string, fallback: string): Promise<string> {
@@ -100,11 +108,26 @@ async function setting(handle: SqlClient, key: string, fallback: string): Promis
 export async function readOrderLedger(): Promise<OrderLedgerSnapshot & { migrations: string[]; driver: string }> {
   const handle = await db();
   const rows = await handle.all<OrderRow>("SELECT * FROM orders ORDER BY created_at DESC");
+  const links = await handle.all<{ local_order_id: string; account_id: string; remote_order_id: string }>(
+    "SELECT local_order_id, account_id, remote_order_id FROM exchange_order_links"
+  );
+  const linkByOrder = new Map(links.map((link) => [link.local_order_id, link]));
   const orders: ChartOrder[] = [];
   const history: ClosedChartOrder[] = [];
   const cancelled: CancelledChartOrder[] = [];
 
-  for (const row of rows) {
+  const withLink = (row: OrderRow): OrderRow => {
+    const link = linkByOrder.get(row.id);
+    if (!link) return row;
+    return {
+      ...row,
+      account_id: row.account_id || link.account_id,
+      remote_order_id: row.remote_order_id || link.remote_order_id,
+    };
+  };
+
+  for (const raw of rows) {
+    const row = withLink(raw);
     if (row.status === "closed") {
       history.push({
         ...baseOrder(row),
@@ -179,8 +202,8 @@ async function upsertOrder(
     `INSERT INTO orders (
       id, symbol, side, kind, order_type_label, entry_price, qty, tp_price, sl_price, leverage, status,
       created_at, close_price, close_reason, closed_at, pnl, updated_at, filled_at, contract_size, margin,
-      placed_bid, placed_ask, placed_last
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      placed_bid, placed_ask, placed_last, account_id, remote_order_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       symbol = excluded.symbol,
       side = excluded.side,
@@ -203,7 +226,9 @@ async function upsertOrder(
       margin = excluded.margin,
       placed_bid = excluded.placed_bid,
       placed_ask = excluded.placed_ask,
-      placed_last = excluded.placed_last`,
+      placed_last = excluded.placed_last,
+      account_id = COALESCE(excluded.account_id, orders.account_id),
+      remote_order_id = COALESCE(excluded.remote_order_id, orders.remote_order_id)`,
     [
       order.id,
       order.symbol,
@@ -228,6 +253,8 @@ async function upsertOrder(
       num(order.placedBid),
       num(order.placedAsk),
       num(order.placedLast),
+      asText(order.accountId),
+      asText(order.remoteOrderId),
     ]
   );
 }

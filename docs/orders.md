@@ -250,6 +250,9 @@ does not know about. Use one tab.
 If the database is empty and this browser still has saved orders, those orders
 are copied into the database on load.
 
+A live order also stores `accountId` and, when the exchange returns one,
+`remoteOrderId`. Those ids stay on the open order and on History after close.
+
 Every place, fill, edit, close and cancel is also stored in `order_events`.
 
 ## Main files

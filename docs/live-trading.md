@@ -59,9 +59,12 @@ A successful live Place has no separate “Order placed” banner. The Place
 button returns from **Placing…** to **Place**, and the order appears in the
 order-window list and on the chart.
 
-If the exchange response contains a readable id such as `order_id`, `orderId`,
-`id`, or `ticket`, that remote id is saved in `exchange_order_links` against
-the local `ord-…` id. Later modify, close, and cancel use that saved id.
+The local order then stores `accountId` for the account that placed it. If the
+exchange response contains a readable id such as `order_id`, `orderId`, `id`,
+or `ticket`, that value is stored on the order as `remoteOrderId` and also in
+`exchange_order_links`. Later take profit, stop loss, close, and close all use
+those two ids to reach the same ticket on the same account. History keeps both
+ids after the trade closes.
 
 ## What an error looks like
 
@@ -104,8 +107,8 @@ Pending cancel uses `bulkCancelPending`. An open trade uses `closePosition`.
 ## Other live cases
 
 - **No saved exchange id.** Place can still succeed locally when the response
-  has no readable id. Later modify or close then updates this terminal only,
-  because there is no remote id to send.
+  has no readable id. The order still keeps `accountId`. Later modify or close
+  then updates this terminal only, because there is no remote id to send.
 - **Live TP and SL.** With a live default account, this terminal skips local
   pending fills and local TP/SL closes. Those fills stay with the exchange.
 - **One send per click.** Place, modify, and close are sent once. A timeout or
@@ -129,7 +132,7 @@ exchange**. Place on that default returns the live-trading-pending error.
 | File | Role |
 | --- | --- |
 | `lib/exchange/liveOrders.ts` | Client place, modify, close, and chart-drop routing |
-| `lib/exchange/trade.ts` | Server place, modify, and close against the default account |
+| `lib/exchange/trade.ts` | Server place against the default account; modify and close against the order’s `accountId` and `remoteOrderId` |
 | `lib/exchange/adapters/wavexoneAdapter.ts` | Wave X One place, modify, and close |
 | `lib/exchange/adapters/customAdapter.ts` | Saved custom exchange; live calls return the pending-adapter error |
 | `lib/exchange/wavexone.ts` | Wave X One URL, fingerprint, and HTTP call |

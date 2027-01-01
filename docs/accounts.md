@@ -4,8 +4,9 @@ The top bar **Account** button opens a drawer for trading exchanges and the
 accounts under them. **Paper** is always listed first. When Paper is the
 default, orders stay on this terminal and no exchange call is sent. The
 platform is built so more exchanges can be added later. Wave X One is the live
-adapter today. **Custom exchange** stores a URL and token for a venue that does
-not have a trading adapter yet.
+adapter today; its URLs, fingerprint, and trading calls are described in
+[wavexone.md](./wavexone.md). **Custom exchange** stores a URL and token for a
+venue that does not have a trading adapter yet.
 
 Accounts and exchanges are saved in the same database as orders: SQLite at
 `data/orders.sqlite` by default, or Postgres when `ORDERS_DB=postgres`. The

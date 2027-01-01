@@ -71,6 +71,7 @@ interface ChartOrderStore {
     tickSize: number,
     contractSize?: number
   ) => void;
+  setOrderExchangeIds: (orderId: string, accountId: string | null, remoteOrderId: string | null) => void;
   removeOrder: (orderId: string) => void;
   closeOrder: (orderId: string, closePrice: number, reason: CloseReason, contractSize?: number) => void;
   closeAllPositions: (symbol: string, bid: number, ask: number, lastPrice: number, contractSize?: number) => void;
@@ -346,6 +347,15 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             return next;
           }),
           selectedOrderId: orderId,
+        })),
+
+      setOrderExchangeIds: (orderId, accountId, remoteOrderId) =>
+        set((s) => ({
+          orders: s.orders.map((order) =>
+            order.id === orderId
+              ? { ...order, accountId: accountId || order.accountId || null, remoteOrderId: remoteOrderId || order.remoteOrderId || null }
+              : order
+          ),
         })),
 
       removeOrder: (orderId) =>

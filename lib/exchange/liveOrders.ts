@@ -94,16 +94,20 @@ export async function placeLiveOrder(opts: {
     opts.tickSize,
     opts.contractSize
   );
-  if (order && result.accountId && result.remoteOrderId) {
-    await fetch("/api/exchange/link", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        localOrderId: order.id,
-        accountId: result.accountId,
-        remoteOrderId: result.remoteOrderId,
-      }),
-    });
+  if (order && result.accountId) {
+    useChartOrderStore.getState().setOrderExchangeIds(order.id, result.accountId, result.remoteOrderId ?? null);
+    if (result.remoteOrderId) {
+      await fetch("/api/exchange/link", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          localOrderId: order.id,
+          accountId: result.accountId,
+          remoteOrderId: result.remoteOrderId,
+        }),
+      });
+    }
+    return useChartOrderStore.getState().orders.find((item) => item.id === order.id) ?? order;
   }
   return order;
 }
@@ -119,12 +123,14 @@ export async function modifyLiveOrder(
     await refreshExchangeAccounts().catch(() => undefined);
   }
   const account = useExchangeAccountStore.getState().activeAccount();
-  if (!account) return;
+  if (!account && !order.accountId && !order.remoteOrderId) return;
   const response = await fetch("/api/exchange/modify", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       localOrderId: order.id,
+      accountId: order.accountId ?? null,
+      remoteOrderId: order.remoteOrderId ?? null,
       side: order.side,
       kind: order.kind,
       entryPrice: order.entryPrice,
@@ -160,11 +166,16 @@ export async function closeLiveOrder(order: ChartOrder): Promise<void> {
     await refreshExchangeAccounts().catch(() => undefined);
   }
   const account = useExchangeAccountStore.getState().activeAccount();
-  if (!account) return;
+  if (!account && !order.accountId && !order.remoteOrderId) return;
   const response = await fetch("/api/exchange/close", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ localOrderId: order.id, pending: order.status === "pending" }),
+    body: JSON.stringify({
+      localOrderId: order.id,
+      pending: order.status === "pending",
+      accountId: order.accountId ?? null,
+      remoteOrderId: order.remoteOrderId ?? null,
+    }),
   });
   if (!response.ok) throw new Error(await readError(response));
 }

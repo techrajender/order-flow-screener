@@ -11,9 +11,17 @@ export async function POST(request: Request) {
     if (!isRecord(body) || typeof body.localOrderId !== "string") {
       return Response.json({ error: "Invalid close request" }, { status: 400 });
     }
-    return Response.json(await closeExchangeOrder(body.localOrderId, body.pending === true), {
-      headers: { "cache-control": "no-store" },
-    });
+    return Response.json(
+      await closeExchangeOrder(
+        body.localOrderId,
+        body.pending === true,
+        typeof body.accountId === "string" ? body.accountId : null,
+        typeof body.remoteOrderId === "string" ? body.remoteOrderId : null
+      ),
+      {
+        headers: { "cache-control": "no-store" },
+      }
+    );
   } catch (error) {
     const status = error instanceof ExchangeRequestError ? error.status : 502;
     const message = error instanceof Error ? error.message : "Could not close the exchange order";

@@ -88,6 +88,8 @@ export interface ChartOrder {
   placedBid?: number;
   placedAsk?: number;
   placedLast?: number;
+  accountId?: string | null;
+  remoteOrderId?: string | null;
 }
 
 export type CloseReason = "tp" | "sl" | "manual";

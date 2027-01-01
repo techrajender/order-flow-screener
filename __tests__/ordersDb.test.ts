@@ -60,6 +60,7 @@ describe("sqlite order migrations and ledger", () => {
       "005_exchange_accounts.sql",
       "006_exchanges.sql",
       "007_slippage_unit.sql",
+      "008_order_exchange_ids.sql",
     ]);
     expect(second).toEqual([]);
 
@@ -85,6 +86,8 @@ describe("sqlite order migrations and ledger", () => {
           placedBid: 49999,
           placedAsk: 50000,
           placedLast: 50000,
+          accountId: "acct-live",
+          remoteOrderId: "wx-1001",
         },
       ],
       history: [],
@@ -99,11 +102,97 @@ describe("sqlite order migrations and ledger", () => {
     expect(saved.orders[0]?.qty).toBe(0.5);
     expect(saved.orders[0]?.tpPrice).toBe(51000);
     expect(saved.orders[0]?.margin).toBe(250);
-    expect(saved.migrations).toHaveLength(7);
+    expect(saved.orders[0]?.accountId).toBe("acct-live");
+    expect(saved.orders[0]?.remoteOrderId).toBe("wx-1001");
+    expect(saved.migrations).toHaveLength(8);
 
     const loaded = await readOrderLedger();
     expect(loaded.orders).toHaveLength(1);
     expect(loaded.orders[0]?.placedAsk).toBe(50000);
+    expect(loaded.orders[0]?.accountId).toBe("acct-live");
+    expect(loaded.orders[0]?.remoteOrderId).toBe("wx-1001");
+  });
+
+  it("keeps account and exchange ids when a later snapshot omits them, and on history", async () => {
+    const open = {
+      id: "ord-live",
+      symbol: "BTCUSDT",
+      side: "buy" as const,
+      kind: "market" as const,
+      orderTypeLabel: "Market Buy",
+      entryPrice: 50000,
+      qty: 0.1,
+      tpPrice: 51000,
+      slPrice: 49000,
+      leverage: 100,
+      status: "active" as const,
+      createdAt: 2,
+      updatedAt: 2,
+      filledAt: 2,
+      accountId: "acct-live",
+      remoteOrderId: "wx-2002",
+    };
+    await writeOrderLedger({
+      orders: [open],
+      history: [],
+      cancelled: [],
+      priceAlerts: [],
+      defaultLeverage: 100,
+      pillDisplay: "usd",
+      showZoneFill: true,
+    });
+
+    await writeOrderLedger({
+      orders: [
+        {
+          id: open.id,
+          symbol: open.symbol,
+          side: open.side,
+          kind: open.kind,
+          orderTypeLabel: open.orderTypeLabel,
+          entryPrice: open.entryPrice,
+          qty: open.qty,
+          tpPrice: open.tpPrice,
+          slPrice: open.slPrice,
+          leverage: open.leverage,
+          status: open.status,
+          createdAt: open.createdAt,
+          updatedAt: open.updatedAt,
+          filledAt: open.filledAt,
+        },
+      ],
+      history: [],
+      cancelled: [],
+      priceAlerts: [],
+      defaultLeverage: 100,
+      pillDisplay: "usd",
+      showZoneFill: true,
+    });
+    const kept = await readOrderLedger();
+    expect(kept.orders[0]?.accountId).toBe("acct-live");
+    expect(kept.orders[0]?.remoteOrderId).toBe("wx-2002");
+
+    await writeOrderLedger({
+      orders: [],
+      history: [
+        {
+          ...open,
+          status: "closed",
+          closePrice: 50100,
+          closeReason: "manual",
+          closedAt: 3,
+          pnl: 10,
+        },
+      ],
+      cancelled: [],
+      priceAlerts: [],
+      defaultLeverage: 100,
+      pillDisplay: "usd",
+      showZoneFill: true,
+    });
+    const closed = await readOrderLedger();
+    expect(closed.history[0]?.accountId).toBe("acct-live");
+    expect(closed.history[0]?.remoteOrderId).toBe("wx-2002");
   });
 
   it("opens the configured SQLite client", async () => {

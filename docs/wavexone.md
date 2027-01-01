@@ -43,8 +43,10 @@ Accounts and exchanges use the same database as orders: SQLite at
 | Slippage | Signed pips or points applied on Place and on pending trigger edits. |
 | Default | One account can be active. Paper is the default when no account is active. |
 
-After a successful Place, the local `ord-…` id is linked to the Wave X One
-order id in `exchange_order_links` when the response contains a readable id.
+After a successful Place, the order stores `accountId` and, when the response
+contains a readable id, `remoteOrderId`. The same pair is also written to
+`exchange_order_links`. Modify, close, and close all send those ids so the
+call reaches the account and ticket that placed the trade.
 
 ## Request shape
 
@@ -129,9 +131,10 @@ pending trigger edit applies slippage again to the new trigger.
 in the Place response, including nested `data` or `result`. A string body is
 scanned for the same keys.
 
-When an id is found, modify and close send that remote id. When no id is
-found, the local order can still appear, and later modify or close stays on
-this terminal.
+When an id is found, it is saved on the order as `remoteOrderId`. Modify and
+close send that id with the order’s `accountId`. When no id is found, the
+local order can still appear, and later modify or close stays on this
+terminal.
 
 ## Success and errors
 
