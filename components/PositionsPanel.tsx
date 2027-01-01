@@ -19,6 +19,7 @@ import {
   formatMarginLevel,
   getContractSize,
   getOrderPriceStep,
+  getPipSize,
   type ChartOrder,
   type ClosedChartOrder,
   type PriceAlert,
@@ -29,6 +30,7 @@ import { useSessionStore } from "@/lib/session/SessionContext";
 import type { MarketType } from "@/lib/types/market";
 import { refreshOrderLedger } from "@/hooks/useChartOrderDb";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
+import { closeLiveOrder, modifyLiveOrder } from "@/lib/exchange/liveOrders";
 import { useUIStore } from "@/lib/store/uiStore";
 import "./PositionsPanel.css";
 
@@ -136,7 +138,6 @@ export default function PositionsPanel({
   const bestBid = bids[0]?.price ?? lastPrice;
   const bestAsk = asks[0]?.price ?? lastPrice;
   const decimals = Math.max(2, priceDecimals(tickSize, lastPrice || bestBid || bestAsk));
-  const priceStep = getOrderPriceStep(symbol, marketType, tickSize);
 
   const positions = useMemo(() => orders.filter((order) => order.status === "active"), [orders]);
   const pending = useMemo(() => orders.filter((order) => order.status === "pending"), [orders]);
@@ -165,7 +166,25 @@ export default function PositionsPanel({
     const quote = liveQuote(order.symbol, symbol, bestBid, bestAsk, lastPrice);
     if (!quote) return;
     const exit = exitMarkPrice(order.side, quote.bid, quote.ask, quote.last);
-    closeOrder(order.id, exit, "manual", contractSizeFor(order.symbol, marketType));
+    void (async () => {
+      try {
+        await closeLiveOrder(order);
+        closeOrder(order.id, exit, "manual", contractSizeFor(order.symbol, marketType));
+      } catch {
+        // Keep the local position if the exchange close failed.
+      }
+    })();
+  };
+
+  const saveLive = (order: ChartOrder, patch: { qty?: number; entryPrice?: number; tpPrice?: number | null; slPrice?: number | null }) => {
+    const step = getOrderPriceStep(order.symbol, marketType, tickSize);
+    const size = contractSizeFor(order.symbol, marketType);
+    updatePlacedOrder(order.id, patch, lastPrice || order.entryPrice, step, size);
+    const next = useChartOrderStore.getState().orders.find((item) => item.id === order.id);
+    if (!next) return;
+    void modifyLiveOrder(next, getPipSize(order.symbol, marketType, tickSize), step, lastPrice || order.entryPrice, {
+      slipEntry: patch.entryPrice !== undefined,
+    }).catch(() => undefined);
   };
 
   const watchingAlerts = priceAlerts.filter((alert) => !alert.triggeredAt).length;
@@ -383,9 +402,7 @@ export default function PositionsPanel({
               last={lastPrice}
               onSelect={openOrder}
               onClose={closeLive}
-              onSave={(order, patch) =>
-                updatePlacedOrder(order.id, patch, lastPrice || order.entryPrice, priceStep, contractSizeFor(order.symbol, marketType))
-              }
+              onSave={saveLive}
             />
           )}
           {tab === "pending" && (
@@ -395,10 +412,17 @@ export default function PositionsPanel({
               decimals={decimals}
               selectedOrderId={selectedOrderId}
               onSelect={openOrder}
-              onCancel={(order) => removeOrder(order.id)}
-              onSave={(order, patch) =>
-                updatePlacedOrder(order.id, patch, lastPrice || order.entryPrice, priceStep, contractSizeFor(order.symbol, marketType))
-              }
+              onCancel={(order) => {
+                void (async () => {
+                  try {
+                    await closeLiveOrder(order);
+                    removeOrder(order.id);
+                  } catch {
+                    // Keep the pending order if the exchange cancel failed.
+                  }
+                })();
+              }}
+              onSave={saveLive}
             />
           )}
           {tab === "history" && <HistoryTable rows={history} empty="No closed trades" decimals={decimals} />}
@@ -447,7 +471,18 @@ export default function PositionsPanel({
             type="button"
             className="positions-close-all"
             disabled={!positions.some((order) => order.symbol === symbol)}
-            onClick={() => closeAllPositions(symbol, bestBid, bestAsk, lastPrice, contractSizeFor(symbol, marketType))}
+            onClick={() => {
+              void (async () => {
+                try {
+                  for (const order of positions.filter((item) => item.symbol === symbol)) {
+                    await closeLiveOrder(order);
+                  }
+                  closeAllPositions(symbol, bestBid, bestAsk, lastPrice, contractSizeFor(symbol, marketType));
+                } catch {
+                  // Leave remaining positions open if an exchange close failed.
+                }
+              })();
+            }}
           >
             Close all
           </button>

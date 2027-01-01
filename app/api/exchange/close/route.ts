@@ -1,0 +1,22 @@
+import { closeExchangeOrder } from "@/lib/exchange/trade";
+import { ExchangeRequestError } from "@/lib/exchange/errors";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object";
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    if (!isRecord(body) || typeof body.localOrderId !== "string") {
+      return Response.json({ error: "Invalid close request" }, { status: 400 });
+    }
+    return Response.json(await closeExchangeOrder(body.localOrderId, body.pending === true), {
+      headers: { "cache-control": "no-store" },
+    });
+  } catch (error) {
+    const status = error instanceof ExchangeRequestError ? error.status : 502;
+    const message = error instanceof Error ? error.message : "Could not close the exchange order";
+    return Response.json({ error: message }, { status });
+  }
+}

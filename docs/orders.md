@@ -1,7 +1,11 @@
 # Paper orders
 
-Orders in this terminal are simulated. Nothing is sent to an exchange. The
-order window is marked **SIM**.
+Orders in this terminal are simulated until you add an exchange and an account.
+With Paper as the default, nothing is sent to an exchange and the order window is
+marked **SIM**. With a default live account, Place, modify, close and cancel go
+through that account and the order window is marked **LIVE**.
+
+Exchange setup, URL, token, and slippage are described in [accounts.md](./accounts.md).
 
 You can place market and pending orders, drag entry, take profit and stop loss
 on the candlestick chart, and manage open trades in the Positions panel.
@@ -250,6 +254,7 @@ Every place, fill, edit, close and cancel is also stored in `order_events`.
 
 | File | Role |
 | --- | --- |
+| `components/AccountDrawer.tsx` | Exchanges and accounts drawer |
 | `components/ChartOrderPanel.tsx` | Order window |
 | `components/FootprintChart.tsx` | Order button, single-chart lines and dragging |
 | `components/SplitCandlestickPane.tsx` | Lines and dragging on a split candle pane |

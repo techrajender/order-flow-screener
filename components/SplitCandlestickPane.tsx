@@ -18,6 +18,7 @@ import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLa
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderHitIsHandle, orderZoneBoxFromPixels, orderZoneMaxRight, type OrderHit, type OrderOverlayTarget, type OrderZoneRect, type OrderZoneResize } from "@/lib/render/chartOrderOverlay";
 import { orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
+import { commitPlacedHandle } from "@/lib/exchange/liveOrders";
 import {
   AXIS_DRAG_SCALE,
   AXIS_W,
@@ -631,9 +632,21 @@ export default function SplitCandlestickPane({
           orderDragRef.current = null;
           if (orderDrag.moved && orderDrag.price != null) {
             const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? orderDrag.price;
-            useChartOrderStore
-              .getState()
-              .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, orderDrag.price, refPrice, orderPriceStep);
+            if (orderDrag.isDraft) {
+              useChartOrderStore
+                .getState()
+                .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, orderDrag.price, refPrice, orderPriceStep);
+            } else {
+              void commitPlacedHandle({
+                symbol,
+                orderId: orderDrag.orderId,
+                kind: orderDrag.kind,
+                price: orderDrag.price,
+                refPrice,
+                tickSize: orderPriceStep,
+                pipSize: orderPipSize,
+              }).catch(() => undefined);
+            }
           }
           if (containerRef.current) containerRef.current.style.cursor = "";
           if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);

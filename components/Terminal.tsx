@@ -8,7 +8,9 @@ import { useChartOrderDb } from "@/hooks/useChartOrderDb";
 import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
+import { refreshExchangeAccounts } from "@/lib/store/exchangeAccountStore";
 import ChartOrderPanel from "@/components/ChartOrderPanel";
+import AccountDrawer from "@/components/AccountDrawer";
 import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
 import { MarketSessionProvider, useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
@@ -75,6 +77,10 @@ function SessionTerminal() {
   useAlerts();
   useChartOrderDb();
   useChartOrderExecution();
+
+  useEffect(() => {
+    void refreshExchangeAccounts().catch(() => undefined);
+  }, []);
 
   const panels = useUIStore((s) => s.panels);
   const theme = useUIStore((s) => s.theme);
@@ -311,6 +317,7 @@ function SessionTerminal() {
       )}
 
       <StatusBar />
+      <AccountDrawer />
       <AlertToasts />
     </div>
   );

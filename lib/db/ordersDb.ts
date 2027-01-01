@@ -49,14 +49,18 @@ function asRequired(value: number | string | null | undefined, fallback = 0): nu
   return asNumber(value) ?? fallback;
 }
 
+export async function getOrdersSql(): Promise<SqlClient> {
+  return db();
+}
+
 async function db(): Promise<SqlClient> {
   const key = `${ordersDbDriver()}:${process.env.ORDERS_DB_PATH || ""}:${process.env.DATABASE_URL || process.env.POSTGRES_URL || ""}`;
   if (!globalForDb.ordersSql || globalForDb.ordersSqlKey !== key) {
     const next = await openOrdersClient();
-    await migrateOrdersDb(next);
     globalForDb.ordersSql = next;
     globalForDb.ordersSqlKey = key;
   }
+  await migrateOrdersDb(globalForDb.ordersSql);
   return globalForDb.ordersSql;
 }
 

@@ -18,6 +18,7 @@ import { GitHubIcon, REPO_URL, Wordmark } from "@/components/Logo";
 import { Icon } from "@/components/ui/Icons";
 import { Button, Menu, MenuCheckbox, MenuSection, Segmented, Select } from "@/components/ui/Primitives";
 import AlertsMenu from "@/components/AlertsMenu";
+import { useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
 import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
 import LayoutMenu from "@/components/LayoutMenu";
@@ -339,6 +340,15 @@ export default function TopBar() {
       </div>
 
       <div className="topbar-group topbar-tools">
+        <Button
+          className="chip"
+          data-hint="Exchange accounts"
+          aria-label="Accounts"
+          onClick={() => useExchangeAccountStore.getState().setDrawerOpen(true)}
+        >
+          <Icon.Account />
+          <span className="hide-compact">Account</span>
+        </Button>
         <AlertsMenu />
         <RecordingsMenu />
         <ExportMenu />

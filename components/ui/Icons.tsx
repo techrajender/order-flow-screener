@@ -43,6 +43,7 @@ import {
   Minimize2,
   MoreHorizontal,
   Pencil,
+  Plus,
   PanelsTopLeft,
   ReceiptText,
   Scale,
@@ -50,6 +51,7 @@ import {
   Settings,
   SlidersHorizontal,
   Upload,
+  UserRound,
   type LucideProps,
 } from "lucide-react";
 
@@ -94,6 +96,8 @@ export const Icon = {
   Layers: () => <Layers2 {...base} />,
   Sliders: () => <SlidersHorizontal {...base} />,
   Settings: () => <Settings {...base} />,
+  Account: () => <UserRound {...base} />,
+  Plus: () => <Plus {...base} size={14} />,
   Search: () => <Search {...base} size={14} />,
   Info: () => <Info {...base} size={13} />,
   Chevron: () => <ChevronDown {...base} size={14} />,

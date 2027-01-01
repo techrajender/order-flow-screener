@@ -57,6 +57,9 @@ describe("sqlite order migrations and ledger", () => {
       "002_order_events.sql",
       "003_order_fill_details.sql",
       "004_price_alert_details.sql",
+      "005_exchange_accounts.sql",
+      "006_exchanges.sql",
+      "007_slippage_unit.sql",
     ]);
     expect(second).toEqual([]);
 
@@ -96,7 +99,7 @@ describe("sqlite order migrations and ledger", () => {
     expect(saved.orders[0]?.qty).toBe(0.5);
     expect(saved.orders[0]?.tpPrice).toBe(51000);
     expect(saved.orders[0]?.margin).toBe(250);
-    expect(saved.migrations).toHaveLength(4);
+    expect(saved.migrations).toHaveLength(7);
 
     const loaded = await readOrderLedger();
     expect(loaded.orders).toHaveLength(1);

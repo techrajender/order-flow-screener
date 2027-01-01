@@ -37,6 +37,8 @@ import {
   type TriggerInputMode,
 } from "@/lib/engine/chartOrders";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
+import { closeLiveOrder, placeLiveOrder } from "@/lib/exchange/liveOrders";
+import { useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
 import { getActivePaneId, selectPaneCandleStyle, useUIStore } from "@/lib/store/uiStore";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { Icon } from "@/components/ui/Icons";
@@ -139,7 +141,9 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const updateDraft = useChartOrderStore((s) => s.updateDraft);
   const setDraftSide = useChartOrderStore((s) => s.setDraftSide);
   const resetDraft = useChartOrderStore((s) => s.resetDraft);
-  const placeDraft = useChartOrderStore((s) => s.placeDraft);
+  const activeAccount = useExchangeAccountStore((s) => s.accounts.find((account) => account.active) ?? null);
+  const [placing, setPlacing] = useState(false);
+  const [placeError, setPlaceError] = useState<string | null>(null);
   const removeOrder = useChartOrderStore((s) => s.removeOrder);
   const closeOrder = useChartOrderStore((s) => s.closeOrder);
   const clearSymbolOrders = useChartOrderStore((s) => s.clearSymbolOrders);
@@ -178,7 +182,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
       <aside className="order-panel" aria-label="Order planner">
         <div className="order-panel-header">
           <strong>{displaySymbol(symbol)}</strong>
-          <span className="order-sim-badge">SIM</span>
+          <span className="order-sim-badge">{activeAccount ? "LIVE" : "SIM"}</span>
           <button type="button" className="order-icon-btn" onClick={onClose} aria-label="Close order panel">
             <Icon.Close />
           </button>
@@ -285,7 +289,12 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
       <div className="order-panel-header">
         <div className="order-panel-symbol">
           <strong>{displaySymbol(symbol)}</strong>
-          <span className="order-sim-badge" title="Simulated local paper orders — no real trades are sent">SIM</span>
+          <span
+            className="order-sim-badge"
+            title={activeAccount ? `Orders go to the default account ${activeAccount.name}` : "Simulated local paper orders — no real trades are sent"}
+          >
+            {activeAccount ? "LIVE" : "SIM"}
+          </span>
         </div>
         <div className="order-panel-header-actions">
           <button
@@ -542,12 +551,29 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           className={`order-submit-btn ${draft.side === "buy" ? "is-buy" : "is-sell"}`}
-          disabled={Boolean(ticketError)}
-          onClick={() => placeDraft(symbol, bidPrice, askPrice, refPrice, priceStep, contractSize)}
+          disabled={Boolean(ticketError) || placing}
+          onClick={() => {
+            setPlaceError(null);
+            setPlacing(true);
+            void placeLiveOrder({
+              symbol,
+              marketType,
+              tickSize: priceStep,
+              bid: bidPrice,
+              ask: askPrice,
+              lastPrice: refPrice,
+              contractSize,
+            })
+              .catch((error: unknown) => {
+                setPlaceError(error instanceof Error ? error.message : "Could not place the exchange order");
+              })
+              .finally(() => setPlacing(false));
+          }}
         >
-          Place {typeLabel}
+          {placing ? "Placing…" : `Place ${typeLabel}`}
         </button>
         {ticketError && <p className="order-field-error">{ticketError}</p>}
+        {placeError && <p className="order-field-error">{placeError}</p>}
 
         <div className="order-summary">
           {draft.showDetails && (
@@ -603,7 +629,21 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
           <div className="order-list">
             <div className="order-list-head">
               <span>Orders ({symbolOrders.length})</span>
-              <button type="button" onClick={() => clearSymbolOrders(symbol)}>Clear</button>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      for (const ord of symbolOrders) await closeLiveOrder(ord);
+                      clearSymbolOrders(symbol);
+                    } catch (error) {
+                      setPlaceError(error instanceof Error ? error.message : "Could not close the exchange order");
+                    }
+                  })();
+                }}
+              >
+                Clear
+              </button>
             </div>
             {symbolOrders.map((ord) => {
               const rr = computeOrderRiskReward(ord.side, ord.entryPrice, ord.tpPrice, ord.slPrice, ord.qty, contractSize);
@@ -656,11 +696,18 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                       aria-label={`Cancel ${ord.orderTypeLabel}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (ord.status === "active") {
-                          closeOrder(ord.id, exitQuote, "manual", contractSize);
-                        } else {
-                          removeOrder(ord.id);
-                        }
+                        void (async () => {
+                          try {
+                            await closeLiveOrder(ord);
+                            if (ord.status === "active") {
+                              closeOrder(ord.id, exitQuote, "manual", contractSize);
+                            } else {
+                              removeOrder(ord.id);
+                            }
+                          } catch (error) {
+                            setPlaceError(error instanceof Error ? error.message : "Could not close the exchange order");
+                          }
+                        })();
                       }}
                     >
                       <Icon.Close />
