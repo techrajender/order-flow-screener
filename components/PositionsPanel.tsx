@@ -459,6 +459,7 @@ function PositionTable({
             <th>Current Price</th>
             <th>T/P</th>
             <th>S/L</th>
+            <th>Points</th>
             <th>P/L, USD</th>
             <th aria-label="Actions" />
           </tr>
@@ -466,7 +467,7 @@ function PositionTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={9} className="positions-empty">
+              <td colSpan={10} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -476,6 +477,7 @@ function PositionTable({
             const current = quote ? exitMarkPrice(order.side, quote.bid, quote.ask, quote.last) : 0;
             const size = contractSizeFor(order.symbol, marketType);
             const pnl = current > 0 ? computeOrderPnl(order.side, order.entryPrice, current, order.qty, size) : null;
+            const points = current > 0 ? pricePoints(order.side, order.entryPrice, current) : null;
             return (
               <tr
                 key={order.id}
@@ -509,6 +511,9 @@ function PositionTable({
                       {order.slPrice ? formatPriceValue(order.slPrice, decimals) : "—"}
                     </button>
                   )}
+                </td>
+                <td className={points === null ? "" : points < 0 ? "is-sell" : points > 0 ? "is-buy" : ""} title="Price points gained or lost">
+                  {points === null ? "—" : formatTradePoints(points, decimals)}
                 </td>
                 <td className={pnl === null ? "" : pnl < 0 ? "is-sell" : pnl > 0 ? "is-buy" : ""}>
                   {pnl === null ? "—" : formatBlotterPnl(pnl)}
@@ -725,6 +730,7 @@ function historyDayLabel(timestamp: number) {
 
 function formatTradeTime(timestamp: number) {
   return new Date(timestamp).toLocaleString("en-US", {
+    year: "numeric",
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -732,6 +738,21 @@ function formatTradeTime(timestamp: number) {
     second: "2-digit",
     hour12: true,
   });
+}
+
+function pricePoints(side: ChartOrder["side"], entryPrice: number, exitPrice: number) {
+  if (!(entryPrice > 0) || !(exitPrice > 0)) return 0;
+  return side === "buy" ? exitPrice - entryPrice : entryPrice - exitPrice;
+}
+
+function tradePoints(order: ClosedChartOrder) {
+  return pricePoints(order.side, order.entryPrice, order.closePrice);
+}
+
+function formatTradePoints(points: number, decimals: number) {
+  if (!Number.isFinite(points)) return "—";
+  const sign = points > 0 ? "+" : points < 0 ? "−" : "";
+  return `${sign}${formatPriceValue(Math.abs(points), decimals)}`;
 }
 
 function openTime(order: ClosedChartOrder) {
@@ -790,19 +811,21 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
             <th>Target hit</th>
             <th>SL hit</th>
             <th>Manual</th>
+            <th>Points</th>
             <th>P/L, USD</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={14} className="positions-empty">
+              <td colSpan={15} className="positions-empty">
                 {empty}
               </td>
             </tr>
           )}
           {[...groups.entries()].map(([label, trades]) => {
             const total = trades.reduce((sum, trade) => sum + trade.pnl, 0);
+            const points = trades.reduce((sum, trade) => sum + tradePoints(trade), 0);
             const targets = trades.filter((trade) => trade.closeReason === "tp").length;
             const stops = trades.filter((trade) => trade.closeReason === "sl").length;
             return (
@@ -813,10 +836,12 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
                     {" · "}
                     {targets} target · {stops} SL
                   </td>
+                  <td className={points < 0 ? "is-sell" : points > 0 ? "is-buy" : ""}>{formatTradePoints(points, decimals)}</td>
                   <td className={total < 0 ? "is-sell" : total > 0 ? "is-buy" : ""}>{formatBlotterPnl(total)}</td>
                 </tr>
                 {trades.map((order) => {
                   const outcome = closeOutcome(order);
+                  const points = tradePoints(order);
                   return (
                     <tr key={`${order.id}-${order.closedAt}`}>
                       <td>
@@ -837,6 +862,9 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
                       <HitCell hit={outcome.target} label="Hit" tone="buy" />
                       <HitCell hit={outcome.stop} label="Hit" tone="sell" />
                       <HitCell hit={outcome.manual} label="Closed" tone="manual" />
+                      <td className={points < 0 ? "is-sell" : points > 0 ? "is-buy" : ""} title="Price points gained or lost">
+                        {formatTradePoints(points, decimals)}
+                      </td>
                       <td className={order.pnl < 0 ? "is-sell" : order.pnl > 0 ? "is-buy" : ""}>{formatBlotterPnl(order.pnl)}</td>
                     </tr>
                   );
