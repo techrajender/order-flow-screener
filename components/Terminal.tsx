@@ -10,7 +10,7 @@ import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import { refreshExchangeAccounts } from "@/lib/store/exchangeAccountStore";
-import ChartOrderPanel from "@/components/ChartOrderPanel";
+import OrderDock from "@/components/orders/OrderDock";
 import AccountDrawer from "@/components/AccountDrawer";
 import AlertToasts from "@/components/AlertToasts";
 import ReplayBar from "@/components/ReplayBar";
@@ -280,9 +280,7 @@ function SessionTerminal() {
         </div>
 
         {orderPanelDocked && (
-          <div className="order-dock">
-            <ChartOrderPanel onClose={() => setOrderPanelOpen(false)} />
-          </div>
+          <OrderDock onClose={() => setOrderPanelOpen(false)} />
         )}
 
         {showSidebar && (

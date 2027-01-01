@@ -68,7 +68,7 @@ ids after the trade closes.
 
 ## What an error looks like
 
-On Place, close, cancel, or **Clear** from the order window, a red error line
+On Place, close, cancel, or **Close all** from the order window, a red error line
 appears under the Place button. The text is the server or exchange message, or
 a fallback such as `Could not place the exchange order`.
 
@@ -93,7 +93,7 @@ error. On Place, that leaves the local order uncreated.
 | --- | --- | --- | --- |
 | Place from the order window | First | Local order is left uncreated | Yes, under Place |
 | Close or cancel from the order window | First | Local order stays | Yes, under Place |
-| Clear from the order window | First, one by one | Remaining local orders stay | Yes, under Place |
+| Close all from the order window | First, one by one | Remaining local orders stay | Yes, in the Orders panel |
 | Close, cancel, or Close all from Positions | First | Local order stays | No message |
 | Edit TP/SL or pending price in Positions | After the local edit | Local prices already changed | No message |
 | Drag entry, TP, or SL on the chart | After the local drag | Chart line stays at the new price | No message |

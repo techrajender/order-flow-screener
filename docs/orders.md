@@ -18,10 +18,11 @@ on the candlestick chart, and manage open trades in the Positions panel.
   layout. The **Order** button is on the chart toolbar.
 - Click **Order** to open the order window. Click it again, or use the close
   button, to hide it.
-- In the classic layout the order window is a full-height column on the right of
-  the chart, studies and positions. The order book stays further right.
-- When the chart is maximized, or the workspace is in grid layout, the order
-  window stays inside the chart panel.
+- In the classic layout the order column is a full-height stack on the right of
+  the chart, studies and positions. The ticket sits above a separate Orders
+  panel. The order book stays further right.
+- When the chart is maximized, or the workspace is in grid layout, that same
+  stack stays inside the chart panel.
 - Order lines are drawn on a single candlestick chart, and on each candle pane
   in a split layout. Cluster, profile and other views do not draw them.
 
@@ -90,10 +91,22 @@ After an order is placed, its lines stay on the chart. The draft preview hides
 until you change the ticket again. You can place several orders on the same
 symbol.
 
-The list at the bottom of the order window shows that symbol’s open and pending
-orders, with live P/L on filled trades. The close button on a filled trade
-closes it at the current exit price. The close button on a pending order
-cancels it. **Clear** cancels every open and pending order for that symbol.
+The Orders panel under the ticket shows that symbol’s open and pending orders.
+The ticket stays first in the column and keeps the space it needs to place an
+order. The ticket and the Orders panel each scroll on their own. The Orders
+panel starts at the height of its rows, then stops growing so the ticket stays
+usable. Collapse Orders to leave only its header, so the ticket fills the rest
+of the column. Expand it again from the header or the chevron. **Maximize
+Orders** fills the same order column with that panel and hides the ticket.
+Restore, or Esc, brings the ticket back. The header shows the total live P/L
+for open trades on that symbol. **Close all** appears in the header while
+Orders is expanded. Each row shows the side, size, order type, status,
+live P/L on filled trades, and the entry, take profit, and stop loss. The time
+under the P/L is the time since entry, updated every second. A pending order
+shows the time since placement under its price. The close button on a filled
+trade closes it at the current exit price. The close button on a pending order
+cancels it. **Close all** closes open trades into History, the same way **Close
+all** does in Positions, and cancels pending orders for that symbol.
 
 ## Chart lines and dragging
 
@@ -118,8 +131,11 @@ the order is drawn.
 
 The line follows the pointer while you drag, but the order keeps its previous
 price until you release. A click that does not move the line leaves the price
-unchanged. Releasing the pointer updates the order and then saves it with
-`PUT /api/orders`.
+unchanged. After you scroll the chart, the drop stays at the price under the
+pointer. Dragging toward the top or bottom edge scrolls the chart so the line
+can land above or below the prices that were on screen. The chart stays at
+that scrolled location after the drop. Releasing the pointer updates the order
+and then saves it with `PUT /api/orders`.
 
 | What you drag | Draft | Placed order |
 | --- | --- | --- |
@@ -275,7 +291,10 @@ Every place, fill, edit, close and cancel is also stored in `order_events`.
 | File | Role |
 | --- | --- |
 | `components/AccountDrawer.tsx` | Exchanges and accounts drawer |
-| `components/ChartOrderPanel.tsx` | Order window |
+| `components/ChartOrderPanel.tsx` | Order ticket |
+| `components/orders/OrderDock.tsx` | Ticket and Orders stacked in the order column |
+| `components/orders/OrdersPanel.tsx` | Orders panel, collapse, and maximize |
+| `components/orders/OrderListItem.tsx` | One order row |
 | `components/FootprintChart.tsx` | Order button, single-chart lines and dragging |
 | `components/SplitCandlestickPane.tsx` | Lines and dragging on a split candle pane |
 | `components/PositionsPanel.tsx` | Positions, pending, history, alerts and the collapsed bar |

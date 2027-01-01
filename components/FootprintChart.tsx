@@ -26,11 +26,11 @@ import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
-import ChartOrderPanel from "./ChartOrderPanel";
+import OrderDock from "./orders/OrderDock";
 import SmcSettingsMenu from "./SmcSettingsMenu";
 import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, isOpenPositionStatus, isPendingStatus } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderHitIsHandle, orderZoneBoxFromPixels, orderZoneMaxRight, type OrderHit, type OrderOverlayTarget, type OrderZoneRect, type OrderZoneResize } from "@/lib/render/chartOrderOverlay";
-import { orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
+import { advanceOrderLevelDrag, orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import { commitPlacedHandle } from "@/lib/exchange/liveOrders";
 import SplitCandlestickPane from "./SplitCandlestickPane";
@@ -668,7 +668,7 @@ export default function FootprintChart() {
           />
         </div>
         {showInlineOrderPanel && (
-          <ChartOrderPanel onClose={() => setOrderPanelOpen(false)} />
+          <OrderDock inline onClose={() => setOrderPanelOpen(false)} />
         )}
       </div>
       <ChartContextMenu
@@ -774,6 +774,7 @@ function FootprintLeafPane({
   const orderHitsRef = useRef<OrderHit[]>([]);
   const orderZoneRef = useRef<OrderZoneRect | null>(null);
   const orderDragRef = useRef<OrderLevelDrag | null>(null);
+  const orderDragScrollRaf = useRef(0);
   const zoneResizeRef = useRef<OrderZoneResize | null>(null);
   const isCandleLeaf = splitView === "off" && cellView === "candle";
   const orderPipSize = getPipSize(symbol, marketType, tickSize);
@@ -947,7 +948,7 @@ function FootprintLeafPane({
       view.scrollY = anchorScrollToMaxPrice(view.scrollY, view.ladderMax, maxPrice, tick, rowH);
       if (view.scrollY !== prevScrollY) animatorRef.current?.shiftY(view.scrollY - prevScrollY);
       view.ladderMax = maxPrice;
-      if (view.followY) {
+      if (view.followY && !orderDragRef.current) {
         view.scrollY = followPriceScroll({
           scrollY: view.scrollY,
           maxPrice,
@@ -1875,11 +1876,21 @@ function FootprintLeafPane({
       const layout = layoutRef.current;
       const view = viewRef.current;
       if (layout) {
-        const nextPrice = layout.maxPrice - ((y - layout.plotT + view.scrollY) / view.rowH) * layout.tick;
         // The line follows the pointer. The order and the database wait for the drop.
-        if (!orderDrag.moved && Math.abs(y - orderDrag.startY) < DRAG_THRESHOLD) return;
-        orderDrag.moved = true;
-        orderDrag.price = nextPrice;
+        // Near the top or bottom edge the chart scrolls so the drop can land off the current view.
+        const keepScrolling = advanceOrderLevelDrag(orderDrag, y, layout, view, DRAG_THRESHOLD);
+        if (keepScrolling && orderDrag.moved && orderDragScrollRaf.current === 0) {
+          const tick = () => {
+            orderDragScrollRaf.current = 0;
+            const drag = orderDragRef.current;
+            const nextLayout = layoutRef.current;
+            if (!drag || !nextLayout || drag.lastY == null) return;
+            const again = advanceOrderLevelDrag(drag, drag.lastY, nextLayout, viewRef.current, DRAG_THRESHOLD);
+            redraw();
+            if (again && drag.moved) orderDragScrollRaf.current = requestAnimationFrame(tick);
+          };
+          orderDragScrollRaf.current = requestAnimationFrame(tick);
+        }
       }
       containerRef.current!.style.cursor = "ns-resize";
       hideTooltip();
@@ -2124,7 +2135,9 @@ function FootprintLeafPane({
           store.clearOrderLeg(symbol, hit.orderId, hit.isDraft, hit.kind);
         } else {
           store.selectOrder(hit.orderId);
-          orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind, startY: y, price: null, moved: false };
+          orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind, startY: y, lastY: y, price: null, moved: false };
+          view.followY = false;
+          getAnimator().sync(view);
           e.currentTarget.setPointerCapture(e.pointerId);
           containerRef.current!.style.cursor = "ns-resize";
         }
@@ -2147,7 +2160,9 @@ function FootprintLeafPane({
         e.stopPropagation();
         const store = useChartOrderStore.getState();
         store.selectOrder(hit.orderId);
-        orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind, startY: y, price: null, moved: false };
+        orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind, startY: y, lastY: y, price: null, moved: false };
+        view.followY = false;
+        getAnimator().sync(view);
         e.currentTarget.setPointerCapture(e.pointerId);
         containerRef.current!.style.cursor = "ns-resize";
         hideTooltip();
@@ -2192,7 +2207,12 @@ function FootprintLeafPane({
     }
     const orderDrag = orderDragRef.current;
     if (orderDrag) {
+      if (orderDragScrollRaf.current) {
+        cancelAnimationFrame(orderDragScrollRaf.current);
+        orderDragScrollRaf.current = 0;
+      }
       orderDragRef.current = null;
+      viewRef.current.followY = false;
       if (orderDrag.moved && orderDrag.price != null) {
         const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? orderDrag.price;
         if (orderDrag.isDraft) {
@@ -2291,6 +2311,10 @@ function FootprintLeafPane({
             return;
           }
           if (orderDragRef.current) {
+            if (orderDragScrollRaf.current) {
+              cancelAnimationFrame(orderDragScrollRaf.current);
+              orderDragScrollRaf.current = 0;
+            }
             orderDragRef.current = null;
             containerRef.current!.style.cursor = "";
             redraw();

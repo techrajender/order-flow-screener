@@ -1,21 +1,18 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { displaySymbol } from "@/lib/config/stocks";
 import { formatPriceValue, priceDecimals } from "@/lib/format";
 import { getTickDecimals } from "@/lib/engine/orderFlowEngine";
 import {
   LEVERAGE_OPTIONS,
   computeOrderMargin,
-  computeOrderPnl,
   computeOrderRiskReward,
   computePipValue,
   convertPriceToTargetInput,
   convertTargetInputToPrice,
   effectiveEntryPrice,
   formatOrderPriceInput,
-  formatOrderQty,
-  formatOrderStatus,
   formatOrderUsd,
   formatPipValue,
   getContractSize,
@@ -30,7 +27,6 @@ import {
   ORDER_QTY_SHORTCUTS,
   orderQtyStep,
   orderUnits,
-  isOpenPositionStatus,
   priceToPips,
   roundOrderPrice,
   type OrderKind,
@@ -39,7 +35,7 @@ import {
   type TriggerInputMode,
 } from "@/lib/engine/chartOrders";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
-import { closeLiveOrder, placeLiveOrder } from "@/lib/exchange/liveOrders";
+import { placeLiveOrder } from "@/lib/exchange/liveOrders";
 import { useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
 import { getActivePaneId, selectPaneCandleStyle, useUIStore } from "@/lib/store/uiStore";
 import { useSessionStore } from "@/lib/session/SessionContext";
@@ -126,12 +122,10 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const tickSize = useSessionStore((s) => s.tickSize);
 
   const drafts = useChartOrderStore((s) => s.drafts);
-  const allOrders = useChartOrderStore((s) => s.orders);
   const pillDisplay = useChartOrderStore((s) => s.pillDisplay);
   const setPillDisplay = useChartOrderStore((s) => s.setPillDisplay);
   const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
   const setShowZoneFill = useChartOrderStore((s) => s.setShowZoneFill);
-  const selectedOrderId = useChartOrderStore((s) => s.selectedOrderId);
   const activePaneId = useUIStore((s) => getActivePaneId(s));
   const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, activePaneId));
   const panelColorVars = {
@@ -146,10 +140,6 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const activeAccount = useExchangeAccountStore((s) => s.accounts.find((account) => account.active) ?? null);
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
-  const removeOrder = useChartOrderStore((s) => s.removeOrder);
-  const closeOrder = useChartOrderStore((s) => s.closeOrder);
-  const clearSymbolOrders = useChartOrderStore((s) => s.clearSymbolOrders);
-  const selectOrder = useChartOrderStore((s) => s.selectOrder);
 
   const bids = aggregatedBook?.bids.length ? aggregatedBook.bids : orderBook?.bids ?? [];
   const asks = aggregatedBook?.asks.length ? aggregatedBook.asks : orderBook?.asks ?? [];
@@ -177,11 +167,10 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   }, [symbol, refPrice, priceStep, contractSize, ensureDraft]);
 
   const draft = drafts[symbol];
-  const symbolOrders = useMemo(() => allOrders.filter((o) => o.symbol === symbol), [allOrders, symbol]);
 
   if (!draft) {
     return (
-      <aside className="order-panel" aria-label="Order planner">
+      <aside className="panel order-panel" aria-label="Order planner">
         <div className="order-panel-header">
           <strong>{displaySymbol(symbol)}</strong>
           <span className="order-sim-badge">{activeAccount ? "LIVE" : "SIM"}</span>
@@ -279,7 +268,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <aside
-      className="order-panel"
+      className="panel order-panel"
       style={panelColorVars}
       aria-label="Chart order planner"
       onPointerDown={(e) => e.stopPropagation()}
@@ -626,102 +615,6 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
             {draft.showDetails ? "Less" : "More"}
           </button>
         </div>
-
-        {symbolOrders.length > 0 && (
-          <div className="order-list">
-            <div className="order-list-head">
-              <span>Orders ({symbolOrders.length})</span>
-              <button
-                type="button"
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      for (const ord of symbolOrders) await closeLiveOrder(ord);
-                      clearSymbolOrders(symbol);
-                    } catch (error) {
-                      setPlaceError(error instanceof Error ? error.message : "Could not close the exchange order");
-                    }
-                  })();
-                }}
-              >
-                Clear
-              </button>
-            </div>
-            {symbolOrders.map((ord) => {
-              const rr = computeOrderRiskReward(ord.side, ord.entryPrice, ord.tpPrice, ord.slPrice, ord.qty, contractSize);
-              const selected = selectedOrderId === ord.id;
-              const exitQuote = ord.side === "buy" ? bidPrice : askPrice;
-              const livePnl =
-                isOpenPositionStatus(ord.status) && exitQuote > 0
-                  ? computeOrderPnl(ord.side, ord.entryPrice, exitQuote, ord.qty, contractSize)
-                  : null;
-              const livePips =
-                isOpenPositionStatus(ord.status) && exitQuote > 0
-                  ? (ord.side === "buy" ? 1 : -1) * priceToPips(exitQuote, ord.entryPrice, pipSize)
-                  : null;
-              return (
-                <div
-                  key={ord.id}
-                  className={`order-list-item ${selected ? "is-selected" : ""}`}
-                  onClick={() => selectOrder(ord.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") selectOrder(ord.id);
-                  }}
-                >
-                  <div className="order-list-main">
-                    <span className={ord.side === "buy" ? "is-buy" : "is-sell"}>
-                      {formatOrderQty(ord.qty)} {ord.orderTypeLabel}
-                      {" · "}
-                      {formatOrderStatus(ord.status)}
-                    </span>
-                    {livePnl !== null ? (
-                      <strong className={livePnl >= 0 ? "is-buy" : "is-sell"}>
-                        {pillDisplay === "pips" && livePips !== null
-                          ? `${livePips > 0 ? "+" : livePips < 0 ? "−" : ""}${Math.abs(livePips)} pips`
-                          : formatOrderUsd(livePnl, true)}
-                      </strong>
-                    ) : (
-                      <strong>{formatPriceValue(ord.entryPrice, decimals)}</strong>
-                    )}
-                  </div>
-                  <div className="order-list-sub">
-                    <span>
-                      @{formatPriceValue(ord.entryPrice, decimals)}
-                      {" · "}
-                      {rr.tpPnl !== null ? `TP ${formatOrderUsd(rr.tpPnl, true)}` : "No TP"}
-                      {" · "}
-                      {rr.slPnl !== null ? `SL ${formatOrderUsd(rr.slPnl, true)}` : "No SL"}
-                    </span>
-                    <button
-                      type="button"
-                      className="order-icon-btn"
-                      aria-label={`Cancel ${ord.orderTypeLabel}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void (async () => {
-                          try {
-                            await closeLiveOrder(ord);
-                            if (isOpenPositionStatus(ord.status)) {
-                              closeOrder(ord.id, exitQuote, "manual", contractSize);
-                            } else {
-                              removeOrder(ord.id);
-                            }
-                          } catch (error) {
-                            setPlaceError(error instanceof Error ? error.message : "Could not close the exchange order");
-                          }
-                        })();
-                      }}
-                    >
-                      <Icon.Close />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </div>
     </aside>
   );

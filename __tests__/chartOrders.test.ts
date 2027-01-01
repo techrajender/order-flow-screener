@@ -29,7 +29,7 @@ import {
   resolvePendingOrderType,
 } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderZoneMaxRight, resolveOrderZoneBox, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
-import { orderTargetsWithDragPreview } from "@/lib/render/orderLevelDrag";
+import { advanceOrderLevelDrag, orderDragEdgeScroll, orderTargetsWithDragPreview, priceAtChartY } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
 describe("chartOrders math", () => {
@@ -688,5 +688,34 @@ describe("chartOrderStore", () => {
     expect(filled?.entryPrice).toBe(live?.entryPrice);
     expect(filled?.tpPrice).toBe(52000);
     expect(filled?.slPrice).toBe(48000);
+  });
+});
+
+describe("order line drag after scroll", () => {
+  it("reads the price under the pointer from the current scroll", () => {
+    expect(priceAtChartY(120, 20, 40, 10, 50000, 1)).toBe(49986);
+  });
+
+  it("scrolls down near the bottom edge and up near the top edge", () => {
+    expect(orderDragEdgeScroll(190, 20, 200, 10)).toBeGreaterThan(0);
+    expect(orderDragEdgeScroll(30, 20, 200, 10)).toBeLessThan(0);
+    expect(orderDragEdgeScroll(110, 20, 200, 10)).toBe(0);
+  });
+
+  it("keeps the drop price tied to the scrolled chart", () => {
+    const view = { scrollY: 80, rowH: 10, followY: true };
+    const drag = {
+      orderId: "draft",
+      isDraft: true,
+      kind: "entry" as const,
+      startY: 100,
+      price: null,
+      moved: false,
+    };
+    const layout = { plotT: 20, plotB: 220, maxPrice: 50000, tick: 1, rows: 80 };
+    advanceOrderLevelDrag(drag, 140, layout, view, 3);
+    expect(view.followY).toBe(false);
+    expect(drag.moved).toBe(true);
+    expect(drag.price).toBe(priceAtChartY(140, 20, view.scrollY, 10, 50000, 1));
   });
 });
