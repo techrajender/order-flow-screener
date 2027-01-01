@@ -4,6 +4,27 @@
 // or leaving empty space above/below a ladder that fills the plot.
 // ============================================================
 
+/** Grow the price ladder so buy, pending, TP, and SL prices can be plotted on their levels. */
+export function includePricesInBounds(
+  maxPrice: number,
+  minPrice: number,
+  prices: readonly (number | null | undefined)[],
+  tick: number
+): { maxPrice: number; minPrice: number } {
+  let hi = maxPrice;
+  let lo = minPrice;
+  for (const price of prices) {
+    if (!(typeof price === "number" && price > 0 && Number.isFinite(price))) continue;
+    if (price > hi) hi = price;
+    if (price < lo) lo = price;
+  }
+  if (tick > 0) {
+    hi = Math.ceil(hi / tick) * tick;
+    lo = Math.floor(lo / tick) * tick;
+  }
+  return { maxPrice: hi, minPrice: lo };
+}
+
 /** Shift scroll so the same prices stay put when the ladder gains a new high. */
 export function anchorScrollToMaxPrice(
   scrollY: number,

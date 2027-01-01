@@ -32,6 +32,8 @@ export interface OrderOverlayTarget {
   /** Optional live mark/close price for placed active orders to display live floating PnL. */
   livePrice?: number;
   focused: boolean;
+  /** Draft TP/SL chips appear only after the ticket switch is on. */
+  tpslEnabled?: boolean;
 }
 
 export interface OrderHit {
@@ -50,6 +52,15 @@ export interface OrderHit {
 const LINE_HIT_PAD = 6;
 const PILL_H = 22;
 const INLINE_CHIP_GAP = 5;
+/** Gap between order pills and the price scale, leaving room for the dotted TP/SL connector. */
+export const ORDER_PILL_AXIS_GAP = 58;
+const CONNECTOR_INSET = 22;
+const DIAMOND_R = 4.5;
+/** Buy entry lines and pills use this blue, matching the pending-order ticket look. */
+export const ORDER_BUY_COLOR = "#4c8dff";
+export const ORDER_SELL_COLOR = "#f4566b";
+/** Default stop-loss brown, matching the theme warn colour. */
+export const ORDER_SL_COLOR = "#f5a524";
 
 function drawOrderPill(
   ctx: CanvasRenderingContext2D,
@@ -58,10 +69,11 @@ function drawOrderPill(
   labelText: string,
   color: string,
   plotL: number,
-  plotR: number,
+  rightX: number,
   p: Palette,
   alpha: number,
-  dashed = false
+  dashed = false,
+  labelColor = color
 ): { pillX: number; pillY: number; pillW: number; closeX: number; closeW: number } {
   ctx.font = monoFont(10.5, 600);
   const padX = 7;
@@ -69,8 +81,8 @@ function drawOrderPill(
   const labelW = ctx.measureText(labelText).width + padX * 2;
   const closeW = 22;
   const totalW = qtyW + labelW + closeW;
-  // Stick pills flush against the right price bar so they stay near price tags when panning/zooming.
-  const pillX = Math.max(plotL + 6, Math.round(plotR - totalW - 8));
+  // Keep a gap before the price scale so the TP/SL connector and axis tags stay readable.
+  const pillX = Math.max(plotL + 6, Math.round(rightX - totalW));
   const pillY = Math.round(y - PILL_H / 2);
 
   ctx.save();
@@ -81,9 +93,20 @@ function drawOrderPill(
   ctx.roundRect(pillX, pillY, totalW, PILL_H, 4);
   ctx.fill();
 
+  // Quantity cell uses the same level color, with white text.
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(pillX, pillY, totalW, PILL_H, 4);
+  ctx.clip();
+  ctx.fillStyle = color;
+  ctx.fillRect(pillX, pillY, qtyW, PILL_H);
+  ctx.restore();
+
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.2;
   ctx.setLineDash(dashed ? [2, 2] : []);
+  ctx.beginPath();
+  ctx.roundRect(pillX, pillY, totalW, PILL_H, 4);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -101,9 +124,10 @@ function drawOrderPill(
   ctx.textAlign = "center";
   const midY = pillY + PILL_H / 2 + 0.5;
 
-  ctx.fillStyle = color;
   ctx.font = monoFont(10.5, 600);
+  ctx.fillStyle = "#ffffff";
   ctx.fillText(qtyText, pillX + qtyW / 2, midY);
+  ctx.fillStyle = labelColor;
   ctx.fillText(labelText, pillX + qtyW + labelW / 2, midY);
 
   // Close (×) glyph
@@ -119,6 +143,18 @@ function drawOrderPill(
   ctx.restore();
 
   return { pillX, pillY, pillW: totalW, closeX: pillX + qtyW + labelW, closeW };
+}
+
+function formatLivePnlLabel(value: number, pips: number | null, mode: PillDisplayMode): string {
+  if (mode === "pips" && pips !== null && Number.isFinite(pips)) {
+    const sign = pips > 0 ? "+" : pips < 0 ? "-" : "";
+    return `${sign}${Math.abs(pips)}`;
+  }
+  if (!Number.isFinite(value)) return "0.00";
+  const abs = Math.abs(value).toFixed(2);
+  if (value > 0) return `+${abs}`;
+  if (value < 0) return `-${abs}`;
+  return abs;
 }
 
 function drawInlineHandle(
@@ -156,6 +192,75 @@ function drawInlineHandle(
   return { x, y: top, w, h: PILL_H };
 }
 
+function drawDiamond(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  fill: string,
+  stroke: string
+) {
+  const cx = Math.round(x) + 0.5;
+  const cy = Math.round(y) + 0.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - DIAMOND_R);
+  ctx.lineTo(cx + DIAMOND_R, cy);
+  ctx.lineTo(cx, cy + DIAMOND_R);
+  ctx.lineTo(cx - DIAMOND_R, cy);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1.35;
+  ctx.setLineDash([]);
+  ctx.stroke();
+}
+
+function drawOrderBracket(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  entryY: number,
+  tpY: number | null,
+  slY: number | null,
+  entryColor: string,
+  tpColor: string,
+  slColor: string,
+  alpha: number,
+  plotT: number,
+  plotB: number,
+  bg: string
+) {
+  const ys = [entryY, tpY, slY].filter((y): y is number => y !== null);
+  if (ys.length < 2) return;
+  const top = Math.min(...ys);
+  const bot = Math.max(...ys);
+  if (bot < plotT - 2 || top > plotB + 2) return;
+  const y0 = Math.max(plotT, Math.min(plotB, top));
+  const y1 = Math.max(plotT, Math.min(plotB, bot));
+  const cx = Math.round(x) + 0.5;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = entryColor;
+  ctx.lineWidth = 1.35;
+  ctx.setLineDash([2, 3]);
+  ctx.beginPath();
+  ctx.moveTo(cx, Math.round(y0) + 0.5);
+  ctx.lineTo(cx, Math.round(y1) + 0.5);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (tpY !== null && tpY >= plotT - 4 && tpY <= plotB + 4) {
+    drawDiamond(ctx, x, tpY, bg, tpColor);
+  }
+  if (entryY >= plotT - 4 && entryY <= plotB + 4) {
+    drawDiamond(ctx, x, entryY, entryColor, entryColor);
+  }
+  if (slY !== null && slY >= plotT - 4 && slY <= plotB + 4) {
+    drawDiamond(ctx, x, slY, bg, slColor);
+  }
+  ctx.restore();
+}
+
 export function drawChartOrderOverlays(
   ctx: CanvasRenderingContext2D,
   opts: {
@@ -172,13 +277,17 @@ export function drawChartOrderOverlays(
     showZoneFill?: boolean;
     buyColor?: string;
     sellColor?: string;
+    selectedOrderId?: string | null;
+    draggingOrderId?: string | null;
     p: Palette;
   }
 ): { hits: OrderHit[]; axisTags: PriceAxisTag[] } {
   const { targets, plotL, plotR, plotT, plotB, rowH, priceY, boxStartX, boxEndX, p } = opts;
+  const selectedOrderId = opts.selectedOrderId ?? null;
+  const draggingOrderId = opts.draggingOrderId ?? null;
   const showZoneFill = opts.showZoneFill ?? true;
-  const buyColor = opts.buyColor ?? p.buy;
-  const sellColor = opts.sellColor ?? p.sell;
+  const buyColor = opts.buyColor ?? ORDER_BUY_COLOR;
+  const sellColor = opts.sellColor ?? ORDER_SELL_COLOR;
   const hits: OrderHit[] = [];
   const axisTags: PriceAxisTag[] = [];
   if (!targets.length) return { hits, axisTags };
@@ -187,11 +296,14 @@ export function drawChartOrderOverlays(
   const zoneR = Math.max(plotL + 60, plotR - 2);
   const zoneL = Math.max(plotL, Math.min(zoneR - 120, boxStartX));
   const zoneW = zoneR - zoneL;
+  const pillRight = plotR - ORDER_PILL_AXIS_GAP;
+  const connectorX = Math.min(plotR - 10, Math.max(pillRight + 16, plotR - CONNECTOR_INSET));
   void boxEndX;
 
   for (const target of ordered) {
-    const alpha = target.focused ? 1 : 0.72;
+    const alpha = target.focused ? 1 : 0.58;
     const entryY = priceY(target.entryPrice) + rowH / 2;
+    // Every order keeps its TP and SL on the canvas. Unselected levels stay visible and only dim.
     const tpY = target.tpPrice && target.tpPrice > 0 ? priceY(target.tpPrice) + rowH / 2 : null;
     const slY = target.slPrice && target.slPrice > 0 ? priceY(target.slPrice) + rowH / 2 : null;
     const hasLivePnl = !target.isDraft && target.livePrice !== undefined && target.livePrice > 0;
@@ -201,21 +313,21 @@ export function drawChartOrderOverlays(
     const livePips = hasLivePnl && target.pipSize && target.pipSize > 0
       ? (target.side === "buy" ? 1 : -1) * priceToPips(target.livePrice!, target.entryPrice, target.pipSize)
       : null;
-    const entryColor = hasLivePnl ? (livePnl! >= 0 ? buyColor : sellColor) : target.side === "buy" ? buyColor : sellColor;
+    const entryColor = target.side === "buy" ? buyColor : sellColor;
     const entryLabel = hasLivePnl
-      ? formatOrderPillPnl(livePnl!, livePips, target.pillDisplay ?? "usd")
+      ? formatLivePnlLabel(livePnl!, livePips, target.pillDisplay ?? "usd")
       : target.label;
-    const tpColor = buyColor;
-    const slColor = sellColor;
+    const tpColor = p.buy;
+    const slColor = p.warn || ORDER_SL_COLOR;
     const qtyText = formatOrderQty(target.qty);
 
-    // 1. Optional shaded TP / SL reward & risk zones
+    // 1. Shaded TP / SL zones stay with every placed order that has those legs.
     if (showZoneFill) {
       if (tpY !== null) {
         const top = Math.min(entryY, tpY);
         const h = Math.abs(tpY - entryY);
         if (top + h >= plotT && top <= plotB) {
-          ctx.fillStyle = withAlpha(buyColor, target.focused ? 0.14 : 0.07);
+          ctx.fillStyle = withAlpha(tpColor, target.focused ? 0.16 : 0.08);
           ctx.fillRect(zoneL, top, zoneW, Math.max(1, h));
         }
       }
@@ -223,19 +335,19 @@ export function drawChartOrderOverlays(
         const top = Math.min(entryY, slY);
         const h = Math.abs(slY - entryY);
         if (top + h >= plotT && top <= plotB) {
-          ctx.fillStyle = withAlpha(sellColor, target.focused ? 0.14 : 0.07);
+          ctx.fillStyle = withAlpha(slColor, target.focused ? 0.16 : 0.08);
           ctx.fillRect(zoneL, top, zoneW, Math.max(1, h));
         }
       }
     }
 
-    // 2. Horizontal lines (Entry solid/crisp; TP/SL dotted)
+    // 2. Horizontal lines (Entry solid/crisp; selected TP/SL dotted)
     const drawLine = (y: number, color: string, dashed: boolean) => {
       if (y < plotT - 2 || y > plotB + 2) return;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = color;
-      ctx.lineWidth = target.focused ? 1.25 : 1;
+      ctx.lineWidth = target.focused ? 1 : 0.75;
       ctx.setLineDash(dashed ? [2, 3] : []);
       ctx.beginPath();
       ctx.moveTo(plotL, Math.round(y) + 0.5);
@@ -249,9 +361,9 @@ export function drawChartOrderOverlays(
     drawLine(entryY, entryColor, false);
 
     // 3. Pills anchored cleanly against the right price bar.
-    const pushPill = (kind: OrderHandleKind, y: number, labelText: string, color: string, dashed: boolean) => {
+    const pushPill = (kind: OrderHandleKind, y: number, labelText: string, color: string, dashed: boolean, labelColor = color) => {
       if (y < plotT - PILL_H || y > plotB + PILL_H) return null;
-      const box = drawOrderPill(ctx, y, qtyText, labelText, color, plotL, plotR, p, alpha, dashed);
+      const box = drawOrderPill(ctx, y, qtyText, labelText, color, plotL, pillRight, p, alpha, dashed, labelColor);
       hits.push({
         orderId: target.orderId,
         isDraft: target.isDraft,
@@ -283,7 +395,7 @@ export function drawChartOrderOverlays(
         ? (target.side === "buy" ? 1 : -1) * priceToPips(target.tpPrice, target.entryPrice, target.pipSize)
         : null;
       pushPill("tp", tpY, formatOrderPillPnl(tpPnl, tpPips, target.pillDisplay ?? "usd"), tpColor, true);
-      if (target.focused) axisTags.push([target.tpPrice, tpColor]);
+      axisTags.push([target.tpPrice, target.focused ? tpColor : withAlpha(tpColor, 0.58)]);
     }
     if (slY !== null && target.slPrice) {
       const slPnl = computeOrderPnl(target.side, target.entryPrice, target.slPrice, target.qty, target.contractSize ?? 1);
@@ -291,13 +403,23 @@ export function drawChartOrderOverlays(
         ? (target.side === "buy" ? 1 : -1) * priceToPips(target.slPrice, target.entryPrice, target.pipSize)
         : null;
       pushPill("sl", slY, formatOrderPillPnl(slPnl, slPips, target.pillDisplay ?? "usd"), slColor, true);
-      if (target.focused) axisTags.push([target.slPrice, slColor]);
+      axisTags.push([target.slPrice, target.focused ? slColor : withAlpha(slColor, 0.58)]);
     }
-    const entryBox = pushPill("entry", entryY, entryLabel, entryColor, false);
-    if (target.focused) axisTags.push([target.entryPrice, entryColor]);
+    const pnlColor = hasLivePnl ? (livePnl! >= 0 ? p.buy : p.sell) : entryColor;
+    const entryBox = pushPill("entry", entryY, entryLabel, entryColor, hasLivePnl, pnlColor);
+    axisTags.push([target.entryPrice, target.focused ? entryColor : withAlpha(entryColor, 0.58)]);
+
+    // Right-side bracket from entry to TP / SL: shown while dragging those legs, or after clicking the order.
+    const showConnection =
+      (selectedOrderId !== null && selectedOrderId === target.orderId) || draggingOrderId === target.orderId;
+    if (showConnection && (tpY !== null || slY !== null)) {
+      drawOrderBracket(ctx, connectorX, entryY, tpY, slY, entryColor, tpColor, slColor, alpha, plotT, plotB, p.bgPanel);
+    }
 
     // 4. Compact inline [TP] [SL] drag handles on the Entry line when a leg isn't placed yet.
-    if (entryBox && target.focused) {
+    // A draft keeps those chips hidden until Take Profit / Stop Loss is switched on.
+    const showInlineLegs = target.focused && (!target.isDraft || target.tpslEnabled === true);
+    if (entryBox && showInlineLegs) {
       let cursorRight = entryBox.pillX - INLINE_CHIP_GAP;
       if (slY === null) {
         const box = drawInlineHandle(ctx, cursorRight, entryY, "SL", slColor, plotL, p, alpha);

@@ -1,4 +1,4 @@
-import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
+import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 
 const plotH = 280;
 const rowH = 18;
@@ -127,6 +127,11 @@ describe("price follow", () => {
     expect(many.minScrollX).toBe(-760);
     expect(many.maxScrollX).toBe(5516);
     expect(many.historyMaxScrollX).toBe(4768);
+  });
+
+  it("extends the ladder so a placed order stays on its own price", () => {
+    expect(includePricesInBounds(49400, 49100, [49715, 49170, null], 5)).toEqual({ maxPrice: 49715, minPrice: 49100 });
+    expect(includePricesInBounds(49400, 49100, [49012], 5)).toEqual({ maxPrice: 49400, minPrice: 49010 });
   });
 
   it("normalizes wheel deltas across pixel, line, and page modes", () => {

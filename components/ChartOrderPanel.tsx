@@ -20,6 +20,7 @@ import {
   getOrderPriceStep,
   getOrderTypeLabel,
   getPipSize,
+  ORDER_QTY_SHORTCUTS,
   orderQtyStep,
   orderUnits,
   priceToPips,
@@ -85,6 +86,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
   const panelColorVars = {
     "--ord-buy": candleStyle.upColor ?? "var(--buy)",
     "--ord-sell": candleStyle.downColor ?? "var(--sell)",
+    "--ord-sl": "var(--warn)",
   } as React.CSSProperties;
   const ensureDraft = useChartOrderStore((s) => s.ensureDraft);
   const updateDraft = useChartOrderStore((s) => s.updateDraft);
@@ -207,10 +209,8 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
       updateDraft(symbol, { tpslEnabled: false }, refPrice, priceStep, contractSize);
       return;
     }
-    const sign = draft.side === "buy" ? 1 : -1;
-    const tp = draft.tpPrice ?? roundOrderPrice(entryPrice + sign * Math.max(pipSize * 60, entryPrice * 0.008), priceStep);
-    const sl = draft.slPrice ?? roundOrderPrice(entryPrice - sign * Math.max(pipSize * 30, entryPrice * 0.003), priceStep);
-    updateDraft(symbol, { tpslEnabled: true, tpPrice: tp, slPrice: sl }, refPrice, priceStep, contractSize);
+    // Leave TP and SL empty until the user drags them on the chart or types a price.
+    updateDraft(symbol, { tpslEnabled: true }, refPrice, priceStep, contractSize);
   };
 
   return (
@@ -332,6 +332,18 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
             />
             <button type="button" onClick={() => nudgeQty(1)} aria-label="Increase quantity">+</button>
           </div>
+          <div className="order-qty-shortcuts" role="group" aria-label="Quick volume">
+            {ORDER_QTY_SHORTCUTS.map((qty) => (
+              <button
+                key={qty}
+                type="button"
+                className={draft.qty === qty ? "is-selected" : ""}
+                onClick={() => updateDraft(symbol, { qty }, refPrice, priceStep, contractSize)}
+              >
+                {qty}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="order-tpsl-card">
@@ -344,6 +356,20 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
               aria-label="Toggle Take Profit and Stop Loss"
               className={`order-switch ${draft.tpslEnabled ? "is-on" : ""}`}
               onClick={toggleTpSl}
+            >
+              <span />
+            </button>
+          </div>
+
+          <div className="order-field-head">
+            <span className="order-sub-label">Background</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showZoneFill}
+              aria-label="Toggle order background"
+              className={`order-switch ${showZoneFill ? "is-on" : ""}`}
+              onClick={() => setShowZoneFill(!showZoneFill)}
             >
               <span />
             </button>
@@ -373,20 +399,6 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                 />
               </div>
 
-              <div className="order-field-head">
-                <span className="order-sub-label">Zone color</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showZoneFill}
-                  aria-label="Toggle shaded zone background"
-                  className={`order-switch ${showZoneFill ? "is-on" : ""}`}
-                  onClick={() => setShowZoneFill(!showZoneFill)}
-                >
-                  <span />
-                </button>
-              </div>
-
               <div className="order-target">
                 <div className="order-field-head">
                   <label htmlFor="ord-tp-input">Take Profit</label>
@@ -411,24 +423,10 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                 </div>
               </div>
 
-              <div className="order-field-head">
-                <span className="order-sub-label">Zone color</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showZoneFill}
-                  aria-label="Toggle shaded zone background"
-                  className={`order-switch ${showZoneFill ? "is-on" : ""}`}
-                  onClick={() => setShowZoneFill(!showZoneFill)}
-                >
-                  <span />
-                </button>
-              </div>
-
               <div className="order-target">
                 <div className="order-field-head">
                   <label htmlFor="ord-sl-input">Stop Loss</label>
-                  <strong className="is-sell">
+                  <strong className="is-sl">
                     {rrSummary.slPnl === null
                       ? "—"
                       : pillDisplay === "pips" && slPips !== null
@@ -456,7 +454,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
           type="button"
           className={`order-submit-btn ${draft.side === "buy" ? "is-buy" : "is-sell"}`}
           disabled={!(entryPrice > 0) || !(draft.qty > 0)}
-          onClick={() => placeDraft(symbol, bidPrice, askPrice, refPrice, priceStep)}
+          onClick={() => placeDraft(symbol, bidPrice, askPrice, refPrice, priceStep, contractSize)}
         >
           Place {typeLabel}
         </button>
@@ -487,6 +485,10 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
               <div className="order-summary-row">
                 <span>Pip Value</span>
                 <strong>{formatPipValue(pipValue)}</strong>
+              </div>
+              <div className="order-summary-row">
+                <span>Contract Size</span>
+                <strong>{contractSize.toLocaleString("en-US", { maximumFractionDigits: 4 })}</strong>
               </div>
               <div className="order-summary-row">
                 <span>Volume in units</span>

@@ -5,6 +5,8 @@ import {
   effectiveEntryPrice,
   flipDraftTargets,
   getOrderTypeLabel,
+  orderExitHit,
+  pendingOrderTriggered,
   roundOrderPrice,
   type ChartOrder,
   type OrderDraft,
@@ -21,7 +23,7 @@ interface ChartOrderStore {
   orders: ChartOrder[];
   drafts: Record<string, OrderDraft>;
   hiddenDrafts: Record<string, boolean>;
-  selectedOrderId: string | null; // "draft" or placed order id
+  selectedOrderId: string | null; // "draft", a placed order id, or null when every level is shown at full strength
   setPanelOpen: (open: boolean) => void;
   togglePanel: () => void;
   setPillDisplay: (mode: PillDisplayMode) => void;
@@ -30,7 +32,7 @@ interface ChartOrderStore {
   updateDraft: (symbol: string, patch: Partial<OrderDraft>, refPrice: number, tickSize: number, contractSize?: number) => void;
   setDraftSide: (symbol: string, side: OrderSide, refPrice: number, tickSize: number, contractSize?: number) => void;
   resetDraft: (symbol: string, refPrice: number, tickSize: number, contractSize?: number) => void;
-  placeDraft: (symbol: string, bid: number, ask: number, lastPrice: number, tickSize: number) => ChartOrder | null;
+  placeDraft: (symbol: string, bid: number, ask: number, lastPrice: number, tickSize: number, contractSize?: number) => ChartOrder | null;
   updateOrderHandle: (
     symbol: string,
     orderId: string,
@@ -44,6 +46,7 @@ interface ChartOrderStore {
   removeOrder: (orderId: string) => void;
   clearSymbolOrders: (symbol: string) => void;
   selectOrder: (orderId: string | null) => void;
+  syncMarketOrders: (symbol: string, bid: number, ask: number, lastPrice: number) => void;
 }
 
 const makeOrderId = () => `ord-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -61,19 +64,19 @@ export const useChartOrderStore = create<ChartOrderStore>()(
       selectedOrderId: "draft",
 
       setPanelOpen: (open) =>
-        set((s) => ({
+        set({
           panelOpen: open,
-          ...(open ? { selectedOrderId: "draft", hiddenDrafts: {} } : {}),
-          ...(open ? {} : { hiddenDrafts: s.hiddenDrafts }),
-        })),
-      togglePanel: () =>
-        set((s) => {
-          const next = !s.panelOpen;
-          return {
-            panelOpen: next,
-            ...(next ? { selectedOrderId: "draft", hiddenDrafts: {} } : {}),
-          };
+          drafts: {},
+          hiddenDrafts: {},
+          selectedOrderId: "draft",
         }),
+      togglePanel: () =>
+        set((s) => ({
+          panelOpen: !s.panelOpen,
+          drafts: {},
+          hiddenDrafts: {},
+          selectedOrderId: "draft",
+        })),
 
       setPillDisplay: (mode) => set({ pillDisplay: mode }),
       setShowZoneFill: (show) => set({ showZoneFill: show }),
@@ -120,11 +123,13 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           selectedOrderId: "draft",
         })),
 
-      placeDraft: (symbol, bid, ask, lastPrice, tickSize) => {
+      placeDraft: (symbol, bid, ask, lastPrice, tickSize, contractSize = 1) => {
         const state = get();
         const refPrice = lastPrice > 0 ? lastPrice : ask > 0 ? ask : bid;
-        const draft = state.drafts[symbol] ?? createDefaultDraft(refPrice, tickSize, "buy", state.defaultLeverage);
-        const entry = roundOrderPrice(effectiveEntryPrice(draft, bid, ask, lastPrice), tickSize);
+        const draft = state.drafts[symbol] ?? createDefaultDraft(refPrice, tickSize, "buy", state.defaultLeverage, contractSize);
+        const rawEntry = effectiveEntryPrice(draft, bid, ask, lastPrice);
+        // Market fills keep the live current price. Pending triggers still snap to the order step.
+        const entry = draft.kind === "market" ? rawEntry : roundOrderPrice(rawEntry, tickSize);
         if (!(entry > 0) || !(draft.qty > 0)) return null;
         const order: ChartOrder = {
           id: makeOrderId(),
@@ -140,8 +145,17 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           status: draft.kind === "market" ? "active" : "pending",
           createdAt: Date.now(),
         };
+        const nextDraft = createDefaultDraft(refPrice, tickSize, draft.side, draft.leverage, contractSize);
+        nextDraft.kind = draft.kind;
+        nextDraft.qty = draft.qty;
+        nextDraft.showDetails = draft.showDetails;
+        nextDraft.targetMode = draft.targetMode;
+        nextDraft.triggerMode = draft.triggerMode;
+        nextDraft.tpPrice = null;
+        nextDraft.slPrice = null;
         set((s) => ({
           orders: [order, ...s.orders],
+          drafts: { ...s.drafts, [symbol]: nextDraft },
           hiddenDrafts: { ...s.hiddenDrafts, [symbol]: true },
           selectedOrderId: order.id,
         }));
@@ -232,6 +246,34 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         })),
 
       selectOrder: (orderId) => set({ selectedOrderId: orderId }),
+
+      syncMarketOrders: (symbol, bid, ask, lastPrice) =>
+        set((s) => {
+          let changed = false;
+          const next: ChartOrder[] = [];
+          for (const order of s.orders) {
+            if (order.symbol !== symbol) {
+              next.push(order);
+              continue;
+            }
+            let current = order;
+            if (current.status === "pending" && pendingOrderTriggered(current, bid, ask, lastPrice)) {
+              current = { ...current, status: "active" };
+              changed = true;
+            }
+            if (current.status === "active" && orderExitHit(current, bid, ask, lastPrice)) {
+              changed = true;
+              continue;
+            }
+            next.push(current);
+          }
+          if (!changed) return s;
+          const selectedStillOpen = next.some((order) => order.id === s.selectedOrderId);
+          return {
+            orders: next,
+            selectedOrderId: s.selectedOrderId && s.selectedOrderId !== "draft" && !selectedStillOpen ? null : s.selectedOrderId,
+          };
+        }),
     }),
     {
       name: "oft-chart-orders",

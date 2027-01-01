@@ -239,6 +239,13 @@
   white-space: nowrap;
 }
 
+.order-field-head strong.is-sl {
+  color: var(--ord-sl);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 .order-sub-label {
   color: var(--text-muted);
   font-size: 10.5px;
@@ -288,6 +295,36 @@
 .order-stepper input::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
+}
+
+.order-qty-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.order-qty-shortcuts button {
+  height: 22px;
+  border: 1px solid var(--glass-line);
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.order-qty-shortcuts button:hover {
+  color: var(--text-primary);
+  border-color: var(--glass-line-strong);
+}
+
+.order-qty-shortcuts button.is-selected {
+  color: var(--ord-buy);
+  border-color: color-mix(in srgb, var(--ord-buy), transparent 45%);
+  background: color-mix(in srgb, var(--ord-buy), transparent 88%);
 }
 
 .order-field-meta {

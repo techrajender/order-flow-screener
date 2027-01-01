@@ -602,29 +602,33 @@ button, select, input { font: inherit; color: inherit; }
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
-  box-shadow: 0 6px 18px color-mix(in srgb, #000 28%, transparent);
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--glass-line) 70%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-panel) 52%, transparent);
+  box-shadow: none;
   transform: translateX(-50%);
   pointer-events: auto;
+  opacity: 0.62;
 }
+.chart-controls:hover,
+.chart-controls:focus-within { opacity: 1; }
 .chart-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 22px;
+  height: 22px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   cursor: pointer;
 }
-.chart-control:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); color: var(--text-primary); }
-.chart-control.is-active { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.chart-control svg { width: 12px; height: 12px; }
+.chart-control:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); color: var(--text-secondary); }
+.chart-control.is-active { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 .chart-control:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .canvas-overlay strong { color: var(--text-secondary); font-size: 14px; font-weight: 600; }
 .empty-state { display: flex; align-items: center; justify-content: center; flex: 1; padding: 16px; color: var(--text-muted); font-size: 13px; text-align: center; }

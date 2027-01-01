@@ -11,7 +11,7 @@ import ChartPaneBadge from "@/components/ChartPaneBadge";
 import { formatCandleCountdown, priceDecimals } from "@/lib/format";
 import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import type { ChartLeafNode, ChartPaneView, SplitDirection } from "@/lib/engine/chartLayout";
-import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
+import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
 import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, type OrderHandleKind } from "@/lib/engine/chartOrders";
@@ -94,7 +94,7 @@ export default function SplitCandlestickPane({
   const aggregatedBook = useSessionStore((s) => s.aggregatedBook);
   const chartOrders = useChartOrderStore((s) => s.orders);
   const orderDraft = useChartOrderStore((s) => s.drafts[symbol]);
-  const draftHidden = useChartOrderStore((s) => Boolean(s.hiddenDrafts[symbol]));
+  const draftPreview = useChartOrderStore((s) => s.hiddenDrafts[symbol] === false);
   const orderPanelOpen = useChartOrderStore((s) => s.panelOpen);
   const pillDisplay = useChartOrderStore((s) => s.pillDisplay);
   const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
@@ -133,10 +133,10 @@ export default function SplitCandlestickPane({
         contractSize: orderContractSize,
         pillDisplay,
         livePrice: ord.status === "active" && exitPrice > 0 ? exitPrice : undefined,
-        focused: selectedOrderId === ord.id,
+        focused: !selectedOrderId || selectedOrderId === ord.id,
       });
     }
-    if (orderPanelOpen && orderDraft && !draftHidden) {
+    if (orderPanelOpen && orderDraft && draftPreview) {
       const entry = effectiveEntryPrice(orderDraft, bid, ask, last);
       if (entry > 0) {
         out.push({
@@ -152,11 +152,12 @@ export default function SplitCandlestickPane({
           contractSize: orderContractSize,
           pillDisplay,
           focused: selectedOrderId === "draft" || !selectedOrderId,
+          tpslEnabled: orderDraft.tpslEnabled,
         });
       }
     }
     return out;
-  }, [chartOrders, symbol, selectedOrderId, orderPanelOpen, orderDraft, draftHidden, aggregatedBook, orderBook, ticker?.price, allCandles, orderPipSize, orderContractSize, pillDisplay]);
+  }, [chartOrders, symbol, selectedOrderId, orderPanelOpen, orderDraft, draftPreview, aggregatedBook, orderBook, ticker?.price, allCandles, orderPipSize, orderContractSize, pillDisplay]);
 
   const smcBarSig = useMemo(() => {
     if (!smcSettings.enabled || allCandles.length < 6) return "";
@@ -212,7 +213,8 @@ export default function SplitCandlestickPane({
       const tick = tickSize;
       const bounds = computePriceBounds(allCandles);
       if (!bounds) return;
-      const { maxPrice, minPrice } = bounds;
+      const orderPrices = orderTargets.flatMap((target) => [target.entryPrice, target.tpPrice, target.slPrice]);
+      const { maxPrice, minPrice } = includePricesInBounds(bounds.maxPrice, bounds.minPrice, orderPrices, tick);
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
       const plotL = 0;
       const plotR = W - AXIS_W;
@@ -340,8 +342,8 @@ export default function SplitCandlestickPane({
           boxStartX,
           boxEndX,
           showZoneFill,
-          buyColor: candleStyle.upColor ?? p.buy,
-          sellColor: candleStyle.downColor ?? p.sell,
+          selectedOrderId,
+          draggingOrderId: orderDragRef.current?.orderId ?? null,
           p,
         });
         orderHitsRef.current = overlay.hits;
@@ -561,6 +563,9 @@ export default function SplitCandlestickPane({
             redraw();
             return;
           }
+        }
+        if (e.button === 0) {
+          useChartOrderStore.getState().selectOrder(null);
         }
         const zone = e.button === 1 ? "pan" : zoneAt(x, y);
         userInteractedRef.current = true;

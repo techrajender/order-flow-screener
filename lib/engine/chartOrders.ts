@@ -48,11 +48,12 @@ export function orderUnits(qty: number, contractSize = 1): number {
   return qty * (contractSize > 0 ? contractSize : 1);
 }
 
+/** Quick-select volumes shown under the order quantity field. */
+export const ORDER_QTY_SHORTCUTS = [0.01, 0.05, 0.1, 0.2, 0.5, 1] as const;
+
 /** Default order quantity in lots (when contractSize > 1) or units. */
-export function defaultOrderQty(price: number, contractSize = 1): number {
-  if (contractSize === 100) return 0.2;
-  if (contractSize >= 100_000) return 0.01;
-  return defaultQtyForPrice(price);
+export function defaultOrderQty(_price: number, _contractSize = 1): number {
+  return 0.01;
 }
 
 export function orderQtyStep(price: number, contractSize = 1): number {
@@ -117,7 +118,50 @@ export function getOrderTypeLabel(kind: OrderKind, side: OrderSide, entryPrice: 
   return resolvePendingOrderType(side, entryPrice, refPrice);
 }
 
-/** Effective execution/entry price for market orders (ask for buy, bid for sell) or pending trigger. */
+function marketMark(bid: number, ask: number, lastPrice: number): number {
+  if (lastPrice > 0) return lastPrice;
+  if (bid > 0 && ask > 0) return (bid + ask) / 2;
+  return bid > 0 ? bid : ask;
+}
+
+/** True when live price has reached a pending Limit or Stop trigger. */
+export function pendingOrderTriggered(
+  order: Pick<ChartOrder, "side" | "entryPrice" | "orderTypeLabel">,
+  bid: number,
+  ask: number,
+  lastPrice: number
+): boolean {
+  const mark = marketMark(bid, ask, lastPrice);
+  if (!(mark > 0) || !(order.entryPrice > 0)) return false;
+  if (order.orderTypeLabel === "Buy Limit" || (order.side === "buy" && order.orderTypeLabel !== "Buy Stop")) {
+    return mark <= order.entryPrice;
+  }
+  if (order.orderTypeLabel === "Buy Stop") return mark >= order.entryPrice;
+  if (order.orderTypeLabel === "Sell Limit" || (order.side === "sell" && order.orderTypeLabel !== "Sell Stop")) {
+    return mark >= order.entryPrice;
+  }
+  return mark <= order.entryPrice;
+}
+
+/** Which protective leg live price has reached, if any. Stop loss wins when both are touched. */
+export function orderExitHit(
+  order: Pick<ChartOrder, "side" | "tpPrice" | "slPrice">,
+  bid: number,
+  ask: number,
+  lastPrice: number
+): "tp" | "sl" | null {
+  const mark = order.side === "buy" ? (bid > 0 ? bid : marketMark(bid, ask, lastPrice)) : ask > 0 ? ask : marketMark(bid, ask, lastPrice);
+  if (!(mark > 0)) return null;
+  if (order.slPrice && order.slPrice > 0) {
+    if (order.side === "buy" ? mark <= order.slPrice : mark >= order.slPrice) return "sl";
+  }
+  if (order.tpPrice && order.tpPrice > 0) {
+    if (order.side === "buy" ? mark >= order.tpPrice : mark <= order.tpPrice) return "tp";
+  }
+  return null;
+}
+
+/** Effective execution/entry price. Market orders fill at the current last price. Pending uses the trigger. */
 export function effectiveEntryPrice(
   draft: Pick<OrderDraft, "kind" | "side" | "entryPrice">,
   bid: number,
@@ -125,8 +169,9 @@ export function effectiveEntryPrice(
   lastPrice: number
 ): number {
   if (draft.kind === "pending" && draft.entryPrice > 0) return draft.entryPrice;
-  if (draft.side === "buy") return ask > 0 ? ask : lastPrice > 0 ? lastPrice : draft.entryPrice;
-  return bid > 0 ? bid : lastPrice > 0 ? lastPrice : draft.entryPrice;
+  if (lastPrice > 0) return lastPrice;
+  if (draft.side === "buy") return ask > 0 ? ask : draft.entryPrice;
+  return bid > 0 ? bid : draft.entryPrice;
 }
 
 /** Signed PnL in quote currency (USD) for an exit price relative to entry. */
@@ -315,7 +360,7 @@ export function createDefaultDraft(
     triggerMode: "price",
     entryPrice,
     qty: defaultOrderQty(safePrice, contractSize),
-    tpslEnabled: false,
+    tpslEnabled: true,
     targetMode: "price",
     tpPrice: null,
     slPrice: null,

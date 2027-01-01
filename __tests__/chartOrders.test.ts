@@ -6,16 +6,20 @@ import {
   convertPriceToTargetInput,
   convertTargetInputToPrice,
   createDefaultDraft,
+  defaultOrderQty,
+  effectiveEntryPrice,
   flipDraftTargets,
   formatOrderPillPnl,
   getContractSize,
   getOrderPriceStep,
   getPipSize,
+  orderExitHit,
   orderUnits,
+  pendingOrderTriggered,
   priceToPips,
   resolvePendingOrderType,
 } from "@/lib/engine/chartOrders";
-import { hitTestOrderOverlay, type OrderHit } from "@/lib/render/chartOrderOverlay";
+import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
 describe("chartOrders math", () => {
@@ -75,12 +79,32 @@ describe("chartOrders math", () => {
     expect(convertPriceToTargetInput("pct", 95, "sell", 100, 1, 0.1)).toBe(5);
   });
 
+  it("fills a market order at the current last price", () => {
+    expect(effectiveEntryPrice({ kind: "market", side: "buy", entryPrice: 0 }, 49378.0, 49378.2, 49378.1)).toBe(49378.1);
+    expect(effectiveEntryPrice({ kind: "market", side: "sell", entryPrice: 0 }, 49378.0, 49378.2, 49378.1)).toBe(49378.1);
+    expect(effectiveEntryPrice({ kind: "pending", side: "buy", entryPrice: 49280 }, 49378.0, 49378.2, 49378.1)).toBe(49280);
+  });
+
+  it("fills pending orders and detects TP or SL hits from live price", () => {
+    expect(pendingOrderTriggered({ side: "buy", entryPrice: 49280, orderTypeLabel: "Buy Limit" }, 49300, 49301, 49300)).toBe(false);
+    expect(pendingOrderTriggered({ side: "buy", entryPrice: 49280, orderTypeLabel: "Buy Limit" }, 49279, 49280, 49280)).toBe(true);
+    expect(pendingOrderTriggered({ side: "sell", entryPrice: 49500, orderTypeLabel: "Sell Stop" }, 49490, 49491, 49490)).toBe(true);
+    expect(orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49500, 49501, 49500)).toBe("tp");
+    expect(orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49200, 49201, 49200)).toBe("sl");
+    expect(orderExitHit({ side: "sell", tpPrice: 49200, slPrice: 49500 }, 49199, 49200, 49200)).toBe("tp");
+    expect(orderExitHit({ side: "sell", tpPrice: 49200, slPrice: 49500 }, 49499, 49500, 49500)).toBe("sl");
+    expect(orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49350, 49351, 49350)).toBeNull();
+  });
+
   it("starts clean without TP/SL lines and flips targets when set", () => {
     const buy = createDefaultDraft(1000, 0.5, "buy", 100);
     expect(buy.entryPrice).toBeLessThan(1000);
-    expect(buy.tpslEnabled).toBe(false);
+    expect(buy.tpslEnabled).toBe(true);
     expect(buy.tpPrice).toBeNull();
     expect(buy.slPrice).toBeNull();
+    expect(buy.qty).toBe(0.01);
+    expect(defaultOrderQty(50000, 1)).toBe(0.01);
+    expect(defaultOrderQty(3560, 100)).toBe(0.01);
 
     const withTargets = { ...buy, tpslEnabled: true, tpPrice: 1020, slPrice: 990 };
     const sell = flipDraftTargets(withTargets, 1000, 0.5, "sell");
@@ -104,6 +128,252 @@ describe("hitTestOrderOverlay", () => {
   });
 });
 
+describe("drawChartOrderOverlays", () => {
+  const palette = {
+    bgPanel: "#111",
+    buy: "#0f0",
+    sell: "#f00",
+    warn: "#f5a524",
+  } as Parameters<typeof drawChartOrderOverlays>[1]["p"];
+
+  function mockCtx(
+    texts?: { text: string; color: string }[],
+    lines?: { x1: number; y1: number; x2: number; y2: number }[],
+    rects?: { x: number; y: number; w: number; h: number }[]
+  ) {
+    let pathStart: { x: number; y: number } | null = null;
+    const ctx = {
+      save() {},
+      restore() {},
+      beginPath() {
+        pathStart = null;
+      },
+      fill() {},
+      stroke() {},
+      clip() {},
+      closePath() {},
+      fillRect() {},
+      fillText(text: string) {
+        texts?.push({ text, color: String(ctx.fillStyle) });
+      },
+      moveTo(x: number, y: number) {
+        pathStart = { x, y };
+      },
+      lineTo(x: number, y: number) {
+        if (pathStart) lines?.push({ x1: pathStart.x, y1: pathStart.y, x2: x, y2: y });
+        pathStart = { x, y };
+      },
+      roundRect(x: number, y: number, w: number, h: number) {
+        rects?.push({ x, y, w, h });
+      },
+      measureText(text: string) {
+        return { width: text.length * 6 };
+      },
+      setLineDash() {},
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+      textAlign: "left",
+      textBaseline: "alphabetic",
+    };
+    return ctx as unknown as CanvasRenderingContext2D;
+  }
+
+  it("keeps TP and SL on the canvas for every placed order", () => {
+    const targets: OrderOverlayTarget[] = [
+      {
+        orderId: "a",
+        isDraft: false,
+        side: "buy",
+        label: "Buy Limit",
+        qty: 0.1,
+        entryPrice: 100,
+        tpPrice: 110,
+        slPrice: 95,
+        focused: false,
+      },
+      {
+        orderId: "b",
+        isDraft: false,
+        side: "buy",
+        label: "Buy Limit",
+        qty: 0.1,
+        entryPrice: 102,
+        tpPrice: 112,
+        slPrice: 97,
+        focused: true,
+      },
+    ];
+    const { hits, axisTags } = drawChartOrderOverlays(mockCtx(), {
+      targets,
+      plotL: 0,
+      plotR: 400,
+      plotT: 0,
+      plotB: 300,
+      rowH: 10,
+      priceY: (price) => 200 - price,
+      boxStartX: 40,
+      boxEndX: 300,
+      showZoneFill: true,
+      p: palette,
+    });
+    const kinds = (orderId: string) => hits.filter((hit) => hit.orderId === orderId).map((hit) => hit.kind);
+    expect(kinds("a")).toEqual(expect.arrayContaining(["entry", "tp", "sl"]));
+    expect(kinds("b")).toEqual(expect.arrayContaining(["entry", "tp", "sl"]));
+    expect(axisTags.map(([price]) => price)).toEqual(expect.arrayContaining([100, 110, 95, 102, 112, 97]));
+  });
+
+  it("keeps draft TP and SL chips hidden until the ticket switch is on", () => {
+    const draft = (tpslEnabled: boolean): OrderOverlayTarget => ({
+      orderId: "draft",
+      isDraft: true,
+      side: "buy",
+      label: "Market Buy",
+      qty: 0.1,
+      entryPrice: 100,
+      tpPrice: null,
+      slPrice: null,
+      focused: true,
+      tpslEnabled,
+    });
+    const draw = (tpslEnabled: boolean) =>
+      drawChartOrderOverlays(mockCtx(), {
+        targets: [draft(tpslEnabled)],
+        plotL: 0,
+        plotR: 400,
+        plotT: 0,
+        plotB: 300,
+        rowH: 10,
+        priceY: (price) => 200 - price,
+        boxStartX: 40,
+        boxEndX: 300,
+        showZoneFill: true,
+        p: palette,
+      });
+    expect(draw(false).hits.map((hit) => hit.kind)).toEqual(["entry", "entry"]);
+    expect(draw(true).hits.map((hit) => hit.kind)).toEqual(expect.arrayContaining(["entry", "tp", "sl"]));
+  });
+
+  it("keeps unselected draft TP and SL on the canvas", () => {
+    const { hits, axisTags } = drawChartOrderOverlays(mockCtx(), {
+      targets: [
+        {
+          orderId: "draft",
+          isDraft: true,
+          side: "buy",
+          label: "Buy Limit",
+          qty: 0.1,
+          entryPrice: 100,
+          tpPrice: 110,
+          slPrice: 95,
+          focused: false,
+          tpslEnabled: true,
+        },
+      ],
+      plotL: 0,
+      plotR: 400,
+      plotT: 0,
+      plotB: 300,
+      rowH: 10,
+      priceY: (price) => 200 - price,
+      boxStartX: 40,
+      boxEndX: 300,
+      showZoneFill: true,
+      p: palette,
+    });
+    expect(hits.map((hit) => hit.kind)).toEqual(expect.arrayContaining(["entry", "tp", "sl"]));
+    expect(axisTags.map(([price]) => price)).toEqual(expect.arrayContaining([100, 110, 95]));
+  });
+
+  it("colors placed-order P&L green for profit and red for loss", () => {
+    const draw = (livePrice: number) => {
+      const texts: { text: string; color: string }[] = [];
+      drawChartOrderOverlays(mockCtx(texts), {
+        targets: [
+          {
+            orderId: "live",
+            isDraft: false,
+            side: "buy",
+            label: "Market Buy",
+            qty: 0.1,
+            entryPrice: 100,
+            tpPrice: null,
+            slPrice: null,
+            livePrice,
+            focused: true,
+          },
+        ],
+        plotL: 0,
+        plotR: 400,
+        plotT: 0,
+        plotB: 300,
+        rowH: 10,
+        priceY: (price) => 200 - price,
+        boxStartX: 40,
+        boxEndX: 300,
+        showZoneFill: false,
+        p: palette,
+      });
+      return texts;
+    };
+    expect(draw(110).find((item) => item.text === "+1.00")).toEqual({ text: "+1.00", color: "#0f0" });
+    expect(draw(90).find((item) => item.text === "-1.00")).toEqual({ text: "-1.00", color: "#f00" });
+    expect(draw(110).find((item) => item.text === "0.1")).toEqual({ text: "0.1", color: "#ffffff" });
+  });
+
+  it("draws a right-side TP/SL connector when the order is selected or dragged", () => {
+    const target: OrderOverlayTarget = {
+      orderId: "live",
+      isDraft: false,
+      side: "buy",
+      label: "Buy Limit",
+      qty: 0.1,
+      entryPrice: 100,
+      tpPrice: 110,
+      slPrice: 95,
+      focused: true,
+    };
+    const draw = (selectedOrderId: string | null, draggingOrderId: string | null = null) => {
+      const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+      const rects: { x: number; y: number; w: number; h: number }[] = [];
+      drawChartOrderOverlays(mockCtx(undefined, lines, rects), {
+        targets: [target],
+        plotL: 0,
+        plotR: 400,
+        plotT: 0,
+        plotB: 300,
+        rowH: 10,
+        priceY: (price) => 200 - price,
+        boxStartX: 40,
+        boxEndX: 300,
+        showZoneFill: true,
+        selectedOrderId,
+        draggingOrderId,
+        p: palette,
+      });
+      return { lines, rects };
+    };
+    const connectorX = 400 - 22 + 0.5;
+    const connectors = (lines: { x1: number; y1: number; x2: number; y2: number }[]) =>
+      lines.filter((line) => line.x1 === line.x2 && line.y1 !== line.y2 && Math.abs(line.x1 - connectorX) < 0.1);
+    const diamonds = (lines: { x1: number; y1: number; x2: number; y2: number }[]) =>
+      lines.filter((line) => Math.abs(line.x1 - connectorX) < 6 && Math.abs(line.x2 - connectorX) < 6 && line.y1 !== line.y2);
+
+    expect(connectors(draw(null).lines)).toHaveLength(0);
+    expect(connectors(draw("other").lines)).toHaveLength(0);
+    expect(connectors(draw("live").lines).length).toBeGreaterThanOrEqual(1);
+    expect(connectors(draw(null, "live").lines).length).toBeGreaterThanOrEqual(1);
+    expect(diamonds(draw("live").lines).length).toBeGreaterThanOrEqual(6);
+
+    const selected = draw("live");
+    const pillRight = Math.max(...selected.rects.map((rect) => rect.x + rect.w));
+    expect(pillRight).toBeLessThanOrEqual(400 - 58);
+    expect(connectors(selected.lines).every((line) => line.x1 > pillRight + 12)).toBe(true);
+  });
+});
+
 describe("chartOrderStore", () => {
   it("keeps the order panel open when cancelling the draft on chart", () => {
     const store = useChartOrderStore.getState();
@@ -120,5 +390,120 @@ describe("chartOrderStore", () => {
 
     afterCancel.setShowZoneFill(false);
     expect(useChartOrderStore.getState().showZoneFill).toBe(false);
+  });
+
+  it("keeps each placed pending or market order with its own TP and SL", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "pending", entryPrice: 49320, tpslEnabled: true, tpPrice: 49715, slPrice: 49170, qty: 0.1 }, 50000, 0.1);
+    const first = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "pending", entryPrice: 49200, tpslEnabled: true, tpPrice: 49600, slPrice: 49050, qty: 0.2 }, 50000, 0.1);
+    const second = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", tpslEnabled: true, tpPrice: 50500, slPrice: 49500, qty: 0.1 }, 50000, 0.1);
+    const third = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+
+    const orders = useChartOrderStore.getState().orders.filter((order) => order.symbol === "BTCUSDT");
+    expect(orders).toHaveLength(3);
+    expect(first?.tpPrice).toBe(49715);
+    expect(first?.slPrice).toBe(49170);
+    expect(second?.tpPrice).toBe(49600);
+    expect(second?.slPrice).toBe(49050);
+    expect(third?.kind).toBe("market");
+    expect(third?.entryPrice).toBe(50000);
+    expect(third?.tpPrice).toBe(50500);
+    expect(third?.slPrice).toBe(49500);
+    expect(useChartOrderStore.getState().selectedOrderId).toBe(third?.id);
+    expect(useChartOrderStore.getState().hiddenDrafts["BTCUSDT"]).toBe(true);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === first?.id)?.entryPrice).toBe(49320);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === first?.id)?.tpPrice).toBe(49715);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === first?.id)?.slPrice).toBe(49170);
+    const nextDraft = useChartOrderStore.getState().drafts["BTCUSDT"];
+    expect(nextDraft?.tpslEnabled).toBe(true);
+    expect(nextDraft?.tpPrice).toBeNull();
+    expect(nextDraft?.slPrice).toBeNull();
+  });
+
+  it("places a market buy at the current price", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 49378.1, 5);
+    store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.1 }, 49378.1, 5);
+    const placed = store.placeDraft("BTCUSDT", 49378.0, 49378.2, 49378.1, 5);
+    expect(placed?.kind).toBe("market");
+    expect(placed?.side).toBe("buy");
+    expect(placed?.entryPrice).toBe(49378.1);
+  });
+
+  it("resets the open draft when the order panel is closed and opened", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", qty: 0.25, tpslEnabled: true, tpPrice: 50500, slPrice: 49500 }, 50000, 0.1);
+    const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", qty: 0.4, tpslEnabled: true, tpPrice: 50600, slPrice: 49400 }, 50000, 0.1);
+
+    store.setPanelOpen(false);
+    store.setPanelOpen(true);
+    expect(useChartOrderStore.getState().drafts["BTCUSDT"]).toBeUndefined();
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.tpPrice).toBe(50500);
+
+    const fresh = useChartOrderStore.getState().ensureDraft("BTCUSDT", 50000, 0.1);
+    expect(fresh.tpslEnabled).toBe(true);
+    expect(fresh.tpPrice).toBeNull();
+    expect(fresh.slPrice).toBeNull();
+    expect(fresh.kind).toBe("pending");
+    expect(fresh.qty).toBe(0.01);
+    expect(useChartOrderStore.getState().hiddenDrafts["BTCUSDT"]).not.toBe(false);
+  });
+
+  it("keeps the draft off the chart until the ticket is used", () => {
+    const store = useChartOrderStore.getState();
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    expect(useChartOrderStore.getState().hiddenDrafts["BTCUSDT"]).not.toBe(false);
+
+    store.updateDraft("BTCUSDT", { kind: "market" }, 50000, 0.1);
+    expect(useChartOrderStore.getState().hiddenDrafts["BTCUSDT"]).toBe(false);
+  });
+
+  it("closes an active trade when price reaches TP or SL", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.1, tpslEnabled: true, tpPrice: 50100, slPrice: 49900 }, 50000, 0.1);
+    const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    expect(placed?.status).toBe("active");
+
+    store.syncMarketOrders("BTCUSDT", 50040, 50041, 50040);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("active");
+
+    store.syncMarketOrders("BTCUSDT", 50100, 50101, 50100);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
+  });
+
+  it("fills a pending order, then closes it when SL is hit", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft(
+      "BTCUSDT",
+      { kind: "pending", side: "buy", entryPrice: 49900, qty: 0.1, tpslEnabled: true, tpPrice: 50100, slPrice: 49800 },
+      50000,
+      0.1
+    );
+    const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    expect(placed?.status).toBe("pending");
+
+    store.syncMarketOrders("BTCUSDT", 49900, 49901, 49900);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("active");
+
+    store.syncMarketOrders("BTCUSDT", 49800, 49801, 49800);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
   });
 });

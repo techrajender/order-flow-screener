@@ -50,7 +50,7 @@ import { candleRemainingMs } from "@/lib/engine/orderFlowEngine";
 import { useMarketNow } from "@/hooks/useMarketNow";
 import { imbalanceForLevel, resolveZoneDash, stackedRuns, stackedZones, type ImbalanceOptions } from "@/lib/engine/imbalance";
 import { computeCandleValueArea, resolveCandleVaBorderColor, resolveCandleVaColor } from "@/lib/engine/candleValueArea";
-import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
+import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
 import {
@@ -770,7 +770,7 @@ function FootprintLeafPane({
   const aggregatedBook = useSessionStore((s) => s.aggregatedBook);
   const chartOrders = useChartOrderStore((s) => s.orders);
   const orderDraft = useChartOrderStore((s) => s.drafts[symbol]);
-  const draftHidden = useChartOrderStore((s) => Boolean(s.hiddenDrafts[symbol]));
+  const draftPreview = useChartOrderStore((s) => s.hiddenDrafts[symbol] === false);
   const orderPanelOpen = useChartOrderStore((s) => s.panelOpen);
   const pillDisplay = useChartOrderStore((s) => s.pillDisplay);
   const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
@@ -807,10 +807,10 @@ function FootprintLeafPane({
         contractSize: orderContractSize,
         pillDisplay,
         livePrice: ord.status === "active" && exitPrice > 0 ? exitPrice : undefined,
-        focused: selectedOrderId === ord.id,
+        focused: !selectedOrderId || selectedOrderId === ord.id,
       });
     }
-    if (orderPanelOpen && orderDraft && !draftHidden) {
+    if (orderPanelOpen && orderDraft && draftPreview) {
       const entry = effectiveEntryPrice(orderDraft, bid, ask, last);
       if (entry > 0) {
         out.push({
@@ -826,11 +826,12 @@ function FootprintLeafPane({
           contractSize: orderContractSize,
           pillDisplay,
           focused: selectedOrderId === "draft" || !selectedOrderId,
+          tpslEnabled: orderDraft.tpslEnabled,
         });
       }
     }
     return out;
-  }, [isCandleLeaf, chartOrders, symbol, selectedOrderId, orderPanelOpen, orderDraft, draftHidden, aggregatedBook, orderBook, ticker?.price, allCandles, orderPipSize, orderContractSize, pillDisplay]);
+  }, [isCandleLeaf, chartOrders, symbol, selectedOrderId, orderPanelOpen, orderDraft, draftPreview, aggregatedBook, orderBook, ticker?.price, allCandles, orderPipSize, orderContractSize, pillDisplay]);
 
   // SMC runs only on the Candlestick ("candle") chart view.
   const smcBarSig = useMemo(() => {
@@ -884,7 +885,8 @@ function FootprintLeafPane({
       const tick = tickSize;
       const bounds = computePriceBounds(allCandles);
       if (!bounds) return;
-      const { maxPrice, minPrice } = bounds;
+      const orderPrices = orderTargets.flatMap((target) => [target.entryPrice, target.tpPrice, target.slPrice]);
+      const { maxPrice, minPrice } = includePricesInBounds(bounds.maxPrice, bounds.minPrice, orderPrices, tick);
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
 
       const isCandleChart = splitView === "off" && cellView === "candle";
@@ -1035,11 +1037,11 @@ function FootprintLeafPane({
       ctx.textBaseline = "middle";
 
       if (!isCandleChart) {
-        for (let ci = startIndex; ci < allCandles.length; ci++) {
-          const candle = allCandles[ci];
-          const x = colX(ci);
-          if (x > plotR) break;
-          if (x + colW < plotL) continue;
+      for (let ci = startIndex; ci < allCandles.length; ci++) {
+        const candle = allCandles[ci];
+        const x = colX(ci);
+        if (x > plotR) break;
+        if (x + colW < plotL) continue;
           if (candle.ohlcOnly || candle.tradeCount === 0) continue;
 
           // Per-candle Value Area shading behind the footprint ladder, with configurable border on top.
@@ -1086,15 +1088,15 @@ function FootprintLeafPane({
             }
           }
 
-          // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
-          if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
+        // Stacked imbalances — vertical bars at the column edge when S/R zones are off.
+        if (ind.stackedImbalances && !ind.supportResistance && colW >= 6) {
             for (const stack of stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, imbOpt, tick)) {
-              const yTop = priceY(stack.end);
-              const yBot = priceY(stack.start) + rowH;
+            const yTop = priceY(stack.end);
+            const yBot = priceY(stack.start) + rowH;
               ctx.fillStyle = stack.dir === "buy" ? (imbOpt.buyColor ?? p.buy) : (imbOpt.sellColor ?? p.sell);
-              ctx.beginPath();
-              ctx.roundRect(x + colW - 4.5, yTop + 1, 3, Math.max(1, yBot - yTop - 2), 1.5);
-              ctx.fill();
+            ctx.beginPath();
+            ctx.roundRect(x + colW - 4.5, yTop + 1, 3, Math.max(1, yBot - yTop - 2), 1.5);
+            ctx.fill();
             }
           }
         }
@@ -1143,7 +1145,7 @@ function FootprintLeafPane({
               : srStyle.liveBorderOpacity;
           if (fillAlpha > 0) {
             ctx.fillStyle = withAlpha(color, fillAlpha);
-            ctx.fillRect(left, yTop, right - left, height);
+          ctx.fillRect(left, yTop, right - left, height);
           }
           if (borderStyle !== "none" && strokeAlpha > 0) {
             const lw = srStyle.borderWidth;
@@ -1464,8 +1466,8 @@ function FootprintLeafPane({
           boxStartX,
           boxEndX,
           showZoneFill,
-          buyColor: candleStyle.upColor ?? p.buy,
-          sellColor: candleStyle.downColor ?? p.sell,
+          selectedOrderId,
+          draggingOrderId: orderDragRef.current?.orderId ?? null,
           p,
         });
         orderHitsRef.current = overlay.hits;
@@ -1573,14 +1575,14 @@ function FootprintLeafPane({
       const extraTags: PriceAxisTag[] = [...orderAxisTags];
       if (!isCandleChart) {
         if (ind.nakedPocs) for (const day of prior.naked) edgeTags.push([day.poc, withAlpha(pocColor, 0.45), `nPOC ${shortDay(day.day)}`]);
-        if (ind.priorDay && prior.previous) {
+      if (ind.priorDay && prior.previous) {
           edgeTags.push(
-            [prior.previous.vah, withAlpha(pocColor, 0.4), "pVAH"],
-            [prior.previous.val, withAlpha(pocColor, 0.4), "pVAL"],
-            [prior.previous.vwap, withAlpha(vwapColor, 0.55), "pVWAP"],
-            [prior.previous.poc, withAlpha(pocColor, 0.65), "pPOC"]
-          );
-        }
+          [prior.previous.vah, withAlpha(pocColor, 0.4), "pVAH"],
+          [prior.previous.val, withAlpha(pocColor, 0.4), "pVAL"],
+          [prior.previous.vwap, withAlpha(vwapColor, 0.55), "pVWAP"],
+          [prior.previous.poc, withAlpha(pocColor, 0.65), "pPOC"]
+        );
+      }
         if (ind.sessionPoc && volumeProfile && volumeProfile.levels.length > 2) extraTags.push([volumeProfile.poc, withAlpha(pocColor, 0.9), "POC"]);
         if (ind.vwap && session) extraTags.push([session.vwap, withAlpha(vwapColor, 0.9), "VWAP"]);
       }
@@ -1757,7 +1759,7 @@ function FootprintLeafPane({
       view.followY = true;
       view.scrollX = 0;
       getAnimator().sync(view);
-      redraw();
+    redraw();
       return;
     }
     const pad = layout.rightPad ?? RIGHT_PAD;
@@ -1785,7 +1787,7 @@ function FootprintLeafPane({
     } else {
       manager.disconnect();
       manager.subscribe(venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues);
-      resetView();
+    resetView();
     }
   }, [marketSession, replaying, resetView, venue, symbol, marketType, timeframe, tickSize, imbalanceThreshold, selectedVenues]);
 
@@ -1824,8 +1826,8 @@ function FootprintLeafPane({
       view.scrollX = 0;
       view.scrollY = 0;
       getAnimator().sync(view);
-      redraw();
-      requestOlderHistory();
+    redraw();
+    requestOlderHistory();
       return;
     }
     const plotW = layout.plotR - layout.plotL;
@@ -2115,6 +2117,9 @@ function FootprintLeafPane({
         return;
       }
     }
+    if (e.button === 0 && isCandleLeaf) {
+      useChartOrderStore.getState().selectOrder(null);
+    }
     const zone = e.button === 1 ? "pan" : zoneAt(x, y);
     userInteractedRef.current = true;
     getAnimator().sync(view);
@@ -2185,7 +2190,7 @@ function FootprintLeafPane({
         }
       }
       getAnimator().glideTo(view, next, redraw, () => {
-        view.followY = true;
+      view.followY = true;
       });
     } else if (zone === "time") {
       const targetColW = splitView === "off" && cellView === "candle" ? 14 : COL_W.initial;
@@ -2531,9 +2536,9 @@ function drawCandleFooter(
     rightColor: string
   ) => {
     ctx.fillStyle = withAlpha(p.bgPanel, 0.78);
-    ctx.beginPath();
+  ctx.beginPath();
     ctx.roundRect(x + 2, topY, colW - 4, blockH, 3);
-    ctx.fill();
+  ctx.fill();
 
     const labelY = topY + padY + labelFont / 2;
     const valueY = topY + padY + labelFont + lineGap + valueFont / 2;
