@@ -3,6 +3,7 @@ import {
   computeOrderPnl,
   computePaperAccount,
   computeOrderRiskReward,
+  sumOpenPositionRisk,
   computePipValue,
   convertPriceToTargetInput,
   convertTargetInputToPrice,
@@ -74,6 +75,17 @@ describe("chartOrders math", () => {
     expect(rr.slPnl).toBe(-20);
     expect(rr.rr).toBe(2);
     expect(computeOrderMargin(3560, 0.2, 100)).toBeCloseTo(7.12, 2);
+    const totals = sumOpenPositionRisk(
+      [
+        { symbol: "BTCUSDT", side: "buy", entryPrice: 100, tpPrice: 120, slPrice: 90, qty: 2 },
+        { symbol: "BTCUSDT", side: "sell", entryPrice: 100, tpPrice: 90, slPrice: 110, qty: 1 },
+        { symbol: "BTCUSDT", side: "buy", entryPrice: 100, tpPrice: null, slPrice: 95, qty: 1 },
+      ],
+      () => 1
+    );
+    expect(totals.tpPnl).toBe(50);
+    expect(totals.slPnl).toBe(-35);
+    expect(totals.rr).toBeCloseTo(50 / 35, 5);
   });
 
   it("converts TP/SL inputs across price, pips, usd, and percent modes", () => {

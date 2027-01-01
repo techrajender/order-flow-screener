@@ -8,6 +8,7 @@ import {
   computeOrderMargin,
   computeOrderPnl,
   computePaperAccount,
+  sumOpenPositionRisk,
   exitMarkPrice,
   formatBlotterMoney,
   formatBlotterPnl,
@@ -35,6 +36,8 @@ import { refreshOrderLedger } from "@/hooks/useChartOrderDb";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import { closeLiveOrder, modifyLiveOrder } from "@/lib/exchange/liveOrders";
 import { useUIStore } from "@/lib/store/uiStore";
+import { OpenPositionRiskStats } from "@/components/positions/OpenPositionRiskStats";
+import { PositionsPnlStat } from "@/components/positions/PositionsPnlStat";
 import "./PositionsPanel.css";
 
 type BlotterTab = "positions" | "pending" | "history" | "alerts";
@@ -160,6 +163,11 @@ export default function PositionsPanel({
     return computePaperAccount(realized, unrealized, margin);
   }, [positions, history, marketType, symbol, bestBid, bestAsk, lastPrice]);
 
+  const openRisk = useMemo(
+    () => sumOpenPositionRisk(positions, (orderSymbol) => contractSizeFor(orderSymbol, marketType)),
+    [positions, marketType]
+  );
+
   const openOrder = (order: ChartOrder) => {
     if (!panelOpen) setPanelOpen(true);
     selectOrder(order.id);
@@ -210,7 +218,7 @@ export default function PositionsPanel({
             type="button"
             className="studies-bar"
             aria-expanded={false}
-            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, ${watchingAlerts} alerts, equity ${formatBlotterMoney(marks.equity)}, free margin ${formatBlotterMoney(marks.freeMargin)}, balance ${formatBlotterMoney(marks.balance)}, margin ${formatBlotterMoney(marks.margin)}, margin level ${formatMarginLevel(marks.marginLevel)}, P/L ${formatBlotterPnl(marks.totalPnl)}`}
+            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, ${watchingAlerts} alerts, equity ${formatBlotterMoney(marks.equity)}, free margin ${formatBlotterMoney(marks.freeMargin)}, balance ${formatBlotterMoney(marks.balance)}, margin ${formatBlotterMoney(marks.margin)}, margin level ${formatMarginLevel(marks.marginLevel)}, R:R ${openRisk.rr !== null ? `1 : ${openRisk.rr.toFixed(2)}` : "none"}, SL ${openRisk.slPnl === null ? "none" : formatBlotterPnl(openRisk.slPnl)}, Target ${openRisk.tpPnl === null ? "none" : formatBlotterPnl(openRisk.tpPnl)}, P/L ${formatBlotterPnl(marks.totalPnl)}`}
             onClick={() => setCollapsed(false)}
           >
             <strong>Positions</strong>
@@ -230,11 +238,8 @@ export default function PositionsPanel({
               <span className="is-history"><b>{history.length}</b> History</span>
               {watchingAlerts > 0 && <span className="is-alert"><b>{watchingAlerts}</b> {watchingAlerts === 1 ? "Alert" : "Alerts"}</span>}
             </span>
-            <span className="positions-bar-stats positions-bar-pnl">
-              <span className={marks.totalPnl < 0 ? "is-sell" : marks.totalPnl > 0 ? "is-buy" : "is-flat"}>
-                P/L <b>{formatBlotterPnl(marks.totalPnl)}</b>
-              </span>
-            </span>
+            <OpenPositionRiskStats risk={openRisk} variant="bar" />
+            <PositionsPnlStat value={marks.totalPnl} variant="bar" />
             <span className="studies-bar-chevron" style={{ transform: "rotate(180deg)" }}><Icon.Chevron /></span>
           </button>
           {onEqualize && (
@@ -476,9 +481,8 @@ export default function PositionsPanel({
           />
         </div>
         <div className="positions-footer-actions">
-          <span className={`positions-total ${marks.totalPnl < 0 ? "is-sell" : marks.totalPnl > 0 ? "is-buy" : ""}`}>
-            Total P/L, USD <strong>{formatBlotterPnl(marks.totalPnl)}</strong>
-          </span>
+          {tab === "positions" && <OpenPositionRiskStats risk={openRisk} variant="footer" />}
+          <PositionsPnlStat value={marks.totalPnl} variant="footer" />
           <button
             type="button"
             className="positions-close-all"

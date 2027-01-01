@@ -316,6 +316,42 @@ export function computeOrderRiskReward(
   return { tpPnl, slPnl, rr };
 }
 
+/** Sum SL USD, target USD, and combined R:R across open trades. Missing legs are skipped. */
+export function sumOpenPositionRisk(
+  orders: Array<Pick<ChartOrder, "symbol" | "side" | "entryPrice" | "tpPrice" | "slPrice" | "qty">>,
+  contractSizeFor: (symbol: string) => number
+): RiskRewardSummary {
+  let slPnl = 0;
+  let tpPnl = 0;
+  let hasSl = false;
+  let hasTp = false;
+  for (const order of orders) {
+    const row = computeOrderRiskReward(
+      order.side,
+      order.entryPrice,
+      order.tpPrice,
+      order.slPrice,
+      order.qty,
+      contractSizeFor(order.symbol)
+    );
+    if (row.slPnl !== null) {
+      slPnl += row.slPnl;
+      hasSl = true;
+    }
+    if (row.tpPnl !== null) {
+      tpPnl += row.tpPnl;
+      hasTp = true;
+    }
+  }
+  const totalSl = hasSl ? slPnl : null;
+  const totalTp = hasTp ? tpPnl : null;
+  let rr: number | null = null;
+  if (totalTp !== null && totalSl !== null && totalTp > 0 && totalSl < 0) {
+    rr = totalTp / Math.abs(totalSl);
+  }
+  return { tpPnl: totalTp, slPnl: totalSl, rr };
+}
+
 export function computeOrderMargin(entryPrice: number, qty: number, leverage: number, contractSize = 1): number {
   const units = orderUnits(qty, contractSize);
   if (!(entryPrice > 0) || !(units > 0)) return 0;

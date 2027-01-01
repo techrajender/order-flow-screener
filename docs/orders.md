@@ -229,6 +229,12 @@ Exit time, Points, P/L.
   current value unchanged.
 - The close button closes that trade. **Close all** closes open trades on the
   current symbol only.
+- The footer shows combined risk/reward, then the sum of stop-loss USD and the
+  sum of take-profit USD for open trades, all to the left of **Total P/L**.
+  **Total P/L** sits immediately left of **Close all**. The same risk figures
+  stay on the left of **P/L** when Positions is hidden. A trade with no stop
+  or target is left out of that sum. Risk/reward is target USD divided by the
+  absolute stop-loss USD, shown as `1 : 2.00`.
 - Clicking a row selects that order and opens the order window.
 
 ### Pending Orders
@@ -298,6 +304,8 @@ Every place, fill, edit, close and cancel is also stored in `order_events`.
 | `components/FootprintChart.tsx` | Order button, single-chart lines and dragging |
 | `components/SplitCandlestickPane.tsx` | Lines and dragging on a split candle pane |
 | `components/PositionsPanel.tsx` | Positions, pending, history, alerts and the collapsed bar |
+| `components/positions/OpenPositionRiskStats.tsx` | Shared R:R, stop-loss USD and target USD figures |
+| `components/positions/PositionsPnlStat.tsx` | Shared P/L figure for the footer and collapsed bar |
 | `lib/render/chartOrderOverlay.ts` | Drawing and hit-testing the chart lines |
 | `lib/engine/chartOrders.ts` | Order math, fills, exits and account figures |
 | `lib/store/chartOrderStore.ts` | Order state |
