@@ -35,6 +35,7 @@ interface ChartOrderStore {
   defaultLeverage: number;
   pillDisplay: PillDisplayMode;
   showZoneFill: boolean;
+  zoneBox: { leftRatio: number; rightRatio: number } | null;
   orders: ChartOrder[];
   history: ClosedChartOrder[];
   cancelled: CancelledChartOrder[];
@@ -47,6 +48,7 @@ interface ChartOrderStore {
   togglePanel: () => void;
   setPillDisplay: (mode: PillDisplayMode) => void;
   setShowZoneFill: (show: boolean) => void;
+  setZoneBox: (box: { leftRatio: number; rightRatio: number } | null) => void;
   ensureDraft: (symbol: string, refPrice: number, tickSize: number, contractSize?: number) => OrderDraft;
   updateDraft: (symbol: string, patch: Partial<OrderDraft>, refPrice: number, tickSize: number, contractSize?: number) => void;
   setDraftSide: (symbol: string, side: OrderSide, refPrice: number, tickSize: number, contractSize?: number) => void;
@@ -103,6 +105,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
       defaultLeverage: 100,
       pillDisplay: "usd",
       showZoneFill: true,
+      zoneBox: null,
       orders: [],
       history: [],
       cancelled: [],
@@ -129,6 +132,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
 
       setPillDisplay: (mode) => set({ pillDisplay: mode }),
       setShowZoneFill: (show) => set({ showZoneFill: show }),
+      setZoneBox: (box) => set({ zoneBox: box }),
 
       ensureDraft: (symbol, refPrice, tickSize, contractSize = 1) => {
         const existing = get().drafts[symbol];
@@ -514,6 +518,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         defaultLeverage: state.defaultLeverage,
         pillDisplay: state.pillDisplay,
         showZoneFill: state.showZoneFill,
+        zoneBox: state.zoneBox,
       }),
       migrate: (persisted) => {
         const saved = (persisted ?? {}) as Partial<ChartOrderStore>;

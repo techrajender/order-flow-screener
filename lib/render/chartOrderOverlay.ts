@@ -49,7 +49,28 @@ export interface OrderHit {
   lineY: number;
 }
 
+/** Saved left/right edges of the TP/SL background, as fractions of the plot width. */
+export interface OrderZoneBox {
+  leftRatio: number;
+  rightRatio: number;
+}
+
+export interface OrderZoneRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface OrderZoneResize {
+  edge: "left" | "right";
+  left: number;
+  right: number;
+}
+
 const LINE_HIT_PAD = 6;
+const ZONE_EDGE_PAD = 6;
+const ZONE_MIN_W = 80;
 const PILL_H = 22;
 const INLINE_CHIP_GAP = 5;
 /** Gap between order pills and the price scale, leaving room for the dotted TP/SL connector. */
@@ -261,6 +282,75 @@ function drawOrderBracket(
   ctx.restore();
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/** Right edge the TP/SL background may reach: before the order pills and price scale. */
+export function orderZoneMaxRight(plotR: number): number {
+  return plotR - ORDER_PILL_AXIS_GAP - 6;
+}
+
+/**
+ * Default background runs from the recent candles to `boxEndX`.
+ * A saved box keeps the user's width. Neither may run into the price scale.
+ */
+export function resolveOrderZoneBox(opts: {
+  plotL: number;
+  plotR: number;
+  boxStartX: number;
+  boxEndX: number;
+  saved?: OrderZoneBox | null;
+  preview?: { left: number; right: number } | null;
+}): { left: number; right: number } {
+  const maxRight = Math.max(opts.plotL + ZONE_MIN_W, orderZoneMaxRight(opts.plotR));
+  const plotW = Math.max(1, opts.plotR - opts.plotL);
+  let left: number;
+  let right: number;
+  if (opts.preview) {
+    left = opts.preview.left;
+    right = opts.preview.right;
+  } else if (opts.saved) {
+    left = opts.plotL + opts.saved.leftRatio * plotW;
+    right = opts.plotL + opts.saved.rightRatio * plotW;
+  } else {
+    left = opts.boxStartX;
+    right = opts.boxEndX;
+  }
+  left = clamp(left, opts.plotL, maxRight - ZONE_MIN_W);
+  right = clamp(right, left + ZONE_MIN_W, maxRight);
+  return { left, right };
+}
+
+export function orderZoneBoxFromPixels(
+  plotL: number,
+  plotR: number,
+  left: number,
+  right: number
+): OrderZoneBox {
+  const plotW = Math.max(1, plotR - plotL);
+  return {
+    leftRatio: clamp((left - plotL) / plotW, 0, 1),
+    rightRatio: clamp((right - plotL) / plotW, 0, 1),
+  };
+}
+
+export function hitTestOrderZoneEdge(
+  box: OrderZoneRect | null,
+  x: number,
+  y: number
+): "left" | "right" | null {
+  if (!box) return null;
+  if (y < box.top - ZONE_EDGE_PAD || y > box.bottom + ZONE_EDGE_PAD) return null;
+  if (Math.abs(x - box.right) <= ZONE_EDGE_PAD) return "right";
+  if (Math.abs(x - box.left) <= ZONE_EDGE_PAD) return "left";
+  return null;
+}
+
+export function orderHitIsHandle(hit: OrderHit, x: number, y: number): boolean {
+  return x >= hit.x && x <= hit.x + hit.w && y >= hit.y && y <= hit.y + hit.h;
+}
+
 export function drawChartOrderOverlays(
   ctx: CanvasRenderingContext2D,
   opts: {
@@ -274,6 +364,8 @@ export function drawChartOrderOverlays(
     /** Horizontal anchor for the shaded reward/risk box (typically near the live candles). */
     boxStartX: number;
     boxEndX: number;
+    zoneBox?: OrderZoneBox | null;
+    zonePreview?: { left: number; right: number } | null;
     showZoneFill?: boolean;
     buyColor?: string;
     sellColor?: string;
@@ -281,7 +373,7 @@ export function drawChartOrderOverlays(
     draggingOrderId?: string | null;
     p: Palette;
   }
-): { hits: OrderHit[]; axisTags: PriceAxisTag[] } {
+): { hits: OrderHit[]; axisTags: PriceAxisTag[]; zone: OrderZoneRect | null } {
   const { targets, plotL, plotR, plotT, plotB, rowH, priceY, boxStartX, boxEndX, p } = opts;
   const selectedOrderId = opts.selectedOrderId ?? null;
   const draggingOrderId = opts.draggingOrderId ?? null;
@@ -290,15 +382,24 @@ export function drawChartOrderOverlays(
   const sellColor = opts.sellColor ?? ORDER_SELL_COLOR;
   const hits: OrderHit[] = [];
   const axisTags: PriceAxisTag[] = [];
-  if (!targets.length) return { hits, axisTags };
+  if (!targets.length) return { hits, axisTags, zone: null };
 
   const ordered = [...targets].sort((a, b) => Number(a.focused) - Number(b.focused));
-  const zoneR = Math.max(plotL + 60, plotR - 2);
-  const zoneL = Math.max(plotL, Math.min(zoneR - 120, boxStartX));
+  const zoneBox = resolveOrderZoneBox({
+    plotL,
+    plotR,
+    boxStartX,
+    boxEndX,
+    saved: opts.zoneBox,
+    preview: opts.zonePreview,
+  });
+  const zoneL = zoneBox.left;
+  const zoneR = zoneBox.right;
   const zoneW = zoneR - zoneL;
   const pillRight = plotR - ORDER_PILL_AXIS_GAP;
   const connectorX = Math.min(plotR - 10, Math.max(pillRight + 16, plotR - CONNECTOR_INSET));
-  void boxEndX;
+  let zoneTop = Number.POSITIVE_INFINITY;
+  let zoneBottom = Number.NEGATIVE_INFINITY;
 
   for (const target of ordered) {
     const alpha = target.focused ? 1 : 0.58;
@@ -329,6 +430,8 @@ export function drawChartOrderOverlays(
         if (top + h >= plotT && top <= plotB) {
           ctx.fillStyle = withAlpha(tpColor, target.focused ? 0.16 : 0.08);
           ctx.fillRect(zoneL, top, zoneW, Math.max(1, h));
+          zoneTop = Math.min(zoneTop, top);
+          zoneBottom = Math.max(zoneBottom, top + h);
         }
       }
       if (slY !== null) {
@@ -337,6 +440,8 @@ export function drawChartOrderOverlays(
         if (top + h >= plotT && top <= plotB) {
           ctx.fillStyle = withAlpha(slColor, target.focused ? 0.16 : 0.08);
           ctx.fillRect(zoneL, top, zoneW, Math.max(1, h));
+          zoneTop = Math.min(zoneTop, top);
+          zoneBottom = Math.max(zoneBottom, top + h);
         }
       }
     }
@@ -457,7 +562,24 @@ export function drawChartOrderOverlays(
     }
   }
 
-  return { hits, axisTags };
+  const zone =
+    showZoneFill && Number.isFinite(zoneTop) && zoneBottom > zoneTop
+      ? { left: zoneL, right: zoneR, top: zoneTop, bottom: zoneBottom }
+      : null;
+  if (zone) {
+    ctx.save();
+    ctx.strokeStyle = withAlpha(p.buy, 0.7);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(zone.left) + 0.5, zone.top);
+    ctx.lineTo(Math.round(zone.left) + 0.5, zone.bottom);
+    ctx.moveTo(Math.round(zone.right) + 0.5, zone.top);
+    ctx.lineTo(Math.round(zone.right) + 0.5, zone.bottom);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  return { hits, axisTags, zone };
 }
 
 /** Hit-test pill close buttons first, then pill bodies, then the horizontal lines themselves. */

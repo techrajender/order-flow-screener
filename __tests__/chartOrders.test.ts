@@ -28,7 +28,7 @@ import {
   priceToPips,
   resolvePendingOrderType,
 } from "@/lib/engine/chartOrders";
-import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
+import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderZoneMaxRight, resolveOrderZoneBox, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
 import { orderTargetsWithDragPreview } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
@@ -467,6 +467,26 @@ describe("drawChartOrderOverlays", () => {
     const pillRight = Math.max(...selected.rects.map((rect) => rect.x + rect.w));
     expect(pillRight).toBeLessThanOrEqual(400 - 58);
     expect(connectors(selected.lines).every((line) => line.x1 > pillRight + 12)).toBe(true);
+  });
+
+  it("keeps the default TP/SL background short of the price scale and lets a saved box resize it", () => {
+    const defaults = resolveOrderZoneBox({ plotL: 0, plotR: 400, boxStartX: 40, boxEndX: 300 });
+    expect(defaults).toEqual({ left: 40, right: 300 });
+    expect(defaults.right).toBeLessThan(400 - 58);
+
+    const stretched = resolveOrderZoneBox({
+      plotL: 0,
+      plotR: 400,
+      boxStartX: 40,
+      boxEndX: 300,
+      saved: { leftRatio: 0.1, rightRatio: 0.99 },
+    });
+    expect(stretched.right).toBe(orderZoneMaxRight(400));
+    expect(stretched.left).toBe(40);
+
+    expect(hitTestOrderZoneEdge({ left: 40, right: 300, top: 80, bottom: 180 }, 300, 120)).toBe("right");
+    expect(hitTestOrderZoneEdge({ left: 40, right: 300, top: 80, bottom: 180 }, 40, 120)).toBe("left");
+    expect(hitTestOrderZoneEdge({ left: 40, right: 300, top: 80, bottom: 180 }, 180, 120)).toBeNull();
   });
 });
 

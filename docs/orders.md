@@ -37,6 +37,11 @@ starts around the live price.
    them or drag them on the chart. You can enter them as a price, pips, dollars
    or percent. The labels beside the fields can show USD or pips.
 6. **Background** turns the shaded profit and loss zones on the chart on or off.
+   The background starts on, and it appears as soon as take profit or stop loss
+   is drawn. By default it runs from the recent candles toward the live price
+   and stops before the order pills and the price scale. Drag the left or right
+   edge of the shaded box to change its width. The right edge still stops before
+   the price scale.
 7. Open **More** for risk/reward, margin, leverage (`1` to `100`), pip value,
    contract size, and volume in units and USD.
 8. Click **Place**.
@@ -86,7 +91,9 @@ at each level. Clicking empty chart space selects nothing, and every order
 returns to full strength. Clicking one order dims the others.
 
 Drag the pill or the line up and down to move that price. Prices snap to the
-order price step.
+order price step. Drag the left or right edge of the take-profit / stop-loss
+background to resize that shaded box. The background stays on by default while
+the order is drawn.
 
 The line follows the pointer while you drag, but the order keeps its previous
 price until you release. A click that does not move the line leaves the price
