@@ -23,6 +23,7 @@ import {
   resolvePendingOrderType,
 } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
+import { orderTargetsWithDragPreview } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
 describe("chartOrders math", () => {
@@ -126,6 +127,52 @@ describe("chartOrders math", () => {
     expect(sell.entryPrice).toBeGreaterThan(1000);
     expect(sell.tpPrice!).toBeLessThan(sell.entryPrice);
     expect(sell.slPrice!).toBeGreaterThan(sell.entryPrice);
+  });
+});
+
+describe("orderTargetsWithDragPreview", () => {
+  const target: OrderOverlayTarget = {
+    orderId: "ord-1",
+    isDraft: false,
+    side: "buy",
+    label: "Market Buy",
+    qty: 0.01,
+    entryPrice: 50000,
+    tpPrice: 51000,
+    slPrice: 49000,
+    focused: true,
+  };
+
+  it("moves the drawn stop only after the drag has started, and leaves the other legs", () => {
+    const idle = orderTargetsWithDragPreview([target], {
+      orderId: "ord-1",
+      isDraft: false,
+      kind: "sl",
+      startY: 100,
+      price: 48500,
+      moved: false,
+    });
+    expect(idle[0].slPrice).toBe(49000);
+
+    const dragging = orderTargetsWithDragPreview([target], {
+      orderId: "ord-1",
+      isDraft: false,
+      kind: "sl",
+      startY: 100,
+      price: 48500,
+      moved: true,
+    });
+    expect(dragging[0]).toMatchObject({ entryPrice: 50000, tpPrice: 51000, slPrice: 48500 });
+
+    const entryDrag = orderTargetsWithDragPreview([target], {
+      orderId: "ord-1",
+      isDraft: false,
+      kind: "entry",
+      startY: 100,
+      price: 49900,
+      moved: true,
+    });
+    expect(entryDrag[0]).toMatchObject({ entryPrice: 49900, tpPrice: 51000, slPrice: 49000 });
   });
 });
 

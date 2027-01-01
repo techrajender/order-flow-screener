@@ -14,8 +14,9 @@ import type { ChartLeafNode, ChartPaneView, SplitDirection } from "@/lib/engine/
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
-import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, type OrderHandleKind } from "@/lib/engine/chartOrders";
+import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
+import { orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import {
   AXIS_DRAG_SCALE,
@@ -100,7 +101,7 @@ export default function SplitCandlestickPane({
   const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
   const selectedOrderId = useChartOrderStore((s) => s.selectedOrderId);
   const orderHitsRef = useRef<OrderHit[]>([]);
-  const orderDragRef = useRef<{ orderId: string; isDraft: boolean; kind: OrderHandleKind } | null>(null);
+  const orderDragRef = useRef<OrderLevelDrag | null>(null);
 
   const { allCandles, effectiveTf, ownLoading, ownOhlcCount, now } = usePaneCandles(leaf.timeframe);
   const countdown = now > 0 ? formatCandleCountdown(candleRemainingMs(now, effectiveTf)) : "--:--";
@@ -214,7 +215,8 @@ export default function SplitCandlestickPane({
       const tick = tickSize;
       const bounds = computePriceBounds(allCandles);
       if (!bounds) return;
-      const orderPrices = orderTargets.flatMap((target) => [target.entryPrice, target.tpPrice, target.slPrice]);
+      const drawnOrderTargets = orderTargetsWithDragPreview(orderTargets, orderDragRef.current);
+      const orderPrices = drawnOrderTargets.flatMap((target) => [target.entryPrice, target.tpPrice, target.slPrice]);
       const { maxPrice, minPrice } = includePricesInBounds(bounds.maxPrice, bounds.minPrice, orderPrices, tick);
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
       const plotL = 0;
@@ -329,11 +331,11 @@ export default function SplitCandlestickPane({
 
       let orderAxisTags: PriceAxisTag[] = [];
       orderHitsRef.current = [];
-      if (orderTargets.length) {
+      if (drawnOrderTargets.length) {
         const boxStartX = Math.max(plotL + 12, colX(Math.max(0, allCandles.length - 12)));
         const boxEndX = Math.min(plotR - 8, colX(allCandles.length - 1) + colW * 12);
         const overlay = drawChartOrderOverlays(ctx, {
-          targets: orderTargets,
+          targets: drawnOrderTargets,
           plotL,
           plotR,
           plotT,
@@ -557,7 +559,7 @@ export default function SplitCandlestickPane({
               store.clearOrderLeg(symbol, hit.orderId, hit.isDraft, hit.kind);
             } else {
               store.selectOrder(hit.orderId);
-              orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind };
+              orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind, startY: y, price: null, moved: false };
               e.currentTarget.setPointerCapture(e.pointerId);
               containerRef.current!.style.cursor = "ns-resize";
             }
@@ -586,8 +588,15 @@ export default function SplitCandlestickPane({
         }
       }}
       onPointerUp={(e) => {
-        if (orderDragRef.current) {
+        const orderDrag = orderDragRef.current;
+        if (orderDrag) {
           orderDragRef.current = null;
+          if (orderDrag.moved && orderDrag.price != null) {
+            const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? orderDrag.price;
+            useChartOrderStore
+              .getState()
+              .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, orderDrag.price, refPrice, orderPriceStep);
+          }
           if (containerRef.current) containerRef.current.style.cursor = "";
           if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
           redraw();
@@ -630,10 +639,10 @@ export default function SplitCandlestickPane({
           const view = viewRef.current;
           if (layout) {
             const nextPrice = layout.maxPrice - ((y - layout.plotT + view.scrollY) / view.rowH) * layout.tick;
-            const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? nextPrice;
-            useChartOrderStore
-              .getState()
-              .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, nextPrice, refPrice, orderPriceStep);
+            // The line follows the pointer. The order and the database wait for the drop.
+            if (!orderDrag.moved && Math.abs(y - orderDrag.startY) < DRAG_THRESHOLD) return;
+            orderDrag.moved = true;
+            orderDrag.price = nextPrice;
           }
           containerRef.current!.style.cursor = "ns-resize";
           redraw();

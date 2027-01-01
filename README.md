@@ -485,6 +485,12 @@ The **Export** menu downloads:
   oldest first
 - PNG: the footprint chart, or every chart panel composited into one image
 
+### Paper orders
+
+Simulated market and pending orders, chart dragging for entry, take profit and
+stop loss, and the Positions panel are described in
+[docs/orders.md](./docs/orders.md).
+
 ### Workspace controls
 
 - Market switching between crypto Perp, crypto Spot, FX and US Perp (US
@@ -902,6 +908,7 @@ lib/export/
 
 docs/
   forex_setup.md            Forex connection and symbol details
+  orders.md                 Paper orders, chart dragging and the positions panel
 
 Dockerfile                   Production image
 .dockerignore                Files excluded from the image build

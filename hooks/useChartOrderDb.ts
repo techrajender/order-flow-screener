@@ -39,13 +39,7 @@ async function saveLedger(snapshot: OrderLedgerSnapshot) {
 }
 
 function ledgerFingerprint() {
-  const snapshot = currentSnapshot();
-  return JSON.stringify({
-    orders: snapshot.orders,
-    history: snapshot.history,
-    cancelled: snapshot.cancelled,
-    priceAlerts: snapshot.priceAlerts,
-  });
+  return JSON.stringify(currentSnapshot());
 }
 
 /** Save the live blotter, then reload open orders, pending, history, and alerts from the database. */
@@ -71,11 +65,15 @@ export function useChartOrderDb() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let ready = false;
+    let savedFingerprint = "";
 
     const persist = () => {
       if (!ready) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
+        const fingerprint = ledgerFingerprint();
+        if (fingerprint === savedFingerprint) return;
+        savedFingerprint = fingerprint;
         void saveLedger(currentSnapshot());
       }, 200);
     };
@@ -107,6 +105,7 @@ export function useChartOrderDb() {
       } finally {
         if (!cancelled) {
           ready = true;
+          savedFingerprint = ledgerFingerprint();
           useChartOrderStore.getState().markLedgerReady(true);
         }
       }

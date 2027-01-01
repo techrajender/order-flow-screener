@@ -1,0 +1,247 @@
+# Paper orders
+
+Orders in this terminal are simulated. Nothing is sent to an exchange. The
+order window is marked **SIM**.
+
+You can place market and pending orders, drag entry, take profit and stop loss
+on the candlestick chart, and manage open trades in the Positions panel.
+
+## Where it appears
+
+- Switch the chart to **Candles**, or keep at least one candle pane in a split
+  layout. The **Order** button is on the chart toolbar.
+- Click **Order** to open the order window. Click it again, or use the close
+  button, to hide it.
+- In the classic layout the order window is a full-height column on the right of
+  the chart, studies and positions. The order book stays further right.
+- When the chart is maximized, or the workspace is in grid layout, the order
+  window stays inside the chart panel.
+- Order lines are drawn on a single candlestick chart, and on each candle pane
+  in a split layout. Cluster, profile and other views do not draw them.
+
+Opening or closing the order window clears the current draft. The next draft
+starts around the live price.
+
+## Place an order
+
+1. Choose **Market** or **Pending**.
+2. Choose **BUY** or **SELL**. The buttons show the best ask and best bid.
+3. Set the volume. The default is `0.01`. Shortcuts are `0.01`, `0.05`, `0.1`,
+   `0.2`, `0.5` and `1`. Gold is entered in lots; crypto, stocks and other
+   instruments use the quantity directly.
+4. For a pending order, set the trigger as a **Price** or as **Pips away** from
+   the market. The window labels the result as Buy Limit, Buy Stop, Sell Limit
+   or Sell Stop.
+5. **Take Profit / Stop Loss** starts on. The prices stay empty until you type
+   them or drag them on the chart. You can enter them as a price, pips, dollars
+   or percent. The labels beside the fields can show USD or pips.
+6. **Background** turns the shaded profit and loss zones on the chart on or off.
+7. Open **More** for risk/reward, margin, leverage (`1` to `100`), pip value,
+   contract size, and volume in units and USD.
+8. Click **Place**.
+
+A market order fills at the current last price. A pending order waits at its
+trigger price.
+
+Switching BUY and SELL moves a pending trigger to the other side of the market
+and flips any take profit and stop loss you already set. Switching Market and
+Pending does not fill in take profit or stop loss for you.
+
+The reset button restores the draft around the live price.
+
+After an order is placed, its lines stay on the chart. The draft preview hides
+until you change the ticket again. You can place several orders on the same
+symbol.
+
+The list at the bottom of the order window shows that symbol’s open and pending
+orders, with live P/L on filled trades. The close button on a filled trade
+closes it at the current exit price. The close button on a pending order
+cancels it. **Clear** cancels every open and pending order for that symbol.
+
+## Chart lines and dragging
+
+Each order draws:
+
+- A solid entry line, blue for buy and red for sell
+- A dotted green take-profit line and a dotted brown stop-loss line, when those
+  prices are set
+- A pill on the right with quantity, the order type or live P/L, and a close
+  mark
+- A price tag on the price scale
+
+While an order is selected, or while you drag one of its lines, a dotted
+connector joins entry, take profit and stop loss on the right, with a diamond
+at each level. Clicking empty chart space selects nothing, and every order
+returns to full strength. Clicking one order dims the others.
+
+Drag the pill or the line up and down to move that price. Prices snap to the
+order price step.
+
+The line follows the pointer while you drag, but the order keeps its previous
+price until you release. A click that does not move the line leaves the price
+unchanged. Releasing the pointer updates the order and then saves it with
+`PUT /api/orders`.
+
+| What you drag | Draft | Placed order |
+| --- | --- | --- |
+| Entry | Moves the trigger on release. A market draft becomes a pending order. | Moves the entry or trigger price on release. A pending order is relabelled Limit or Stop from the new price. |
+| Take profit or stop loss | Sets that price on release and turns Take Profit / Stop Loss on. | Updates that price on release. |
+| **TP** or **SL** chip on the entry line | Drag the chip away from the entry and release to place that leg. | Same, when that leg is not set yet. |
+
+The close mark on a pill:
+
+- Draft entry: hides the draft lines. The order window stays open.
+- Draft take profit or stop loss: clears that leg. If both are cleared, Take
+  Profit / Stop Loss turns off.
+- Placed entry: cancels the order. A filled trade is cancelled this way, so it
+  does not go to History and no P/L is recorded.
+- Placed take profit or stop loss: clears that leg only.
+
+To close a filled trade and keep its result, use the close button in the order
+window or in Open Positions.
+
+## How orders fill and close
+
+Fills and exits are checked only for the symbol currently on screen. An order
+on another symbol waits until you switch to that symbol.
+
+A pending order fills when the last price reaches its trigger:
+
+- Buy Limit and Sell Stop fill when price is at or below the trigger.
+- Buy Stop and Sell Limit fill when price is at or above the trigger.
+
+The fill price is the trigger price.
+
+A filled trade closes when price reaches take profit or stop loss. The check
+uses the last price, the exit quote (bid for a buy, ask for a sell), and the
+high and low of the current candle. The candle range is used only when the
+trade was already open before that candle started, so a wick from before the
+fill does not close the trade. If both levels are touched, stop loss wins.
+
+A take-profit or stop-loss close is booked at that level’s price. A manual
+close uses the bid for a buy and the ask for a sell.
+
+P/L is `(exit − entry) × quantity × contract size` for a buy, and the reverse
+for a sell. Contract size is `1` for crypto and stocks, `100` for gold, and
+`100,000` for forex.
+
+The paper account starts at `$10,000`.
+
+- Balance = starting balance + closed P/L
+- Equity = balance + open P/L
+- Margin = entry × quantity × contract size ÷ leverage, summed over open trades
+- Free margin = equity − margin
+- Margin level = equity ÷ margin
+
+Open P/L is marked only for open trades on the current symbol.
+
+## Positions panel
+
+The Positions panel sits under the chart, or under the grid. Drag its top edge
+to resize it. Double-click that edge, or use the equalize control, to split the
+space evenly with studies. The swap control moves positions above or below
+studies.
+
+**Hide positions** folds the panel into one bar:
+
+- Left: Equity, Free Margin, Balance, Margin and Margin level. Margin level is
+  green at 100% or higher. Figures that do not fit are left off, starting from
+  the right.
+- Right: Open and History counts. Pending appears only when there is at least
+  one pending order. Alerts appears only when at least one alert is still
+  watching. P/L is the open P/L, in green or red.
+
+Click the bar to open the panel again.
+
+The refresh button saves the current orders, then reloads open orders, pending
+orders, history and alerts from the database.
+
+Each list shows 20 rows first and loads 20 more when you scroll near the
+bottom. The footer under a list shows how many rows are loaded. History day
+totals still count every trade in that day, including rows not loaded yet.
+
+### Open Positions
+
+Columns: Symbol, Type, Volume, Open Price, Current Price, T/P, S/L, Entry time,
+Exit time, Points, P/L.
+
+- Entry time is the fill time. For a market order that is the placement time.
+- Exit time shows **Running** and the time since entry, updated every second.
+- Points are the price move in your favour. A buy gains when price rises; a
+  sell gains when price falls.
+- Click T/P or S/L to edit it. Prices may include commas, such as `49,420.0`.
+  Clear the field to remove that leg. Text that is not a price leaves the
+  current value unchanged.
+- The close button closes that trade. **Close all** closes open trades on the
+  current symbol only.
+- Clicking a row selects that order and opens the order window.
+
+### Pending Orders
+
+Columns: Symbol, Type, Volume, Price, T/P, S/L.
+
+Click Volume, Price, T/P or S/L to edit them. Changing the price can change
+Limit to Stop, or Stop to Limit. The close button cancels the order.
+
+### History
+
+Closed trades are grouped by day. The summary counts target hits, stop-loss
+hits and manual closes, and shows the target rate among trades that hit a
+target or a stop.
+
+Columns: Symbol, Type, Lot, Open price, Close price, T/P, S/L, Position, Open
+time, Close time, Duration, Target hit, SL hit, Manual, Points, P/L.
+
+Duration is the time from entry to close. The app keeps the latest 200 closed
+trades. **Clear history** removes them from the panel.
+
+### Price Alerts
+
+Enter a price and an optional note, then **Add alert**. The alert fires when
+the last price crosses that level from the side you set: above if the price is
+above the market, below if it is under the market. You can pause, resume or
+remove an alert. Up to 40 alerts are kept. An alert is checked only while its
+symbol is on screen.
+
+## Saving
+
+Orders, history, cancelled orders, alerts and a few display settings are saved
+in the browser and in a database.
+
+- Default database: SQLite at `data/orders.sqlite`. Set `ORDERS_DB_PATH` to use
+  another file.
+- Postgres: set `ORDERS_DB=postgres` and one of `DATABASE_URL`, `POSTGRES_URL`
+  or `ORDERS_DATABASE_URL`.
+- Migrations run when the app first opens the database. You can also run
+  `npm run db:migrate`.
+
+A chart drag does not save while the pointer is moving. The order is updated
+and `PUT /api/orders` runs after the drop, about 200 ms later. Other order
+changes, such as placing or closing a trade, save the same way. A store change
+that does not alter the saved orders, history, cancelled orders or alerts does
+not call the API. The save sends the whole order list from that browser tab. If two tabs are open, the later save can overwrite the
+other tab’s orders, including a stop-loss edit, or cancel a trade the other tab
+does not know about. Use one tab.
+
+If the database is empty and this browser still has saved orders, those orders
+are copied into the database on load.
+
+Every place, fill, edit, close and cancel is also stored in `order_events`.
+
+## Main files
+
+| File | Role |
+| --- | --- |
+| `components/ChartOrderPanel.tsx` | Order window |
+| `components/FootprintChart.tsx` | Order button, single-chart lines and dragging |
+| `components/SplitCandlestickPane.tsx` | Lines and dragging on a split candle pane |
+| `components/PositionsPanel.tsx` | Positions, pending, history, alerts and the collapsed bar |
+| `lib/render/chartOrderOverlay.ts` | Drawing and hit-testing the chart lines |
+| `lib/engine/chartOrders.ts` | Order math, fills, exits and account figures |
+| `lib/store/chartOrderStore.ts` | Order state |
+| `hooks/useChartOrderExecution.ts` | Fills, exits and alerts on live prices |
+| `hooks/useChartOrderDb.ts` | Load and save through `/api/orders` |
+| `hooks/useOrderPanelPlacement.ts` | Where the order window is shown |
+| `app/api/orders/route.ts` | Read and write the ledger |
+| `lib/db/ordersDb.ts` | Database reads and writes |
+| `lib/db/migrations/` | SQLite and Postgres schema |

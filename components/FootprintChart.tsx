@@ -28,8 +28,9 @@ import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
 import ChartOrderPanel from "./ChartOrderPanel";
 import SmcSettingsMenu from "./SmcSettingsMenu";
-import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, type OrderHandleKind } from "@/lib/engine/chartOrders";
+import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, type OrderHit, type OrderOverlayTarget } from "@/lib/render/chartOrderOverlay";
+import { orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import SplitCandlestickPane from "./SplitCandlestickPane";
 import ChartPaneBadge from "./ChartPaneBadge";
@@ -769,7 +770,7 @@ function FootprintLeafPane({
   const showZoneFill = useChartOrderStore((s) => s.showZoneFill);
   const selectedOrderId = useChartOrderStore((s) => s.selectedOrderId);
   const orderHitsRef = useRef<OrderHit[]>([]);
-  const orderDragRef = useRef<{ orderId: string; isDraft: boolean; kind: OrderHandleKind } | null>(null);
+  const orderDragRef = useRef<OrderLevelDrag | null>(null);
   const isCandleLeaf = splitView === "off" && cellView === "candle";
   const orderPipSize = getPipSize(symbol, marketType, tickSize);
   const orderContractSize = getContractSize(symbol, marketType);
@@ -879,7 +880,8 @@ function FootprintLeafPane({
       const tick = tickSize;
       const bounds = computePriceBounds(allCandles);
       if (!bounds) return;
-      const orderPrices = orderTargets.flatMap((target) => [target.entryPrice, target.tpPrice, target.slPrice]);
+      const drawnOrderTargets = orderTargetsWithDragPreview(orderTargets, orderDragRef.current);
+      const orderPrices = drawnOrderTargets.flatMap((target) => [target.entryPrice, target.tpPrice, target.slPrice]);
       const { maxPrice, minPrice } = includePricesInBounds(bounds.maxPrice, bounds.minPrice, orderPrices, tick);
       const rows = Math.round((maxPrice - minPrice) / tick) + 1;
 
@@ -1446,11 +1448,11 @@ function FootprintLeafPane({
       // ── On-chart manual order overlays (Candles view only) ──
       let orderAxisTags: PriceAxisTag[] = [];
       orderHitsRef.current = [];
-      if (isCandleChart && orderTargets.length) {
+      if (isCandleChart && drawnOrderTargets.length) {
         const boxStartX = Math.max(plotL + 12, colX(Math.max(0, allCandles.length - 12)));
         const boxEndX = Math.min(plotR - 8, colX(allCandles.length - 1) + colW * 12);
         const overlay = drawChartOrderOverlays(ctx, {
-          targets: orderTargets,
+          targets: drawnOrderTargets,
           plotL,
           plotR,
           plotT,
@@ -1866,10 +1868,10 @@ function FootprintLeafPane({
       const view = viewRef.current;
       if (layout) {
         const nextPrice = layout.maxPrice - ((y - layout.plotT + view.scrollY) / view.rowH) * layout.tick;
-        const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? nextPrice;
-        useChartOrderStore
-          .getState()
-          .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, nextPrice, refPrice, orderPriceStep);
+        // The line follows the pointer. The order and the database wait for the drop.
+        if (!orderDrag.moved && Math.abs(y - orderDrag.startY) < DRAG_THRESHOLD) return;
+        orderDrag.moved = true;
+        orderDrag.price = nextPrice;
       }
       containerRef.current!.style.cursor = "ns-resize";
       hideTooltip();
@@ -2102,7 +2104,7 @@ function FootprintLeafPane({
           store.clearOrderLeg(symbol, hit.orderId, hit.isDraft, hit.kind);
         } else {
           store.selectOrder(hit.orderId);
-          orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind };
+          orderDragRef.current = { orderId: hit.orderId, isDraft: hit.isDraft, kind: hit.kind, startY: y, price: null, moved: false };
           e.currentTarget.setPointerCapture(e.pointerId);
           containerRef.current!.style.cursor = "ns-resize";
         }
@@ -2135,8 +2137,15 @@ function FootprintLeafPane({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    if (orderDragRef.current) {
+    const orderDrag = orderDragRef.current;
+    if (orderDrag) {
       orderDragRef.current = null;
+      if (orderDrag.moved && orderDrag.price != null) {
+        const refPrice = ticker?.price ?? allCandles[allCandles.length - 1]?.close ?? orderDrag.price;
+        useChartOrderStore
+          .getState()
+          .updateOrderHandle(symbol, orderDrag.orderId, orderDrag.isDraft, orderDrag.kind, orderDrag.price, refPrice, orderPriceStep);
+      }
       containerRef.current!.style.cursor = "";
       redraw();
       return;
@@ -2208,7 +2217,16 @@ function FootprintLeafPane({
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+          if (orderDragRef.current) {
+            orderDragRef.current = null;
+            containerRef.current!.style.cursor = "";
+            redraw();
+            return;
+          }
+          handlePointerUp(e);
+        }}
         onPointerMove={handleMouseMove}
         onPointerLeave={handleMouseLeave}
         onDoubleClick={handleDoubleClick}
