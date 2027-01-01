@@ -855,7 +855,6 @@ function FootprintLeafPane({
     return animatorRef.current;
   }, []);
   const panVelRef = useRef<{ x: number; y: number; t: number; vx: number; vy: number } | null>(null);
-  const historyAnchorRef = useRef<number | null>(null);
   const mouseRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const zoneRef = useRef<Zone>("pan");
@@ -964,6 +963,8 @@ function FootprintLeafPane({
         view.scrollY = clampPriceScroll(view.scrollY, totalH, plotH, verticalPanPad(totalH, plotH, rowH));
       }
 
+      // Columns are laid out from the live edge, so prepending older candles
+      // leaves every existing column on the same pixel. Do not add scrollX.
       const colX = (index: number) => plotR - rightPad - (allCandles.length - index) * colW + view.scrollX;
       const priceY = (price: number) => plotT + ((maxPrice - price) / tick) * rowH - view.scrollY;
       const yPrice = (y: number) => maxPrice - Math.floor((y - plotT + view.scrollY) / rowH) * tick;
@@ -1649,23 +1650,6 @@ function FootprintLeafPane({
       if (allCandles.length < next) marketSession.manager.requestOlderHistory?.(next);
     }
   }, [isPrimary, isDetached, allCandles.length, historyCandles, marketSession, visibleCandleCount]);
-
-  // Keep the same candles on screen when an older lazy-load page is prepended.
-  useEffect(() => {
-    const view = viewRef.current;
-    const oldest = allCandles[0]?.openTime ?? null;
-    const previous = historyAnchorRef.current;
-    if (previous != null && oldest != null && oldest < previous && !view.followX) {
-      const added = allCandles.findIndex((candle) => candle.openTime === previous);
-      if (added > 0) {
-        const shift = added * view.colW;
-        view.scrollX += shift;
-        view.maxScrollX += shift;
-        animatorRef.current?.shiftX(shift);
-      }
-    }
-    historyAnchorRef.current = oldest;
-  }, [allCandles]);
 
   // Fill the visible chart first. Older screens wait until the user pans.
   useEffect(() => {
