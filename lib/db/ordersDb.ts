@@ -1,9 +1,12 @@
-import type {
-  CancelledChartOrder,
-  ChartOrder,
-  ClosedChartOrder,
-  OrderLedgerSnapshot,
-  PriceAlert,
+import {
+  isOpenPositionStatus,
+  isPendingStatus,
+  normalizeLiveStatus,
+  type CancelledChartOrder,
+  type ChartOrder,
+  type ClosedChartOrder,
+  type OrderLedgerSnapshot,
+  type PriceAlert,
 } from "@/lib/engine/chartOrders";
 import { ordersDbDriver } from "@/lib/db/driver";
 import { appliedMigrations, migrateOrdersDb, openOrdersClient } from "@/lib/db/migrate";
@@ -22,7 +25,7 @@ interface OrderRow {
   tp_price: number | string | null;
   sl_price: number | string | null;
   leverage: number | string;
-  status: "pending" | "active" | "closed" | "cancelled";
+  status: "pending" | "filled" | "open" | "active" | "closed" | "cancelled";
   created_at: number | string;
   close_price: number | string | null;
   close_reason: "tp" | "sl" | "manual" | null;
@@ -82,7 +85,7 @@ function baseOrder(row: OrderRow): ChartOrder {
     tpPrice: asNumber(row.tp_price),
     slPrice: asNumber(row.sl_price),
     leverage: asRequired(row.leverage, 1),
-    status: row.status === "active" ? "active" : "pending",
+    status: normalizeLiveStatus(row.status),
     createdAt: asRequired(row.created_at),
     updatedAt: asNumber(row.updated_at) ?? asRequired(row.created_at),
     filledAt: asNumber(row.filled_at),
@@ -147,7 +150,7 @@ export async function readOrderLedger(): Promise<OrderLedgerSnapshot & { migrati
       });
       continue;
     }
-    orders.push({ ...baseOrder(row), status: row.status });
+    orders.push(baseOrder(row));
   }
 
   history.sort((a, b) => b.closedAt - a.closedAt);
@@ -247,7 +250,7 @@ async function upsertOrder(
       closed?.closedAt ?? cancelled?.cancelledAt ?? null,
       closed?.pnl ?? null,
       order.updatedAt ?? Date.now(),
-      order.filledAt ?? (status === "active" || status === "closed" ? order.createdAt : null),
+      order.filledAt ?? (isOpenPositionStatus(status) || status === "closed" ? order.createdAt : null),
       num(order.contractSize),
       num(order.margin),
       num(order.placedBid),
@@ -285,10 +288,11 @@ export async function writeOrderLedger(
     const keep = new Set<string>();
     for (const order of snapshot.orders) {
       keep.add(order.id);
-      await upsertOrder(tx, order, order.status);
+      const status = normalizeLiveStatus(order.status);
+      await upsertOrder(tx, { ...order, status }, status);
       const before = prevOpen.get(order.id);
       if (!before) await logEvent(tx, order.id, "placed", order);
-      else if (before.status === "pending" && order.status === "active") await logEvent(tx, order.id, "filled", order);
+      else if (isPendingStatus(before.status) && isOpenPositionStatus(status)) await logEvent(tx, order.id, "filled", order);
       else if (fingerprint(before) !== fingerprint(order)) await logEvent(tx, order.id, "updated", order);
     }
     for (const order of snapshot.history) {
@@ -305,7 +309,7 @@ export async function writeOrderLedger(
     const existing = await tx.all<{ id: string; status: string }>("SELECT id, status FROM orders");
     for (const row of existing) {
       if (keep.has(row.id)) continue;
-      if (row.status === "pending" || row.status === "active") {
+      if (isPendingStatus(row.status) || isOpenPositionStatus(row.status)) {
         await tx.run("UPDATE orders SET status = 'cancelled', closed_at = ?, updated_at = ? WHERE id = ?", [
           Date.now(),
           Date.now(),

@@ -82,9 +82,10 @@ Typical Place failures:
 On a Place error, the local order is left uncreated. The draft stays as you
 left it, so the ticket can be sent again after the cause is fixed.
 
-The adapter treats a Wave X One reply as success when the HTTP status is OK.
-A failure message inside an HTTP 200 body is not read yet. In that case the
-terminal can still record the local order.
+The adapter treats a Wave X One reply as success when the HTTP status is OK
+and the body does not contain a failure message. A 200 body with
+`success: false`, `status: error`, or a short failure string is reported as an
+error. On Place, that leaves the local order uncreated.
 
 ## Modify, close, and chart drag
 
@@ -101,16 +102,29 @@ A failed close from Positions leaves the trade open. A failed modify from
 Positions or a chart drag can leave the local prices different from the
 exchange until the next successful edit.
 
-Pending modify uses `modifyPendingOrder`. An open trade uses `modifyOrder`.
-Pending cancel uses `bulkCancelPending`. An open trade uses `closePosition`.
+Pending modify uses `modifyPendingOrder`. After a pending ticket is filled or
+open, modify uses `modifyOrder`. Pending cancel uses `bulkCancelPending`. An
+open trade uses `closePosition`.
 
 ## Other live cases
 
 - **No saved exchange id.** Place can still succeed locally when the response
   has no readable id. The order still keeps `accountId`. Later modify or close
   then updates this terminal only, because there is no remote id to send.
-- **Live TP and SL.** With a live default account, this terminal skips local
-  pending fills and local TP/SL closes. Those fills stay with the exchange.
+- **Live TP and SL.** Tickets that already have an `accountId` or
+  `remoteOrderId` skip local pending fills and local TP/SL closes. Those
+  fills stay with the exchange. Paper tickets on the same blotter still fill
+  locally.
+- **Live status stream.** The terminal opens
+  `GET /api/orders/events`. The server reads Wave X One `orders` and, when a
+  ticket is missing from that list, `singleorder`. It then sends Server-Sent
+  Events for `pending`, `filled`, `open`, `closed`, and `cancelled`. A pending
+  ticket that opens on the exchange becomes **Filled**, then **Open** on the
+  next confirmation. An exchange close moves the trade to History. A pending
+  ticket that the exchange closed is cancelled. If the ticket list cannot be
+  parsed, the local status stays as it is. Heartbeats keep the stream open.
+  Place, modify, and close stay ordinary HTTP requests. Market data still uses
+  the venue websockets.
 - **One send per click.** Place, modify, and close are sent once. A timeout or
   network drop is reported as a failure. The exchange may still have accepted
   the order, so a second Place can create a second live ticket.
@@ -133,9 +147,13 @@ exchange**. Place on that default returns the live-trading-pending error.
 | --- | --- |
 | `lib/exchange/liveOrders.ts` | Client place, modify, close, and chart-drop routing |
 | `lib/exchange/trade.ts` | Server place against the default account; modify and close against the order’s `accountId` and `remoteOrderId` |
-| `lib/exchange/adapters/wavexoneAdapter.ts` | Wave X One place, modify, and close |
+| `lib/exchange/adapters/wavexoneAdapter.ts` | Wave X One place, modify, close, and ticket reads |
 | `lib/exchange/adapters/customAdapter.ts` | Saved custom exchange; live calls return the pending-adapter error |
-| `lib/exchange/wavexone.ts` | Wave X One URL, fingerprint, and HTTP call |
+| `lib/exchange/wavexone.ts` | Wave X One URL, fingerprint, HTTP call, and ticket parsing |
+| `lib/exchange/liveStatus.ts` | Reads live tickets and builds status events |
+| `lib/exchange/orderEvents.ts` | Maps an exchange ticket onto pending, filled, open, closed, or cancelled |
+| `app/api/orders/events/route.ts` | Server-Sent Events for live ticket status |
+| `hooks/useOrderEvents.ts` | Applies those status events to the blotter |
 | `docs/wavexone.md` | Wave X One URLs, fingerprint, symbols, and endpoints |
 | `lib/exchange/slippage.ts` | Signed pip and point slippage |
 | `app/api/exchange/place/route.ts` | Place a live order |
@@ -143,4 +161,4 @@ exchange**. Place on that default returns the live-trading-pending error.
 | `app/api/exchange/close/route.ts` | Close or cancel a live order |
 | `app/api/exchange/link/route.ts` | Save the local-to-remote order id |
 | `lib/db/exchangeAccountsDb.ts` | Accounts and `exchange_order_links` |
-| `hooks/useChartOrderExecution.ts` | Local fills and TP/SL; skipped while a live default is set |
+| `hooks/useChartOrderExecution.ts` | Local fills and TP/SL for paper tickets |

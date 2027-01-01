@@ -1,11 +1,12 @@
 import { saveExchangeFingerprint } from "@/lib/db/exchangeAccountsDb";
-import type { AdapterModifyInput, AdapterPlaceInput, ExchangeAdapter } from "@/lib/exchange/adapter";
+import type { AdapterModifyInput, AdapterPlaceInput, AdapterTicket, ExchangeAdapter } from "@/lib/exchange/adapter";
 import { toExchangeSymbol } from "@/lib/exchange/symbols";
 import type { ExchangeAccount } from "@/lib/exchange/types";
 import {
   callWaveXOne,
   ensureWaveXOneFingerprint,
   readRemoteId,
+  readWaveTickets,
   waveOrderType,
 } from "@/lib/exchange/wavexone";
 
@@ -90,5 +91,21 @@ export const wavexoneAdapter: ExchangeAdapter = {
       id: remoteOrderId,
       fingerprint: live.fingerprint,
     });
+  },
+
+  async listTickets(account) {
+    const live = await readyAccount(account);
+    const payload = await callWaveXOne(live, "orders", { token: live.token });
+    return readWaveTickets(payload);
+  },
+
+  async readTicket(account, remoteOrderId): Promise<AdapterTicket | null> {
+    const live = await readyAccount(account);
+    const payload = await callWaveXOne(live, "singleOrder", {
+      token: live.token,
+      order_id: remoteOrderId,
+    });
+    const parsed = readWaveTickets(payload);
+    return parsed.tickets.find((ticket) => ticket.remoteOrderId === remoteOrderId) ?? parsed.tickets[0] ?? null;
   },
 };

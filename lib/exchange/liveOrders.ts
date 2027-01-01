@@ -1,4 +1,4 @@
-import { getOrderTypeLabel, getPipSize, type ChartOrder, type OrderSide } from "@/lib/engine/chartOrders";
+import { getOrderTypeLabel, getPipSize, isPendingStatus, type ChartOrder, type OrderSide } from "@/lib/engine/chartOrders";
 import type { MarketType } from "@/lib/types/market";
 import { refreshExchangeAccounts, useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
 import { getExchangeProvider } from "@/lib/exchange/providers";
@@ -132,7 +132,7 @@ export async function modifyLiveOrder(
       accountId: order.accountId ?? null,
       remoteOrderId: order.remoteOrderId ?? null,
       side: order.side,
-      kind: order.kind,
+      kind: isPendingStatus(order.status) ? "pending" : "market",
       entryPrice: order.entryPrice,
       tpPrice: order.tpPrice,
       slPrice: order.slPrice,
@@ -172,7 +172,7 @@ export async function closeLiveOrder(order: ChartOrder): Promise<void> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       localOrderId: order.id,
-      pending: order.status === "pending",
+      pending: isPendingStatus(order.status),
       accountId: order.accountId ?? null,
       remoteOrderId: order.remoteOrderId ?? null,
     }),

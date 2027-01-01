@@ -14,7 +14,7 @@ import type { ChartLeafNode, ChartPaneView, SplitDirection } from "@/lib/engine/
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
-import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize } from "@/lib/engine/chartOrders";
+import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, isOpenPositionStatus, isPendingStatus } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderHitIsHandle, orderZoneBoxFromPixels, orderZoneMaxRight, type OrderHit, type OrderOverlayTarget, type OrderZoneRect, type OrderZoneResize } from "@/lib/render/chartOrderOverlay";
 import { orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
@@ -123,7 +123,7 @@ export default function SplitCandlestickPane({
     const out: OrderOverlayTarget[] = [];
     for (const ord of chartOrders) {
       if (ord.symbol !== symbol) continue;
-      if (ord.status !== "pending" && ord.status !== "active") continue;
+      if (!isPendingStatus(ord.status) && !isOpenPositionStatus(ord.status)) continue;
       // Exit quote for live floating PnL: bid for a long position, ask for a short position.
       const exitPrice = ord.side === "buy" ? (bid > 0 ? bid : last) : (ask > 0 ? ask : last);
       out.push({
@@ -138,7 +138,7 @@ export default function SplitCandlestickPane({
         pipSize: orderPipSize,
         contractSize: orderContractSize,
         pillDisplay,
-        livePrice: ord.status === "active" && exitPrice > 0 ? exitPrice : undefined,
+        livePrice: isOpenPositionStatus(ord.status) && exitPrice > 0 ? exitPrice : undefined,
         focused: !selectedOrderId || selectedOrderId === ord.id,
       });
     }

@@ -28,7 +28,7 @@ import ChartSettingsMenu from "./ChartSettingsMenu";
 import ChartContextMenu from "./ChartContextMenu";
 import ChartOrderPanel from "./ChartOrderPanel";
 import SmcSettingsMenu from "./SmcSettingsMenu";
-import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize } from "@/lib/engine/chartOrders";
+import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, isOpenPositionStatus, isPendingStatus } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderHitIsHandle, orderZoneBoxFromPixels, orderZoneMaxRight, type OrderHit, type OrderOverlayTarget, type OrderZoneRect, type OrderZoneResize } from "@/lib/render/chartOrderOverlay";
 import { orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
@@ -790,7 +790,7 @@ function FootprintLeafPane({
     const out: OrderOverlayTarget[] = [];
     for (const ord of chartOrders) {
       if (ord.symbol !== symbol) continue;
-      if (ord.status !== "pending" && ord.status !== "active") continue;
+      if (!isPendingStatus(ord.status) && !isOpenPositionStatus(ord.status)) continue;
       // Exit quote for live floating PnL: bid for a long position, ask for a short position.
       const exitPrice = ord.side === "buy" ? (bid > 0 ? bid : last) : (ask > 0 ? ask : last);
       out.push({
@@ -805,7 +805,7 @@ function FootprintLeafPane({
         pipSize: orderPipSize,
         contractSize: orderContractSize,
         pillDisplay,
-        livePrice: ord.status === "active" && exitPrice > 0 ? exitPrice : undefined,
+        livePrice: isOpenPositionStatus(ord.status) && exitPrice > 0 ? exitPrice : undefined,
         focused: !selectedOrderId || selectedOrderId === ord.id,
       });
     }

@@ -326,6 +326,34 @@
   border-bottom: 1px solid var(--glass-line);
 }
 
+.positions-status {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.positions-status.is-pending {
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
+}
+
+.positions-status.is-filled,
+.positions-status.is-open,
+.positions-status.is-active {
+  color: var(--buy);
+  background: color-mix(in srgb, var(--buy) 14%, transparent);
+}
+
+.positions-status.is-closed {
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+}
+
 .positions-table td {
   color: var(--text-secondary);
   border-bottom: 1px solid var(--border-muted);

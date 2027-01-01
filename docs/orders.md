@@ -65,6 +65,21 @@ The same checks apply when you drop a line on the chart and when you edit quanti
 A market order fills at the current last price. A pending order waits at its
 trigger price.
 
+Each ticket keeps a status:
+
+- **Pending** — a limit or stop order waiting for its trigger.
+- **Open** — a market order that filled at placement and is still live.
+- **Filled** — a pending order that reached its trigger and is now a live position.
+- **Closed** — a finished trade in History.
+- **Cancelled** — a pending or open ticket removed without a History P/L.
+
+Older tickets stored as `active` now read as **Open**.
+
+Paper tickets change status on this terminal when the last price reaches the
+trigger, take profit, or stop loss. Live tickets keep the status from the
+exchange. The terminal listens to `GET /api/orders/events` and applies
+**Filled**, **Open**, **Closed**, or **Cancelled** as those events arrive.
+
 Switching BUY and SELL moves a pending trigger to the other side of the market
 and flips any take profit and stop loss you already set. Switching Market and
 Pending does not fill in take profit or stop loss for you.
@@ -186,7 +201,7 @@ totals still count every trade in that day, including rows not loaded yet.
 
 ### Open Positions
 
-Columns: Symbol, Type, Volume, Open Price, Current Price, T/P, S/L, Entry time,
+Columns: Symbol, Type, Status, Volume, Open Price, Current Price, T/P, S/L, Entry time,
 Exit time, Points, P/L.
 
 - Entry time is the fill time. For a market order that is the placement time.
@@ -202,7 +217,7 @@ Exit time, Points, P/L.
 
 ### Pending Orders
 
-Columns: Symbol, Type, Volume, Price, T/P, S/L.
+Columns: Symbol, Type, Status, Volume, Price, T/P, S/L.
 
 Click Volume, Price, T/P or S/L to edit them. Changing the price can change
 Limit to Stop, or Stop to Limit. The close button cancels the order.
@@ -213,7 +228,7 @@ Closed trades are grouped by day. The summary counts target hits, stop-loss
 hits and manual closes, and shows the target rate among trades that hit a
 target or a stop.
 
-Columns: Symbol, Type, Lot, Open price, Close price, T/P, S/L, Position, Open
+Columns: Symbol, Type, Status, Lot, Open price, Close price, T/P, S/L, Position, Open
 time, Close time, Duration, Target hit, SL hit, Manual, Points, P/L.
 
 Duration is the time from entry to close. The app keeps the latest 200 closed
@@ -267,8 +282,10 @@ Every place, fill, edit, close and cancel is also stored in `order_events`.
 | `lib/render/chartOrderOverlay.ts` | Drawing and hit-testing the chart lines |
 | `lib/engine/chartOrders.ts` | Order math, fills, exits and account figures |
 | `lib/store/chartOrderStore.ts` | Order state |
-| `hooks/useChartOrderExecution.ts` | Fills, exits and alerts on live prices |
+| `hooks/useChartOrderExecution.ts` | Fills, exits and alerts on live prices for paper tickets |
 | `hooks/useChartOrderDb.ts` | Load and save through `/api/orders` |
+| `hooks/useOrderEvents.ts` | Apply live ticket status from `/api/orders/events` |
+| `app/api/orders/events/route.ts` | Server-Sent Events for live ticket status |
 | `hooks/useOrderPanelPlacement.ts` | Where the order window is shown |
 | `app/api/orders/route.ts` | Read and write the ledger |
 | `lib/db/ordersDb.ts` | Database reads and writes |

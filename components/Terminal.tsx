@@ -5,6 +5,7 @@ import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
 import { useChartOrderExecution } from "@/hooks/useChartOrderExecution";
 import { useChartOrderDb } from "@/hooks/useChartOrderDb";
+import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
@@ -77,6 +78,7 @@ function SessionTerminal() {
   useAlerts();
   useChartOrderDb();
   useChartOrderExecution();
+  useOrderEvents();
 
   useEffect(() => {
     void refreshExchangeAccounts().catch(() => undefined);

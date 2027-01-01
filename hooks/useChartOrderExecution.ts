@@ -4,8 +4,6 @@ import { useEffect, useRef } from "react";
 import { getContractSize } from "@/lib/engine/chartOrders";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
-import { useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
-import { getExchangeProvider } from "@/lib/exchange/providers";
 
 /** Fill pending orders, close trades at TP/SL, and fire price alerts. */
 export function useChartOrderExecution() {
@@ -19,8 +17,6 @@ export function useChartOrderExecution() {
   const syncPriceAlerts = useChartOrderStore((s) => s.syncPriceAlerts);
   const orderCount = useChartOrderStore((s) => s.orders.length);
   const alertCount = useChartOrderStore((s) => s.priceAlerts.length);
-  const defaultAccount = useExchangeAccountStore((s) => s.accounts.find((account) => account.active) ?? null);
-  const liveDefault = Boolean(defaultAccount && getExchangeProvider(defaultAccount.provider)?.live);
   const previousLast = useRef(0);
 
   useEffect(() => {
@@ -35,7 +31,7 @@ export function useChartOrderExecution() {
     const bid = bids[0]?.price ?? last;
     const ask = asks[0]?.price ?? last;
     if (!(last > 0) && !(bid > 0) && !(ask > 0)) return;
-    if (orderCount > 0 && !liveDefault) {
+    if (orderCount > 0) {
       syncMarketOrders(
         symbol,
         bid,
@@ -60,7 +56,6 @@ export function useChartOrderExecution() {
     currentCandle,
     orderCount,
     alertCount,
-    liveDefault,
     syncMarketOrders,
     syncPriceAlerts,
   ]);

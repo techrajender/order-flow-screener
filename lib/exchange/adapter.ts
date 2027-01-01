@@ -21,6 +21,16 @@ export interface AdapterModifyInput {
   slPrice: number | null;
 }
 
+export interface AdapterTicket {
+  remoteOrderId: string;
+  state: "pending" | "open" | "closed";
+  symbol: string | null;
+  side: "buy" | "sell" | null;
+  qty: number | null;
+  entryPrice: number | null;
+  closePrice: number | null;
+}
+
 export interface ExchangeAdapter {
   provider: string;
   connect(account: ExchangeAccount): Promise<ExchangeAccount>;
@@ -28,6 +38,8 @@ export interface ExchangeAdapter {
   place(account: ExchangeAccount, input: AdapterPlaceInput): Promise<{ remoteOrderId: string | null }>;
   modify(account: ExchangeAccount, input: AdapterModifyInput): Promise<void>;
   close(account: ExchangeAccount, remoteOrderId: string, pending: boolean): Promise<void>;
+  listTickets?(account: ExchangeAccount): Promise<{ parsed: boolean; tickets: AdapterTicket[] }>;
+  readTicket?(account: ExchangeAccount, remoteOrderId: string): Promise<AdapterTicket | null>;
 }
 
 const adapters = new Map<string, ExchangeAdapter>();

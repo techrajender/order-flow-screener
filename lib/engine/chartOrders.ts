@@ -9,6 +9,8 @@ import type { MarketType } from "@/lib/types/market";
 
 export type OrderKind = "market" | "pending";
 export type OrderSide = "buy" | "sell";
+export type LiveOrderStatus = "pending" | "filled" | "open";
+export type OrderStatus = LiveOrderStatus | "closed" | "cancelled";
 export type TriggerInputMode = "price" | "pips";
 export type TargetInputMode = "price" | "pips" | "usd" | "pct";
 export type PillDisplayMode = "usd" | "pips";
@@ -79,7 +81,7 @@ export interface ChartOrder {
   tpPrice: number | null;
   slPrice: number | null;
   leverage: number;
-  status: "pending" | "active";
+  status: LiveOrderStatus;
   createdAt: number;
   updatedAt?: number;
   filledAt?: number | null;
@@ -90,6 +92,29 @@ export interface ChartOrder {
   placedLast?: number;
   accountId?: string | null;
   remoteOrderId?: string | null;
+}
+
+/** Older tickets used `active` for a live position. That value now reads as `open`. */
+export function normalizeLiveStatus(status: string | null | undefined): LiveOrderStatus {
+  if (status === "pending") return "pending";
+  if (status === "filled") return "filled";
+  return "open";
+}
+
+export function isPendingStatus(status: string | null | undefined): boolean {
+  return status === "pending";
+}
+
+export function isOpenPositionStatus(status: string | null | undefined): boolean {
+  return status === "open" || status === "filled" || status === "active";
+}
+
+export function formatOrderStatus(status: string | null | undefined): string {
+  if (status === "pending") return "Pending";
+  if (status === "filled") return "Filled";
+  if (status === "closed") return "Closed";
+  if (status === "cancelled") return "Cancelled";
+  return "Open";
 }
 
 export type CloseReason = "tp" | "sl" | "manual";

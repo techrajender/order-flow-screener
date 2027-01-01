@@ -50,19 +50,160 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 export function readRemoteId(payload: unknown): string | null {
   if (typeof payload === "string" && payload.trim()) {
-    const match = payload.match(/"?(?:order_id|orderId|orderID|id)"?\s*[:=]\s*"?([A-Za-z0-9_-]+)/i);
-    return match?.[1] ?? null;
+    const preferred = payload.match(/"?(?:order_id|orderId|orderID|ticket)"?\s*[:=]\s*"?([A-Za-z0-9_-]+)/i);
+    if (preferred?.[1]) return preferred[1];
+    const fallback = payload.match(/"?id"?\s*[:=]\s*"?([A-Za-z0-9_-]+)/i);
+    return fallback?.[1] ?? null;
   }
+  if (Array.isArray(payload) && payload[0]) return readRemoteId(payload[0]);
   const row = asRecord(payload);
   if (!row) return null;
-  for (const key of ["order_id", "orderId", "orderID", "id", "ticket"]) {
+  for (const key of ["order_id", "orderId", "orderID", "ticket"]) {
     const value = row[key];
     if (typeof value === "string" && value.trim()) return value.trim();
     if (typeof value === "number" && Number.isFinite(value)) return String(value);
   }
-  if (row.data) return readRemoteId(row.data);
-  if (row.result) return readRemoteId(row.result);
+  if (row.data) {
+    const nested = readRemoteId(row.data);
+    if (nested) return nested;
+  }
+  if (row.result) {
+    const nested = readRemoteId(row.result);
+    if (nested) return nested;
+  }
+  const id = row.id;
+  if (typeof id === "string" && id.trim()) return id.trim();
+  if (typeof id === "number" && Number.isFinite(id)) return String(id);
   return null;
+}
+
+function textValue(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+function flagIsFalse(value: unknown): boolean {
+  return value === false || value === 0 || value === "0" || value === "false";
+}
+
+function flagIsTrue(value: unknown): boolean {
+  return value === true || value === 1 || value === "1" || value === "true";
+}
+
+/** Wave X One can return HTTP 200 with a failure message in the body. */
+export function readWaveXOneFailure(payload: unknown): string | null {
+  if (typeof payload === "string" && payload.trim()) {
+    const text = payload.trim();
+    if (/^(error|failed|fail|invalid|denied|unauthori[sz]ed)\b/i.test(text)) return text.slice(0, 180);
+    if (/\b(invalid token|order failed|not enough|insufficient)\b/i.test(text) && !/\bsuccess/i.test(text)) {
+      return text.slice(0, 180);
+    }
+    return null;
+  }
+  const row = asRecord(payload);
+  if (!row) return null;
+  if (flagIsFalse(row.success) || flagIsFalse(row.status) || flagIsFalse(row.ok)) {
+    return textValue(row.message) || textValue(row.error) || textValue(row.msg) || "Wave X One rejected the request";
+  }
+  const status = textValue(row.status)?.toLowerCase();
+  if (status && /^(error|failed|fail|0)$/.test(status)) {
+    return textValue(row.message) || textValue(row.error) || textValue(row.msg) || "Wave X One rejected the request";
+  }
+  if (typeof row.error === "string" && row.error.trim() && !flagIsTrue(row.success) && status !== "success") {
+    return row.error.trim().slice(0, 180);
+  }
+  return null;
+}
+
+export type WaveTicketState = "pending" | "open" | "closed";
+
+export interface WaveTicket {
+  remoteOrderId: string;
+  state: WaveTicketState;
+  symbol: string | null;
+  side: "buy" | "sell" | null;
+  qty: number | null;
+  entryPrice: number | null;
+  closePrice: number | null;
+}
+
+function asNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const next = Number(value);
+    return Number.isFinite(next) ? next : null;
+  }
+  return null;
+}
+
+function ticketState(row: Record<string, unknown>): WaveTicketState {
+  const status = (
+    textValue(row.status) ||
+    textValue(row.state) ||
+    textValue(row.order_status) ||
+    textValue(row.orderStatus) ||
+    ""
+  ).toLowerCase();
+  if (/cancel|closed|close|square|complete|done/.test(status)) return "closed";
+  if (/pending|limit|stop|placed|working/.test(status)) return "pending";
+  if (/open|filled|active|running|live/.test(status)) return "open";
+  const type = (textValue(row.type) || textValue(row.order_type) || textValue(row.orderType) || "").toLowerCase();
+  if (type === "limit" || type === "stop" || type === "pending") return "pending";
+  return "open";
+}
+
+function ticketSide(row: Record<string, unknown>): "buy" | "sell" | null {
+  const raw = (textValue(row.bs) || textValue(row.side) || textValue(row.buy_sell) || textValue(row.action) || "").toLowerCase();
+  if (raw === "buy" || raw === "b" || raw === "1") return "buy";
+  if (raw === "sell" || raw === "s" || raw === "2") return "sell";
+  return null;
+}
+
+function readTicket(row: Record<string, unknown>): WaveTicket | null {
+  const remoteOrderId = readRemoteId(row);
+  if (!remoteOrderId) return null;
+  return {
+    remoteOrderId,
+    state: ticketState(row),
+    symbol: textValue(row.symbol) || textValue(row.pair) || textValue(row.instrument),
+    side: ticketSide(row),
+    qty: asNumber(row.lot) ?? asNumber(row.qty) ?? asNumber(row.volume) ?? asNumber(row.lots),
+    entryPrice: asNumber(row.price) ?? asNumber(row.open_price) ?? asNumber(row.entry) ?? asNumber(row.trigger),
+    closePrice: asNumber(row.close_price) ?? asNumber(row.closePrice) ?? asNumber(row.exit) ?? asNumber(row.square_price),
+  };
+}
+
+function collectTickets(payload: unknown, into: WaveTicket[]) {
+  if (Array.isArray(payload)) {
+    for (const item of payload) collectTickets(item, into);
+    return;
+  }
+  const row = asRecord(payload);
+  if (!row) return;
+  const ticket = readTicket(row);
+  if (ticket && (row.order_id || row.orderId || row.orderID || row.ticket || row.lot || row.symbol || row.status || row.bs)) {
+    into.push(ticket);
+  }
+  for (const key of ["data", "result", "orders", "pending", "positions", "open", "history", "closed"]) {
+    if (row[key]) collectTickets(row[key], into);
+  }
+}
+
+export function readWaveTickets(payload: unknown): { parsed: boolean; tickets: WaveTicket[] } {
+  if (payload == null) return { parsed: false, tickets: [] };
+  if (typeof payload === "string") {
+    try {
+      return readWaveTickets(JSON.parse(payload) as unknown);
+    } catch {
+      return { parsed: false, tickets: [] };
+    }
+  }
+  const tickets: WaveTicket[] = [];
+  collectTickets(payload, tickets);
+  const unique = new Map(tickets.map((ticket) => [ticket.remoteOrderId, ticket]));
+  if (Array.isArray(payload) || asRecord(payload)) return { parsed: true, tickets: [...unique.values()] };
+  return { parsed: false, tickets: [] };
 }
 
 export function readFingerprint(payload: unknown): string | null {
@@ -148,6 +289,8 @@ export async function callWaveXOne(
     const detail = typeof payload === "string" ? payload.slice(0, 180) : JSON.stringify(payload).slice(0, 180);
     throw new ExchangeRequestError(detail || `Wave X One ${spec.name} failed`, response.status);
   }
+  const failure = readWaveXOneFailure(payload);
+  if (failure) throw new ExchangeRequestError(failure, 502);
   return payload;
 }
 

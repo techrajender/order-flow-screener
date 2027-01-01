@@ -105,6 +105,8 @@ A name that already contains `:` is uppercased and sent as-is.
 | Modify pending | `mobileapp_modifypendingorder` | `token`, `orderID`, `stoploss`, `target`, `trigger`, `fingerprint` |
 | Close open trade | `squareoff` | `token`, `id`, `fingerprint` |
 | Cancel pending | `bulkPendingPositionclose` | `token`, `bulkCloseId`, `fingerprint` |
+| List tickets | `orders` | `token` |
+| Read one ticket | `singleorder` | `token`, `order_id` |
 
 Place `type` is `market`, `limit`, or `stop`. Buy Limit and Sell Limit use
 `limit`. Buy Stop and Sell Stop use `stop`. `bs` is `buy` or `sell`. Empty
@@ -144,15 +146,26 @@ Wave X One success and error handling follows [live-trading.md](./live-trading.m
   the Place button.
 - An HTTP error from Wave X One becomes that red error. The response body is
   included, trimmed to a short message.
-- An HTTP 200 reply is treated as success. A failure message inside a 200 body
-  is not read yet.
+- An HTTP 200 reply with a failure message in the body is treated as an error.
+  The adapter reads `success: false`, `status: error`, and short failure
+  strings such as `Invalid token`.
+
+## Live status
+
+The terminal does not poll Wave X One from the browser. `GET /api/orders/events`
+keeps a Server-Sent Events stream open. The server lists tickets with `orders`.
+If a saved `remoteOrderId` is missing from that list, it reads `singleorder`.
+Status events then update the blotter: pending stays pending, a fill becomes
+**Filled** and then **Open**, and an exchange close becomes **Closed**. If the
+ticket payload cannot be parsed, the local status is left unchanged.
 
 ## Main files
 
 | File | Role |
 | --- | --- |
-| `lib/exchange/adapters/wavexoneAdapter.ts` | Place, modify, close, and fingerprint for Wave X One |
-| `lib/exchange/wavexone.ts` | URL builder, HTTP call, fingerprint, remote id |
+| `lib/exchange/adapters/wavexoneAdapter.ts` | Place, modify, close, ticket reads, and fingerprint for Wave X One |
+| `lib/exchange/wavexone.ts` | URL builder, HTTP call, fingerprint, remote id, ticket parsing, and 200-body failures |
+| `app/api/orders/events/route.ts` | Server-Sent Events for live ticket status |
 | `lib/exchange/waveXOneEndpoints.ts` | Allowed and denied endpoint registry |
 | `lib/exchange/symbols.ts` | `BTCUSDT` → `X:BTCUSD` and host cleanup |
 | `lib/exchange/providers.ts` | Wave X One catalog entry, default URL, token and fingerprint fields |

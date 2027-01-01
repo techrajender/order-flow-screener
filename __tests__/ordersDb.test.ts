@@ -61,6 +61,7 @@ describe("sqlite order migrations and ledger", () => {
       "006_exchanges.sql",
       "007_slippage_unit.sql",
       "008_order_exchange_ids.sql",
+      "009_order_status.sql",
     ]);
     expect(second).toEqual([]);
 
@@ -77,7 +78,7 @@ describe("sqlite order migrations and ledger", () => {
           tpPrice: 51000,
           slPrice: 49000,
           leverage: 100,
-          status: "active",
+          status: "open",
           createdAt: 1,
           updatedAt: 1,
           filledAt: 1,
@@ -104,7 +105,8 @@ describe("sqlite order migrations and ledger", () => {
     expect(saved.orders[0]?.margin).toBe(250);
     expect(saved.orders[0]?.accountId).toBe("acct-live");
     expect(saved.orders[0]?.remoteOrderId).toBe("wx-1001");
-    expect(saved.migrations).toHaveLength(8);
+    expect(saved.orders[0]?.status).toBe("open");
+    expect(saved.migrations).toHaveLength(9);
 
     const loaded = await readOrderLedger();
     expect(loaded.orders).toHaveLength(1);
@@ -125,7 +127,7 @@ describe("sqlite order migrations and ledger", () => {
       tpPrice: 51000,
       slPrice: 49000,
       leverage: 100,
-      status: "active" as const,
+      status: "filled" as const,
       createdAt: 2,
       updatedAt: 2,
       filledAt: 2,
@@ -171,6 +173,7 @@ describe("sqlite order migrations and ledger", () => {
     const kept = await readOrderLedger();
     expect(kept.orders[0]?.accountId).toBe("acct-live");
     expect(kept.orders[0]?.remoteOrderId).toBe("wx-2002");
+    expect(kept.orders[0]?.status).toBe("filled");
 
     await writeOrderLedger({
       orders: [],

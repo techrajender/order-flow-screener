@@ -8,6 +8,9 @@ import {
   exitMarkPrice,
   flipDraftTargets,
   getOrderTypeLabel,
+  isOpenPositionStatus,
+  isPendingStatus,
+  normalizeLiveStatus,
   orderExitHit,
   orderLevelsError,
   orderQuantityError,
@@ -72,6 +75,7 @@ interface ChartOrderStore {
     contractSize?: number
   ) => void;
   setOrderExchangeIds: (orderId: string, accountId: string | null, remoteOrderId: string | null) => void;
+  setOrderLiveStatus: (orderId: string, status: "filled" | "open", entryPrice?: number | null) => void;
   removeOrder: (orderId: string) => void;
   closeOrder: (orderId: string, closePrice: number, reason: CloseReason, contractSize?: number) => void;
   closeAllPositions: (symbol: string, bid: number, ask: number, lastPrice: number, contractSize?: number) => void;
@@ -209,7 +213,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           tpPrice: draft.tpslEnabled && draft.tpPrice && draft.tpPrice > 0 ? roundOrderPrice(draft.tpPrice, tickSize) : null,
           slPrice: draft.tpslEnabled && draft.slPrice && draft.slPrice > 0 ? roundOrderPrice(draft.slPrice, tickSize) : null,
           leverage: draft.leverage,
-          status: draft.kind === "market" ? "active" : "pending",
+          status: draft.kind === "market" ? "open" : "pending",
           createdAt: now,
           updatedAt: now,
           filledAt: draft.kind === "market" ? now : null,
@@ -325,7 +329,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           orders: s.orders.map((ord) => {
             if (ord.id !== orderId) return ord;
             const next = { ...ord, updatedAt: Date.now() };
-            if (ord.status === "pending") {
+            if (isPendingStatus(ord.status)) {
               if (patch.qty !== undefined) {
                 if (orderQuantityError(patch.qty)) return ord;
                 next.qty = patch.qty;
@@ -347,6 +351,22 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             return next;
           }),
           selectedOrderId: orderId,
+        })),
+
+      setOrderLiveStatus: (orderId, status, entryPrice) =>
+        set((s) => ({
+          orders: s.orders.map((order) => {
+            if (order.id !== orderId) return order;
+            if (order.status === "open" && status === "filled") return order;
+            const now = Date.now();
+            return {
+              ...order,
+              status,
+              entryPrice: entryPrice && entryPrice > 0 ? entryPrice : order.entryPrice,
+              filledAt: order.filledAt ?? now,
+              updatedAt: now,
+            };
+          }),
         })),
 
       setOrderExchangeIds: (orderId, accountId, remoteOrderId) =>
@@ -373,7 +393,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
       closeOrder: (orderId, closePrice, reason, contractSize = 1) =>
         set((s) => {
           const order = s.orders.find((item) => item.id === orderId);
-          if (!order || order.status !== "active" || !(closePrice > 0)) return s;
+          if (!order || !isOpenPositionStatus(order.status) || !(closePrice > 0)) return s;
           const closed = closeChartOrder(order, closePrice, reason, contractSize);
           return {
             orders: s.orders.filter((item) => item.id !== orderId),
@@ -387,7 +407,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           const closed: ClosedChartOrder[] = [];
           const next: ChartOrder[] = [];
           for (const order of s.orders) {
-            if (order.symbol !== symbol || order.status !== "active") {
+            if (order.symbol !== symbol || !isOpenPositionStatus(order.status)) {
               next.push(order);
               continue;
             }
@@ -471,18 +491,18 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           const next: ChartOrder[] = [];
           const closed: ClosedChartOrder[] = [];
           for (const order of s.orders) {
-            if (order.symbol !== symbol) {
+            if (order.symbol !== symbol || order.accountId || order.remoteOrderId) {
               next.push(order);
               continue;
             }
             let current = order;
-            if (current.status === "pending" && pendingOrderTriggered(current, bid, ask, lastPrice)) {
+            if (isPendingStatus(current.status) && pendingOrderTriggered(current, bid, ask, lastPrice)) {
               const now = Date.now();
-              current = { ...current, status: "active", filledAt: now, updatedAt: now };
+              current = { ...current, status: "filled", filledAt: now, updatedAt: now };
               changed = true;
             }
             const exit =
-              current.status === "active" ? orderExitHit(current, bid, ask, lastPrice, candle, current.filledAt) : null;
+              isOpenPositionStatus(current.status) ? orderExitHit(current, bid, ask, lastPrice, candle, current.filledAt) : null;
             if (exit) {
               const closePrice = protectiveClosePrice(current, exit) || exitMarkPrice(current.side, bid, ask, lastPrice);
               if (closePrice > 0) {
@@ -505,7 +525,9 @@ export const useChartOrderStore = create<ChartOrderStore>()(
 
       hydrateLedger: (snapshot) =>
         set((s) => ({
-          orders: Array.isArray(snapshot.orders) ? snapshot.orders : s.orders,
+          orders: Array.isArray(snapshot.orders)
+            ? snapshot.orders.map((order) => ({ ...order, status: normalizeLiveStatus(order.status) }))
+            : s.orders,
           history: Array.isArray(snapshot.history) ? snapshot.history : s.history,
           cancelled: Array.isArray(snapshot.cancelled) ? snapshot.cancelled : s.cancelled,
           priceAlerts: Array.isArray(snapshot.priceAlerts) ? snapshot.priceAlerts : s.priceAlerts,
@@ -534,6 +556,9 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         const saved = (persisted ?? {}) as Partial<ChartOrderStore>;
         return {
           ...saved,
+          orders: Array.isArray(saved.orders)
+            ? saved.orders.map((order) => ({ ...order, status: normalizeLiveStatus(order.status) }))
+            : [],
           history: Array.isArray(saved.history) ? saved.history : [],
           cancelled: Array.isArray(saved.cancelled) ? saved.cancelled : [],
           priceAlerts: Array.isArray(saved.priceAlerts) ? saved.priceAlerts : [],
@@ -544,6 +569,9 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         return {
           ...current,
           ...saved,
+          orders: Array.isArray(saved.orders)
+            ? saved.orders.map((order) => ({ ...order, status: normalizeLiveStatus(order.status) }))
+            : current.orders,
           history: Array.isArray(saved.history) ? saved.history : current.history,
           cancelled: Array.isArray(saved.cancelled) ? saved.cancelled : current.cancelled,
           priceAlerts: Array.isArray(saved.priceAlerts) ? saved.priceAlerts : current.priceAlerts,

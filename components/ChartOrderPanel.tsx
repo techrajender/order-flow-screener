@@ -15,6 +15,7 @@ import {
   effectiveEntryPrice,
   formatOrderPriceInput,
   formatOrderQty,
+  formatOrderStatus,
   formatOrderUsd,
   formatPipValue,
   getContractSize,
@@ -29,6 +30,7 @@ import {
   ORDER_QTY_SHORTCUTS,
   orderQtyStep,
   orderUnits,
+  isOpenPositionStatus,
   priceToPips,
   roundOrderPrice,
   type OrderKind,
@@ -650,11 +652,11 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
               const selected = selectedOrderId === ord.id;
               const exitQuote = ord.side === "buy" ? bidPrice : askPrice;
               const livePnl =
-                ord.status === "active" && exitQuote > 0
+                isOpenPositionStatus(ord.status) && exitQuote > 0
                   ? computeOrderPnl(ord.side, ord.entryPrice, exitQuote, ord.qty, contractSize)
                   : null;
               const livePips =
-                ord.status === "active" && exitQuote > 0
+                isOpenPositionStatus(ord.status) && exitQuote > 0
                   ? (ord.side === "buy" ? 1 : -1) * priceToPips(exitQuote, ord.entryPrice, pipSize)
                   : null;
               return (
@@ -671,6 +673,8 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                   <div className="order-list-main">
                     <span className={ord.side === "buy" ? "is-buy" : "is-sell"}>
                       {formatOrderQty(ord.qty)} {ord.orderTypeLabel}
+                      {" · "}
+                      {formatOrderStatus(ord.status)}
                     </span>
                     {livePnl !== null ? (
                       <strong className={livePnl >= 0 ? "is-buy" : "is-sell"}>
@@ -699,7 +703,7 @@ export default function ChartOrderPanel({ onClose }: { onClose: () => void }) {
                         void (async () => {
                           try {
                             await closeLiveOrder(ord);
-                            if (ord.status === "active") {
+                            if (isOpenPositionStatus(ord.status)) {
                               closeOrder(ord.id, exitQuote, "manual", contractSize);
                             } else {
                               removeOrder(ord.id);

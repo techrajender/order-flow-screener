@@ -234,6 +234,18 @@ export async function linkExchangeOrder(localOrderId: string, accountId: string,
   );
 }
 
+export async function listExchangeOrderLinks(): Promise<Array<{ localOrderId: string; accountId: string; remoteOrderId: string }>> {
+  const db = await getOrdersSql();
+  const rows = await db.all<{ local_order_id: string; account_id: string; remote_order_id: string }>(
+    "SELECT local_order_id, account_id, remote_order_id FROM exchange_order_links"
+  );
+  return rows.map((row) => ({
+    localOrderId: row.local_order_id,
+    accountId: row.account_id,
+    remoteOrderId: row.remote_order_id,
+  }));
+}
+
 export async function getExchangeOrderLink(localOrderId: string): Promise<{ accountId: string; remoteOrderId: string } | null> {
   const db = await getOrdersSql();
   const row = await db.get<{ account_id: string; remote_order_id: string }>(

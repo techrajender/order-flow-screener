@@ -593,10 +593,10 @@ describe("chartOrderStore", () => {
     store.ensureDraft("BTCUSDT", 50000, 0.1);
     store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.1, tpslEnabled: true, tpPrice: 50100, slPrice: 49900 }, 50000, 0.1);
     const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
-    expect(placed?.status).toBe("active");
+    expect(placed?.status).toBe("open");
 
     store.syncMarketOrders("BTCUSDT", 50040, 50041, 50040);
-    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("active");
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("open");
 
     store.syncMarketOrders("BTCUSDT", 50100, 50101, 50100);
     expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
@@ -618,7 +618,7 @@ describe("chartOrderStore", () => {
     expect(placed?.status).toBe("pending");
 
     store.syncMarketOrders("BTCUSDT", 49900, 49901, 49900);
-    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("active");
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("filled");
 
     store.syncMarketOrders("BTCUSDT", 49800, 49801, 49800);
     expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
@@ -645,7 +645,7 @@ describe("chartOrderStore", () => {
     store.ensureDraft("BTCUSDT", 50000, 0.1);
     store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.5, tpslEnabled: true, tpPrice: 51000, slPrice: 49000 }, 50000, 0.1);
     const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
-    expect(placed?.status).toBe("active");
+    expect(placed?.status).toBe("open");
 
     store.closeOrder(placed!.id, 49980, "manual", 1);
     const closed = useChartOrderStore.getState().history.find((order) => order.id === placed?.id);

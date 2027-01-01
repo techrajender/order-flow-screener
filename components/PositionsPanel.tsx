@@ -17,9 +17,12 @@ import {
   orderQuantityError,
   orderTriggerError,
   formatMarginLevel,
+  formatOrderStatus,
   getContractSize,
   getOrderPriceStep,
   getPipSize,
+  isOpenPositionStatus,
+  isPendingStatus,
   type ChartOrder,
   type ClosedChartOrder,
   type PriceAlert,
@@ -139,8 +142,8 @@ export default function PositionsPanel({
   const bestAsk = asks[0]?.price ?? lastPrice;
   const decimals = Math.max(2, priceDecimals(tickSize, lastPrice || bestBid || bestAsk));
 
-  const positions = useMemo(() => orders.filter((order) => order.status === "active"), [orders]);
-  const pending = useMemo(() => orders.filter((order) => order.status === "pending"), [orders]);
+  const positions = useMemo(() => orders.filter((order) => isOpenPositionStatus(order.status)), [orders]);
+  const pending = useMemo(() => orders.filter((order) => isPendingStatus(order.status)), [orders]);
 
   const marks = useMemo(() => {
     let unrealized = 0;
@@ -679,6 +682,7 @@ function PositionTable({
           <tr>
             <th>Symbol</th>
             <th>Type</th>
+            <th>Status</th>
             <th>Volume</th>
             <th>Open Price</th>
             <th>Current Price</th>
@@ -694,7 +698,7 @@ function PositionTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={12} className="positions-empty">
+              <td colSpan={13} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -718,6 +722,9 @@ function PositionTable({
                   </span>
                 </td>
                 <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.side === "buy" ? "BUY" : "SELL"}</td>
+                <td>
+                  <span className={`positions-status is-${order.status}`}>{formatOrderStatus(order.status)}</span>
+                </td>
                 <td>{formatBlotterVolume(order.qty)}</td>
                 <td>{formatPriceValue(order.entryPrice, decimals)}</td>
                 <td>{current > 0 ? formatPriceValue(current, decimals) : "—"}</td>
@@ -866,6 +873,7 @@ function PendingTable({
           <tr>
             <th>Symbol</th>
             <th>Type</th>
+            <th>Status</th>
             <th>Volume</th>
             <th>Price</th>
             <th>T/P</th>
@@ -876,7 +884,7 @@ function PendingTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={7} className="positions-empty">
+              <td colSpan={8} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -894,6 +902,9 @@ function PendingTable({
                 </span>
               </td>
               <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.orderTypeLabel}</td>
+              <td>
+                <span className={`positions-status is-${order.status}`}>{formatOrderStatus(order.status)}</span>
+              </td>
               <td>
                 {editing?.id === order.id && editing.field === "qty" ? (
                   <InlineNumber label="Volume" value={draft} error={editError} onChange={setDraft} onCommit={() => commit(order)} onCancel={() => { setEditing(null); setEditError(""); }} />
@@ -1088,6 +1099,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
           <tr>
             <th>Symbol</th>
             <th>Type</th>
+            <th>Status</th>
             <th>Lot</th>
             <th>Open price</th>
             <th>Close price</th>
@@ -1107,7 +1119,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={16} className="positions-empty">
+              <td colSpan={17} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -1120,7 +1132,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
             return (
               <React.Fragment key={label}>
                 <tr className="positions-day">
-                  <td colSpan={14}>
+                  <td colSpan={15}>
                     {label} · {trades.length} {trades.length === 1 ? "trade" : "trades"}
                     {" · "}
                     {targets} target · {stops} SL
@@ -1140,6 +1152,9 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
                         </span>
                       </td>
                       <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.side === "buy" ? "BUY" : "SELL"}</td>
+                      <td>
+                        <span className="positions-status is-closed">{formatOrderStatus(order.status)}</span>
+                      </td>
                       <td>{formatBlotterVolume(order.qty)}</td>
                       <td>{formatPriceValue(order.entryPrice, decimals)}</td>
                       <td>{formatPriceValue(order.closePrice, decimals)}</td>
