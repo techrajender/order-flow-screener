@@ -489,7 +489,10 @@ The **Export** menu downloads:
 
 Simulated market and pending orders, chart dragging for entry, take profit and
 stop loss, and the Positions panel are described in
-[docs/orders.md](./docs/orders.md).
+[docs/orders.md](./docs/orders.md). Live exchange routing, Place success, and
+error handling are described in [docs/live-trading.md](./docs/live-trading.md).
+Wave X One URLs, fingerprint, symbols, and trading calls are described in
+[docs/wavexone.md](./docs/wavexone.md).
 
 ### Workspace controls
 
@@ -908,6 +911,9 @@ lib/export/
 
 docs/
   forex_setup.md            Forex connection and symbol details
+  accounts.md               Exchange accounts, default routing and slippage
+  live-trading.md           Live Place, success, errors and order-id links
+  wavexone.md               Wave X One URLs, fingerprint, symbols and trading calls
   orders.md                 Paper orders, chart dragging and the positions panel
 
 Dockerfile                   Production image

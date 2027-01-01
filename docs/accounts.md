@@ -59,20 +59,8 @@ With Paper as the default, Place keeps the existing local paper path and does
 not call an exchange.
 
 With a default Wave X One account, Place, modify, close, and cancel go through
-that account. The server calls trading routes as
-`{url}/trade/{name}.php`, for example:
-
-`https://trade.wavexone.com/trade/placeorder.php?type=market&bs=buy&lot=0.1&sl=0&target=0&symbol=X:BTCUSD&clicked=yes`
-
-`BTCUSDT` is sent as `X:BTCUSD`. After a successful place, the local order is
-linked to the remote order id so later modify, close, and cancel reach the
-same ticket.
-
-A new exchange plugs in by adding a catalog entry in `lib/exchange/providers.ts`
-and registering an adapter in `lib/exchange/registerAdapters.ts`.
-
-Paper fills and the blotter still update locally after the exchange call
-succeeds.
+that account. Success, errors, remote order ids, and what happens when a live
+call fails are described in [live-trading.md](./live-trading.md).
 
 ## Main files
 

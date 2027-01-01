@@ -6,6 +6,8 @@ marked **SIM**. With a default live account, Place, modify, close and cancel go
 through that account and the order window is marked **LIVE**.
 
 Exchange setup, URL, token, and slippage are described in [accounts.md](./accounts.md).
+Live Place, success, and error handling are described in [live-trading.md](./live-trading.md).
+Wave X One URLs, fingerprint, and trading calls are described in [wavexone.md](./wavexone.md).
 
 You can place market and pending orders, drag entry, take profit and stop loss
 on the candlestick chart, and manage open trades in the Positions panel.
