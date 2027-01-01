@@ -30,12 +30,98 @@
   box-shadow: none;
 }
 
+.positions-blotter.is-collapsed .studies-bar {
+  height: 52px;
+}
+
 /* Collapsed-bar figures: coloured text only, with the number as the headline. */
 .positions-bar-stats {
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 30px; /* Room for the large digits inside the clipped list. */
+  gap: 10px;
+  height: 42px;
+}
+
+.positions-bar-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.positions-bar-chip-icon {
+  display: inline-grid;
+  place-items: center;
+  color: inherit;
+}
+
+.positions-bar-chip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.positions-bar-chip small {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 12px;
+}
+
+.positions-bar-chip b {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.positions-bar-chip.is-buy,
+.positions-bar-chip.is-buy b {
+  color: var(--buy);
+}
+
+.positions-bar-chip.is-sell,
+.positions-bar-chip.is-sell b {
+  color: var(--sell);
+}
+
+.positions-bar-chip.is-history,
+.positions-bar-chip.is-history b {
+  color: var(--vwap);
+}
+
+.positions-bar-chip.is-pending,
+.positions-bar-chip.is-pending b {
+  color: #4c8dff;
+}
+
+.positions-bar-chip.is-alert,
+.positions-bar-chip.is-alert b {
+  color: var(--warn);
+}
+
+.positions-bar-chip.is-flat,
+.positions-bar-chip.is-flat b {
+  color: var(--text-secondary);
+}
+
+.positions-bar-chip.is-filled {
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.positions-bar-chip.is-filled small {
+  color: inherit;
 }
 
 .positions-bar-stats.positions-bar-risk {
@@ -83,6 +169,11 @@
   overflow: hidden;
 }
 
+.positions-bar-counts {
+  height: 42px;
+  overflow: visible;
+}
+
 .positions-bar-account {
   flex: 1 1 0;
   column-gap: 16px;
@@ -93,9 +184,12 @@
   gap: 0 16px;
 }
 
-.positions-bar-account > span,
-.positions-bar-counts > span {
+.positions-bar-account > span {
   height: 30px;
+}
+
+.positions-bar-counts > span {
+  height: 40px;
 }
 
 .positions-bar-account > span {
@@ -246,7 +340,7 @@
 .positions-footer-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex: none;
 }
 
@@ -469,8 +563,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 38px;
-  padding: 0 12px;
+  min-height: 52px;
+  padding: 6px 12px;
   border-top: 1px solid var(--glass-line);
   flex: none;
   color: var(--text-secondary);

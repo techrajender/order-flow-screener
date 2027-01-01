@@ -1,6 +1,8 @@
 "use client";
 
+import { Icon } from "@/components/ui/Icons";
 import { formatBlotterPnl } from "@/lib/engine/chartOrders";
+import { PositionsBarChip } from "./PositionsBarChip";
 
 export function PositionsPnlStat({
   value,
@@ -9,22 +11,20 @@ export function PositionsPnlStat({
   value: number;
   variant: "footer" | "bar";
 }) {
-  const tone = value < 0 ? "is-sell" : value > 0 ? "is-buy" : variant === "bar" ? "is-flat" : "";
   const text = formatBlotterPnl(value);
+  const chip = (
+    <PositionsBarChip
+      label="P/L"
+      value={text}
+      icon={<Icon.Delta />}
+      tone={value < 0 ? "sell" : value > 0 ? "buy" : "flat"}
+      filled
+    />
+  );
 
   if (variant === "bar") {
-    return (
-      <span className="positions-bar-stats positions-bar-pnl">
-        <span className={tone}>
-          P/L <b>{text}</b>
-        </span>
-      </span>
-    );
+    return <span className="positions-bar-stats positions-bar-pnl">{chip}</span>;
   }
 
-  return (
-    <span className={`positions-total is-pnl ${tone}`}>
-      Total P/L, USD <strong>{text}</strong>
-    </span>
-  );
+  return chip;
 }

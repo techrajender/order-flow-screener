@@ -37,6 +37,7 @@ import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import { closeLiveOrder, modifyLiveOrder } from "@/lib/exchange/liveOrders";
 import { useUIStore } from "@/lib/store/uiStore";
 import { OpenPositionRiskStats } from "@/components/positions/OpenPositionRiskStats";
+import { PositionsBarChip } from "@/components/positions/PositionsBarChip";
 import { PositionsPnlStat } from "@/components/positions/PositionsPnlStat";
 import "./PositionsPanel.css";
 
@@ -233,10 +234,19 @@ export default function PositionsPanel({
               </span>
             </span>
             <span className="positions-bar-stats positions-bar-counts">
-              <span className="is-open"><b>{positions.length}</b> Open</span>
-              {pending.length > 0 && <span className="is-pending"><b>{pending.length}</b> Pending</span>}
-              <span className="is-history"><b>{history.length}</b> History</span>
-              {watchingAlerts > 0 && <span className="is-alert"><b>{watchingAlerts}</b> {watchingAlerts === 1 ? "Alert" : "Alerts"}</span>}
+              <PositionsBarChip label="Open" value={String(positions.length)} icon={<Icon.Layers />} tone="buy" />
+              {pending.length > 0 && (
+                <PositionsBarChip label="Pending" value={String(pending.length)} tone="pending" />
+              )}
+              <PositionsBarChip label="History" value={String(history.length)} icon={<Icon.History />} tone="history" />
+              {watchingAlerts > 0 && (
+                <PositionsBarChip
+                  label={watchingAlerts === 1 ? "Alert" : "Alerts"}
+                  value={String(watchingAlerts)}
+                  icon={<Icon.Bell />}
+                  tone="alert"
+                />
+              )}
             </span>
             <OpenPositionRiskStats risk={openRisk} variant="bar" />
             <PositionsPnlStat value={marks.totalPnl} variant="bar" />

@@ -231,10 +231,11 @@ Exit time, Points, P/L.
   current symbol only.
 - The footer shows combined risk/reward, then the sum of stop-loss USD and the
   sum of take-profit USD for open trades, all to the left of **Total P/L**.
-  **Total P/L** sits immediately left of **Close all**. The same risk figures
-  stay on the left of **P/L** when Positions is hidden. A trade with no stop
-  or target is left out of that sum. Risk/reward is target USD divided by the
-  absolute stop-loss USD, shown as `1 : 2.00`.
+  **Total P/L** sits immediately left of **Close all**. Expanded and hidden
+  Positions use the same stacked figures. R:R, SL and Target have no border
+  or fill. **P/L** keeps the bordered fill. A trade with no stop or target is
+  left out of that sum. Risk/reward is target USD divided by the absolute
+  stop-loss USD, shown as `1 : 2.00`.
 - Clicking a row selects that order and opens the order window.
 
 ### Pending Orders
@@ -306,6 +307,7 @@ Every place, fill, edit, close and cancel is also stored in `order_events`.
 | `components/PositionsPanel.tsx` | Positions, pending, history, alerts and the collapsed bar |
 | `components/positions/OpenPositionRiskStats.tsx` | Shared R:R, stop-loss USD and target USD figures |
 | `components/positions/PositionsPnlStat.tsx` | Shared P/L figure for the footer and collapsed bar |
+| `components/positions/PositionsBarChip.tsx` | Shared stacked stat with label, value and optional icon |
 | `lib/render/chartOrderOverlay.ts` | Drawing and hit-testing the chart lines |
 | `lib/engine/chartOrders.ts` | Order math, fills, exits and account figures |
 | `lib/store/chartOrderStore.ts` | Order state |
