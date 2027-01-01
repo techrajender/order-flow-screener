@@ -96,6 +96,10 @@ describe("chartOrders math", () => {
     expect(orderExitHit({ side: "sell", tpPrice: 49200, slPrice: 49500 }, 49199, 49200, 49200)).toBe("tp");
     expect(orderExitHit({ side: "sell", tpPrice: 49200, slPrice: 49500 }, 49499, 49500, 49500)).toBe("sl");
     expect(orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49350, 49351, 49350)).toBeNull();
+    expect(orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49210, 49211, 49199)).toBe("sl");
+    expect(
+      orderExitHit({ side: "buy", tpPrice: 49500, slPrice: 49200 }, 49350, 49351, 49350, { high: 49400, low: 49190, openTime: 1 }, 0)
+    ).toBe("sl");
   });
 
   it("starts clean without TP/SL lines and flips targets when set", () => {
@@ -507,6 +511,18 @@ describe("chartOrderStore", () => {
     expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)?.status).toBe("active");
 
     store.syncMarketOrders("BTCUSDT", 49800, 49801, 49800);
+    expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
+    expect(useChartOrderStore.getState().history.find((order) => order.id === placed?.id)?.closeReason).toBe("sl");
+  });
+
+  it("closes a buy when last price trades through SL even if bid is still above it", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.setPanelOpen(true);
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    store.updateDraft("BTCUSDT", { kind: "market", side: "buy", qty: 0.1, tpslEnabled: true, tpPrice: 51000, slPrice: 49900 }, 50000, 0.1);
+    const placed = store.placeDraft("BTCUSDT", 49999, 50000, 50000, 0.1);
+    store.syncMarketOrders("BTCUSDT", 49910, 49911, 49890);
     expect(useChartOrderStore.getState().orders.find((order) => order.id === placed?.id)).toBeUndefined();
     expect(useChartOrderStore.getState().history.find((order) => order.id === placed?.id)?.closeReason).toBe("sl");
   });

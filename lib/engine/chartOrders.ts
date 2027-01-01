@@ -200,20 +200,42 @@ export function pendingOrderTriggered(
   return mark <= order.entryPrice;
 }
 
+export type OrderExitCandle = { high: number; low: number; openTime: number };
+
+function exitMarks(
+  side: OrderSide,
+  bid: number,
+  ask: number,
+  lastPrice: number,
+  candle?: OrderExitCandle | null,
+  filledAt?: number | null
+): number[] {
+  const marks = [lastPrice, side === "buy" ? bid : ask, marketMark(bid, ask, lastPrice)].filter((price) => price > 0);
+  if (candle && (filledAt == null || filledAt < candle.openTime)) {
+    if (candle.low > 0) marks.push(candle.low);
+    if (candle.high > 0) marks.push(candle.high);
+  }
+  return marks;
+}
+
 /** Which protective leg live price has reached, if any. Stop loss wins when both are touched. */
 export function orderExitHit(
   order: Pick<ChartOrder, "side" | "tpPrice" | "slPrice">,
   bid: number,
   ask: number,
-  lastPrice: number
+  lastPrice: number,
+  candle?: OrderExitCandle | null,
+  filledAt?: number | null
 ): "tp" | "sl" | null {
-  const mark = order.side === "buy" ? (bid > 0 ? bid : marketMark(bid, ask, lastPrice)) : ask > 0 ? ask : marketMark(bid, ask, lastPrice);
-  if (!(mark > 0)) return null;
+  const marks = exitMarks(order.side, bid, ask, lastPrice, candle, filledAt);
+  if (!marks.length) return null;
   if (order.slPrice && order.slPrice > 0) {
-    if (order.side === "buy" ? mark <= order.slPrice : mark >= order.slPrice) return "sl";
+    const slHit = marks.some((mark) => (order.side === "buy" ? mark <= order.slPrice! : mark >= order.slPrice!));
+    if (slHit) return "sl";
   }
   if (order.tpPrice && order.tpPrice > 0) {
-    if (order.side === "buy" ? mark >= order.tpPrice : mark <= order.tpPrice) return "tp";
+    const tpHit = marks.some((mark) => (order.side === "buy" ? mark >= order.tpPrice! : mark <= order.tpPrice!));
+    if (tpHit) return "tp";
   }
   return null;
 }

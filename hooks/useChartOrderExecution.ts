@@ -32,7 +32,16 @@ export function useChartOrderExecution() {
     const ask = asks[0]?.price ?? last;
     if (!(last > 0) && !(bid > 0) && !(ask > 0)) return;
     if (orderCount > 0) {
-      syncMarketOrders(symbol, bid, ask, last, getContractSize(symbol, marketType));
+      syncMarketOrders(
+        symbol,
+        bid,
+        ask,
+        last,
+        getContractSize(symbol, marketType),
+        currentCandle
+          ? { high: currentCandle.high, low: currentCandle.low, openTime: currentCandle.openTime }
+          : null
+      );
     }
     if (alertCount > 0 && last > 0) {
       syncPriceAlerts(symbol, last, previousLast.current);
@@ -44,7 +53,7 @@ export function useChartOrderExecution() {
     ticker?.price,
     orderBook,
     aggregatedBook,
-    currentCandle?.close,
+    currentCandle,
     orderCount,
     alertCount,
     syncMarketOrders,

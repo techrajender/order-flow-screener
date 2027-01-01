@@ -75,7 +75,14 @@ interface ChartOrderStore {
   removePriceAlert: (id: string) => void;
   syncPriceAlerts: (symbol: string, lastPrice: number, previousPrice: number) => void;
   selectOrder: (orderId: string | null) => void;
-  syncMarketOrders: (symbol: string, bid: number, ask: number, lastPrice: number, contractSize?: number) => void;
+  syncMarketOrders: (
+    symbol: string,
+    bid: number,
+    ask: number,
+    lastPrice: number,
+    contractSize?: number,
+    candle?: { high: number; low: number; openTime: number } | null
+  ) => void;
   hydrateLedger: (snapshot: Partial<OrderLedgerSnapshot>) => void;
   markLedgerReady: (ready: boolean) => void;
 }
@@ -414,7 +421,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
 
       selectOrder: (orderId) => set({ selectedOrderId: orderId }),
 
-      syncMarketOrders: (symbol, bid, ask, lastPrice, contractSize = 1) =>
+      syncMarketOrders: (symbol, bid, ask, lastPrice, contractSize = 1, candle = null) =>
         set((s) => {
           let changed = false;
           const next: ChartOrder[] = [];
@@ -430,7 +437,8 @@ export const useChartOrderStore = create<ChartOrderStore>()(
               current = { ...current, status: "active", filledAt: now, updatedAt: now };
               changed = true;
             }
-            const exit = current.status === "active" ? orderExitHit(current, bid, ask, lastPrice) : null;
+            const exit =
+              current.status === "active" ? orderExitHit(current, bid, ask, lastPrice, candle, current.filledAt) : null;
             if (exit) {
               const closePrice = protectiveClosePrice(current, exit) || exitMarkPrice(current.side, bid, ask, lastPrice);
               if (closePrice > 0) {
@@ -447,6 +455,7 @@ export const useChartOrderStore = create<ChartOrderStore>()(
             orders: next,
             history: closed.length ? [...closed, ...s.history].slice(0, MAX_HISTORY) : s.history,
             selectedOrderId: s.selectedOrderId && s.selectedOrderId !== "draft" && !selectedStillOpen ? null : s.selectedOrderId,
+            hiddenDrafts: closed.length ? { ...s.hiddenDrafts, [symbol]: true } : s.hiddenDrafts,
           };
         }),
 

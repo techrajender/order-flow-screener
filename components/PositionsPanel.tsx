@@ -22,6 +22,7 @@ import {
 import { formatPriceValue, priceDecimals } from "@/lib/format";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import type { MarketType } from "@/lib/types/market";
+import { refreshOrderLedger } from "@/hooks/useChartOrderDb";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import "./PositionsPanel.css";
 
@@ -74,6 +75,17 @@ export default function PositionsPanel() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [alertPrice, setAlertPrice] = useState("");
   const [alertNote, setAlertNote] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refreshBlotter = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshOrderLedger();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const bids = aggregatedBook?.bids.length ? aggregatedBook.bids : orderBook?.bids ?? [];
   const asks = aggregatedBook?.asks.length ? aggregatedBook.asks : orderBook?.asks ?? [];
@@ -170,6 +182,17 @@ export default function PositionsPanel() {
           ))}
         </div>
         <div className="positions-tab-actions">
+          <button
+            type="button"
+            className={`positions-icon-btn ${refreshing ? "is-spinning" : ""}`}
+            aria-label="Refresh orders, pending, history, and alerts"
+            disabled={refreshing}
+            onClick={() => {
+              void refreshBlotter();
+            }}
+          >
+            <Icon.Refresh />
+          </button>
           <div className="positions-menu">
             <button
               type="button"

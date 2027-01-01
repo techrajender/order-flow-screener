@@ -38,6 +38,33 @@ async function saveLedger(snapshot: OrderLedgerSnapshot) {
   });
 }
 
+function ledgerFingerprint() {
+  const snapshot = currentSnapshot();
+  return JSON.stringify({
+    orders: snapshot.orders,
+    history: snapshot.history,
+    cancelled: snapshot.cancelled,
+    priceAlerts: snapshot.priceAlerts,
+  });
+}
+
+/** Save the live blotter, then reload open orders, pending, history, and alerts from the database. */
+export async function refreshOrderLedger() {
+  const store = useChartOrderStore.getState();
+  if (store.ledgerReady) {
+    await saveLedger(currentSnapshot());
+  }
+  const before = ledgerFingerprint();
+  const response = await fetch("/api/orders", { cache: "no-store" });
+  if (!response.ok) throw new Error("orders api");
+  const remote = (await response.json()) as OrderLedgerSnapshot;
+  if (ledgerFingerprint() !== before) {
+    await saveLedger(currentSnapshot());
+    return;
+  }
+  useChartOrderStore.getState().hydrateLedger(remote);
+}
+
 /** Load paper orders from SQLite or Postgres, then keep the database in sync. */
 export function useChartOrderDb() {
   useEffect(() => {
@@ -58,10 +85,15 @@ export function useChartOrderDb() {
     void (async () => {
       try {
         await useChartOrderStore.persist.rehydrate();
+        const before = ledgerFingerprint();
         const response = await fetch("/api/orders", { cache: "no-store" });
         if (!response.ok) throw new Error("orders api");
         const remote = (await response.json()) as OrderLedgerSnapshot & { empty?: boolean };
         if (cancelled) return;
+        if (ledgerFingerprint() !== before) {
+          await saveLedger(currentSnapshot());
+          return;
+        }
         const local = localSnapshot();
         const localHasOrders = Boolean(local?.orders?.length || local?.history?.length || local?.priceAlerts?.length);
         if (remote.empty && localHasOrders && local) {

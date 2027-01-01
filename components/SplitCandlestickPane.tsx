@@ -118,6 +118,7 @@ export default function SplitCandlestickPane({
     const out: OrderOverlayTarget[] = [];
     for (const ord of chartOrders) {
       if (ord.symbol !== symbol) continue;
+      if (ord.status !== "pending" && ord.status !== "active") continue;
       // Exit quote for live floating PnL: bid for a long position, ask for a short position.
       const exitPrice = ord.side === "buy" ? (bid > 0 ? bid : last) : (ask > 0 ? ask : last);
       out.push({

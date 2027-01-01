@@ -106,6 +106,16 @@
   cursor: default;
 }
 
+.positions-icon-btn.is-spinning svg {
+  animation: positions-spin 0.7s linear infinite;
+}
+
+@keyframes positions-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .positions-chevron {
   display: inline-grid;
   place-items: center;
