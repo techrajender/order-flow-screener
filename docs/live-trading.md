@@ -42,9 +42,9 @@ posts the ticket to `/api/exchange/place`. The server:
 ## Wave X One
 
 When the default account is Wave X One, the server calls
-`{url}/trade/{name}.php`. Place uses `placeorder`. `BTCUSDT` is sent as
-`X:BTCUSD`. The token and fingerprint travel with the request. If the
-fingerprint is empty, the server reads the account id and creates one.
+`{url}/trade/placeorder.php`. `BTCUSDT` is sent as `X:BTCUSD`. The token and
+fingerprint travel with the request. If the fingerprint is empty or not in the
+issued form, the server reads the account id and creates one.
 
 Endpoint names, query params, symbol mapping, and fingerprint setup are in
 [wavexone.md](./wavexone.md).

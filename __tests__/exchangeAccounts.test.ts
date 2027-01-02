@@ -28,7 +28,12 @@ import { ensureExchangeAdapters } from "@/lib/exchange/registerAdapters";
 import { formatSlippageSelection, getSlippageUnitSize, slipPrice, slipQuote } from "@/lib/exchange/slippage";
 import { normalizeExchangeBaseUrl, toExchangeSymbol } from "@/lib/exchange/symbols";
 import { DENIED_ENDPOINTS, ENDPOINTS } from "@/lib/exchange/waveXOneEndpoints";
-import { getEndpointSpec, waveOrderType, waveXOneTradingUrl } from "@/lib/exchange/wavexone";
+import {
+  getEndpointSpec,
+  isValidWaveXOneFingerprint,
+  waveOrderType,
+  waveXOneTradingUrl,
+} from "@/lib/exchange/wavexone";
 
 describe("exchange slippage and symbols", () => {
   it("adds slippage on buys and subtracts it on sells, including negative pips", () => {
@@ -84,6 +89,34 @@ describe("Wave X One trading URLs", () => {
     expect(waveOrderType("market", "Market Buy")).toBe("market");
     expect(waveOrderType("pending", "Buy Stop")).toBe("stop");
     expect(waveOrderType("pending", "Sell Limit")).toBe("limit");
+  });
+
+  it("sends account, fingerprint, and ticket reads to the live Wave X One paths", () => {
+    expect(new URL(waveXOneTradingUrl("https://trade.wavexone.com", getEndpointSpec("accountList"), { token: "demo" })).pathname).toBe(
+      "/dashboard/api/accountList.php"
+    );
+    expect(
+      new URL(
+        waveXOneTradingUrl("https://trade.wavexone.com", getEndpointSpec("createFingerprint"), {
+          token: "demo",
+          account_id: "1",
+        })
+      ).pathname
+    ).toBe("/dashboard/api/create_fingerprint.php");
+    expect(new URL(waveXOneTradingUrl("https://trade.wavexone.com", getEndpointSpec("orders"), { token: "demo" })).pathname).toBe(
+      "/book/orders.php"
+    );
+    expect(
+      new URL(waveXOneTradingUrl("https://trade.wavexone.com", getEndpointSpec("closePosition"), { token: "demo", id: "11" }))
+        .pathname
+    ).toBe("/book/squareoff.php");
+  });
+
+  it("accepts only issued Wave X One fingerprints", () => {
+    expect(isValidWaveXOneFingerprint("aabbccdd_1")).toBe(true);
+    expect(isValidWaveXOneFingerprint("abc_1")).toBe(false);
+    expect(isValidWaveXOneFingerprint("not-a-fingerprint")).toBe(false);
+    expect(isValidWaveXOneFingerprint("")).toBe(false);
   });
 
   it("keeps denied and later-phase endpoints out of the live adapter", () => {

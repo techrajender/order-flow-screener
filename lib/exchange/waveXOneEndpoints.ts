@@ -48,6 +48,11 @@ export type EndpointSpec = {
    */
   params?: readonly string[]
   /**
+   * Live path on the trading host. Wave X One currently splits routes across
+   * `/trade`, `/book`, and `/dashboard/api` instead of one `/trade/{name}.php`.
+   */
+  file?: string
+  /**
    * Set when the endpoint needs no `Bearer` header. Only `getuser`, which
    * `v1.php` routes with `auth=false`.
    */
@@ -146,7 +151,10 @@ export const ENDPOINTS = {
    * example, and a route called `create_*` most likely inserts a row. Treating
    * a write as a read is the expensive direction of that guess.
    */
-  createFingerprint: trading('create_fingerprint', 'GET', true, 2, ['token', 'account_id']),
+  createFingerprint: {
+    ...trading('create_fingerprint', 'GET', true, 2, ['token', 'account_id']),
+    file: '/dashboard/api/create_fingerprint.php',
+  },
 
   // §4.2 Home and accounts
   getUser: {
@@ -154,8 +162,8 @@ export const ENDPOINTS = {
     // `v1.php` routes this with auth=false — it takes no Bearer header.
     unauthenticated: true,
   },
-  accountList: trading('accountList', 'GET', false, 1, ['token']),
-  ordersCount: trading('orderscount', 'GET', false, 1, ['token']),
+  accountList: { ...trading('accountList', 'GET', false, 1, ['token']), file: '/dashboard/api/accountList.php' },
+  ordersCount: { ...trading('orderscount', 'GET', false, 1, ['token']), file: '/book/orderscount.php' },
   switchAccountTrading: trading('switchAccount', 'GET', true, 1, ['token', 'switchtoken']),
   bootstrap: portal('apiBootstrap', 'GET', false, 1, []),
   switchAccountPortal: portal('switchAccount', 'POST', true, 1, ['token'], 'form'),
@@ -202,17 +210,13 @@ export const ENDPOINTS = {
   ]),
 
   // §4.5 Orders and positions
-  orders: trading('orders', 'GET', false, 1, ['token']),
-  singleOrder: trading('singleorder', 'GET', false, 1, ['token', 'order_id']),
-  closedHistory: trading('history_of_closed_orders', 'GET', false, 1, [
-    'token',
-    'page',
-    'type',
-    'filter',
-    'from',
-    'to',
-  ]),
-  placeOrder: trading('placeorder', 'GET', true, 2, [
+  orders: { ...trading('orders', 'GET', false, 1, ['token', 'snapshot']), file: '/book/orders.php' },
+  singleOrder: { ...trading('singleorder', 'GET', false, 1, ['token', 'order_id']), file: '/book/singleorder.php' },
+  closedHistory: {
+    ...trading('history_of_closed_orders', 'GET', false, 1, ['token', 'page', 'type', 'filter', 'from', 'to']),
+    file: '/book/history.php',
+  },
+  placeOrder: { ...trading('placeorder', 'GET', true, 2, [
     'token',
     'type',
     'bs',
@@ -233,54 +237,48 @@ export const ENDPOINTS = {
     'stop_hft_type',
     'clicked',
     'fingerprint',
-  ]),
+  ]), file: '/trade/placeorder.php' },
   /** Single-field SL/TP edit: `name` is `StopLoss` or `Target`. */
-  modifyOrderSingle: trading('modify', 'GET', true, 2, [
-    'token',
-    'id',
-    'name',
-    'val',
-    'fingerprint',
-  ]),
-  modifyPendingOrderSingle: trading('modifypendingorder', 'GET', true, 2, [
-    'token',
-    'id',
-    'name',
-    'val',
-    'fingerprint',
-  ]),
+  modifyOrderSingle: {
+    ...trading('modify', 'GET', true, 2, ['token', 'id', 'name', 'val', 'fingerprint']),
+    file: '/book/modify.php',
+  },
+  modifyPendingOrderSingle: {
+    ...trading('modifypendingorder', 'GET', true, 2, ['token', 'id', 'name', 'val', 'fingerprint']),
+    file: '/book/modifypendingorder.php',
+  },
   /** Mobile variants set stop loss and target in one call. Prefer these. */
-  modifyOrder: trading('mobileapp_modifyorder', 'GET', true, 2, [
-    'token',
-    'orderID',
-    'stoploss',
-    'target',
-    'fingerprint',
-  ]),
-  modifyPendingOrder: trading('mobileapp_modifypendingorder', 'GET', true, 2, [
-    'token',
-    'orderID',
-    'stoploss',
-    'target',
-    'trigger',
-    'fingerprint',
-  ]),
-  cancelStopLossTakeProfit: trading('cancelsltpvalue', 'GET', true, 2, [
-    'token',
-    'orderId',
-    'field',
-  ]),
-  closePosition: trading('squareoff', 'GET', true, 2, ['token', 'id', 'fingerprint']),
-  bulkClosePositions: trading('bulkPositionclose', 'GET', true, 2, [
-    'token',
-    'bulkCloseId',
-    'fingerprint',
-  ]),
-  bulkCancelPending: trading('bulkPendingPositionclose', 'GET', true, 2, [
-    'token',
-    'bulkCloseId',
-    'fingerprint',
-  ]),
+  modifyOrder: {
+    ...trading('mobileapp_modifyorder', 'GET', true, 2, ['token', 'orderID', 'stoploss', 'target', 'fingerprint']),
+    file: '/book/mobileapp_modifyorder.php',
+  },
+  modifyPendingOrder: {
+    ...trading('mobileapp_modifypendingorder', 'GET', true, 2, [
+      'token',
+      'orderID',
+      'stoploss',
+      'target',
+      'trigger',
+      'fingerprint',
+    ]),
+    file: '/book/mobileapp_modifypendingorder.php',
+  },
+  cancelStopLossTakeProfit: {
+    ...trading('cancelsltpvalue', 'GET', true, 2, ['token', 'orderId', 'field']),
+    file: '/book/cancelsltpvalue.php',
+  },
+  closePosition: {
+    ...trading('squareoff', 'GET', true, 2, ['token', 'id', 'fingerprint']),
+    file: '/book/squareoff.php',
+  },
+  bulkClosePositions: {
+    ...trading('bulkPositionclose', 'GET', true, 2, ['token', 'bulkCloseId', 'fingerprint']),
+    file: '/book/bulkPositionclose.php',
+  },
+  bulkCancelPending: {
+    ...trading('bulkPendingPositionclose', 'GET', true, 2, ['token', 'bulkCloseId', 'fingerprint']),
+    file: '/book/bulkPendingPositionclose.php',
+  },
 
   // §4.6 Activity and history
   fundingHistory: trading('payout_in_out', 'GET', false, 1, ['token', 'page', 'type']),

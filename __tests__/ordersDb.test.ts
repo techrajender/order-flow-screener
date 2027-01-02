@@ -244,27 +244,112 @@ describe("sqlite order migrations and ledger", () => {
           createdAt: 4,
         },
       ],
-      history: [],
-      cancelled: [],
-      priceAlerts: [],
+      history: [
+        {
+          id: "ord-admin-closed",
+          symbol: "BTCUSDT",
+          side: "sell",
+          kind: "market",
+          orderTypeLabel: "Market Sell",
+          entryPrice: 51000,
+          qty: 0.1,
+          tpPrice: null,
+          slPrice: null,
+          leverage: 100,
+          status: "closed",
+          createdAt: 5,
+          closePrice: 50000,
+          closeReason: "manual",
+          closedAt: 6,
+          pnl: 100,
+        },
+      ],
+      cancelled: [
+        {
+          id: "ord-admin-cancelled",
+          symbol: "ETHUSDT",
+          side: "buy",
+          kind: "pending",
+          orderTypeLabel: "Limit Buy",
+          entryPrice: 3000,
+          qty: 1,
+          tpPrice: null,
+          slPrice: null,
+          leverage: 50,
+          status: "cancelled",
+          createdAt: 7,
+          cancelledAt: 8,
+        },
+      ],
+      priceAlerts: [
+        {
+          id: "alert-admin",
+          symbol: "BTCUSDT",
+          price: 52000,
+          createdAt: 9,
+          triggeredAt: null,
+          note: "admin alert",
+          enabled: true,
+        },
+      ],
       defaultLeverage: 50,
       pillDisplay: "pips",
       showZoneFill: false,
     });
     const otherLedger = await readOrderLedger(other.id);
     expect(otherLedger.orders).toHaveLength(0);
+    expect(otherLedger.history).toHaveLength(0);
+    expect(otherLedger.cancelled).toHaveLength(0);
+    expect(otherLedger.priceAlerts).toHaveLength(0);
     expect(otherLedger.defaultLeverage).toBe(100);
     await writeOrderLedger(other.id, {
       orders: [],
-      history: [],
+      history: [
+        {
+          id: "ord-other-closed",
+          symbol: "BTCUSDT",
+          side: "buy",
+          kind: "market",
+          orderTypeLabel: "Market Buy",
+          entryPrice: 49000,
+          qty: 0.2,
+          tpPrice: null,
+          slPrice: null,
+          leverage: 100,
+          status: "closed",
+          createdAt: 10,
+          closePrice: 49500,
+          closeReason: "tp",
+          closedAt: 11,
+          pnl: 50,
+        },
+      ],
       cancelled: [],
-      priceAlerts: [],
+      priceAlerts: [
+        {
+          id: "alert-other",
+          symbol: "BTCUSDT",
+          price: 48000,
+          createdAt: 12,
+          triggeredAt: null,
+          note: "other alert",
+          enabled: true,
+        },
+      ],
       defaultLeverage: 25,
       pillDisplay: "usd",
       showZoneFill: true,
     });
     const adminLedger = await readOrderLedger(adminId);
     expect(adminLedger.orders.some((order) => order.id === "ord-admin")).toBe(true);
+    expect(adminLedger.history.some((order) => order.id === "ord-admin-closed")).toBe(true);
+    expect(adminLedger.history.some((order) => order.id === "ord-other-closed")).toBe(false);
+    expect(adminLedger.cancelled.some((order) => order.id === "ord-admin-cancelled")).toBe(true);
+    expect(adminLedger.priceAlerts.some((alert) => alert.id === "alert-admin")).toBe(true);
+    expect(adminLedger.priceAlerts.some((alert) => alert.id === "alert-other")).toBe(false);
     expect(adminLedger.defaultLeverage).toBe(50);
+    const otherAfter = await readOrderLedger(other.id);
+    expect(otherAfter.history.some((order) => order.id === "ord-other-closed")).toBe(true);
+    expect(otherAfter.priceAlerts.some((alert) => alert.id === "alert-other")).toBe(true);
   });
 });

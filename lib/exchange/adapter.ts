@@ -10,6 +10,7 @@ export interface AdapterPlaceInput {
   entryPrice: number;
   tpPrice: number | null;
   slPrice: number | null;
+  pipSize: number;
 }
 
 export interface AdapterModifyInput {

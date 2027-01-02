@@ -32,6 +32,7 @@ export interface RecordedDepth {
 
 export interface RecordingMeta {
   id: string;
+  userId?: string;
   symbol: string;
   venue: VenueSelection;
   selectedVenues: Venue[];

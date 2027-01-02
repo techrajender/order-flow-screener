@@ -57,5 +57,7 @@ describe("user preferences", () => {
     expect(adminPrefs.ui.theme).toBe("dark");
     expect(otherPrefs.ui.theme).toBe("light");
     expect(otherPrefs.layouts.mode).toBe("grid");
+    expect((adminPrefs.alerts.settings as { notifications?: boolean } | undefined)?.notifications).toBe(false);
+    expect((otherPrefs.alerts.settings as { notifications?: boolean } | undefined)?.notifications).toBe(true);
   });
 });

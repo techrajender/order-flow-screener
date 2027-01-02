@@ -27,6 +27,8 @@ export default function AccountDrawer() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exchangePage, setExchangePage] = useState(1);
+  const [pendingRemove, setPendingRemove] = useState<ExchangeConnection | null>(null);
+  const [removing, setRemoving] = useState(false);
 
   const selectedExchange = exchanges.find((exchange) => exchange.id === selectedExchangeId) ?? null;
   const selectedProviderDef = selectedExchange ? getExchangeProvider(selectedExchange.provider) : selectedProvider;
@@ -37,8 +39,17 @@ export default function AccountDrawer() {
 
   useEffect(() => {
     if (!open) return;
+    void refreshExchangeAccounts().catch(() => undefined);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (pendingRemove && !removing) {
+        setPendingRemove(null);
+        return;
+      }
       if (view !== "list") {
         setView("list");
         setError(null);
@@ -46,7 +57,7 @@ export default function AccountDrawer() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen, view]);
+  }, [open, pendingRemove, removing, setOpen, view]);
 
   const accountsByExchange = useMemo(() => {
     const grouped = new Map<string, PublicExchangeAccount[]>();
@@ -206,8 +217,19 @@ export default function AccountDrawer() {
   };
 
   const removeExchange = async (exchange: ExchangeConnection) => {
-    await fetch(`/api/exchanges/${exchange.id}`, { method: "DELETE" });
-    await refreshExchangeAccounts();
+    setRemoving(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/exchanges/${exchange.id}`, { method: "DELETE" });
+      const body = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(body.error || "Could not remove the exchange");
+      await refreshExchangeAccounts();
+      setPendingRemove(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove the exchange");
+    } finally {
+      setRemoving(false);
+    }
   };
 
   return (
@@ -225,7 +247,7 @@ export default function AccountDrawer() {
               onPage={setExchangePage}
               onAddExchange={startAddExchange}
               onAddAccount={startAddAccount}
-              onRemoveExchange={(exchange) => void removeExchange(exchange)}
+              onRemoveExchange={setPendingRemove}
               onUseAccount={(account) => void activate(account)}
               onUsePaper={() => void selectPaper()}
               onEditAccount={startEdit}
@@ -260,8 +282,36 @@ export default function AccountDrawer() {
               onCancel={goList}
             />
           )}
+          {error && view === "list" && <p className="account-error">{error}</p>}
         </div>
       </aside>
+      {pendingRemove && (
+        <div
+          className="account-remove-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !removing) setPendingRemove(null);
+          }}
+        >
+          <section className="account-remove-dialog" role="dialog" aria-modal="true" aria-labelledby="account-remove-title">
+            <h2 id="account-remove-title">Remove {pendingRemove.name}?</h2>
+            <p>This deletes the exchange and every account saved under it.</p>
+            <div className="account-form-actions">
+              <button type="button" className="ui-button" disabled={removing} onClick={() => setPendingRemove(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="ui-button is-primary"
+                disabled={removing}
+                onClick={() => void removeExchange(pendingRemove)}
+              >
+                {removing ? "Removing…" : "Remove"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

@@ -50,9 +50,11 @@ call reaches the account and ticket that placed the trade.
 
 ## Request shape
 
-Trading calls use:
+Trading calls use the live Wave X One paths:
 
-`{baseUrl}/trade/{name}.php`
+- Place: `{baseUrl}/trade/placeorder.php`
+- Account id and fingerprint: `{baseUrl}/dashboard/api/accountList.php` and `{baseUrl}/dashboard/api/create_fingerprint.php`
+- Tickets, modify, and close: `{baseUrl}/book/{name}.php`
 
 Query params carry the token and order fields. Example Place URL, with a
 placeholder token:
@@ -72,9 +74,11 @@ once. The adapter does not retry them.
 
 Every order mutation needs a fingerprint.
 
-1. If the account already has a fingerprint, that value is used.
+1. If the account already has a fingerprint in the issued `hex_accountId` form,
+   that value is used.
 2. Otherwise the server calls `accountList`, then `getuser` if needed, to read
-   the Wave X One account id.
+   the Wave X One account id. A saved value that is not an issued fingerprint
+   is treated as missing and replaced.
 3. It then calls `create_fingerprint` with `token` and `account_id`.
 4. The returned fingerprint is saved on the account.
 
@@ -110,7 +114,8 @@ A name that already contains `:` is uppercased and sent as-is.
 
 Place `type` is `market`, `limit`, or `stop`. Buy Limit and Sell Limit use
 `limit`. Buy Stop and Sell Stop use `stop`. `bs` is `buy` or `sell`. Empty
-take profit, stop loss, or a market trigger is sent as `0`.
+take profit, stop loss, or a market trigger is sent as `0`. Stop loss and take
+profit are sent as pip distances from the entry price.
 
 The allowed and denied Wave X One routes live in
 `lib/exchange/waveXOneEndpoints.ts`. Live trading uses phase 1 and phase 2

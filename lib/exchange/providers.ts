@@ -25,7 +25,7 @@ export const EXCHANGE_CATALOG: ExchangeProviderDef[] = [
     label: "Wave X One",
     defaultUrl: DEFAULT_WAVEXONE_URL,
     live: true,
-    hint: "Trading uses /trade/{name}.php with the account token.",
+    hint: "Place uses /trade/placeorder.php with the account token.",
     fields: [
       {
         key: "token",

@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { capturedPrefsUser, prefsBelongToOtherUser, rememberPrefsUser } from "@/lib/auth/prefsUser";
+import {
+  canImportLocalOrders,
+  capturedPrefsUser,
+  prefsBelongToOtherUser,
+  rememberPrefsUser,
+} from "@/lib/auth/prefsUser";
 import type { OrderLedgerSnapshot } from "@/lib/engine/chartOrders";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
@@ -98,9 +103,12 @@ export function useChartOrderDb() {
       try {
         await useChartOrderStore.persist.rehydrate();
         const meResponse = await fetch("/api/auth/me", { cache: "no-store" });
-        const me = meResponse.ok ? ((await meResponse.json()) as { user?: { id?: string } }) : null;
+        const me = meResponse.ok
+          ? ((await meResponse.json()) as { user?: { id?: string; role?: string } })
+          : null;
         const leftover = prefsBelongToOtherUser(me?.user?.id);
-        if (leftover) {
+        const importLocal = canImportLocalOrders(me?.user?.id, me?.user?.role);
+        if (leftover || !importLocal) {
           useChartOrderStore.getState().hydrateLedger(EMPTY_LEDGER);
         }
         const before = ledgerFingerprint();
@@ -108,14 +116,14 @@ export function useChartOrderDb() {
         if (!response.ok) throw new Error("orders api");
         const remote = (await response.json()) as OrderLedgerSnapshot & { empty?: boolean };
         if (cancelled) return;
-        if (!leftover && ledgerFingerprint() !== before) {
+        if (importLocal && ledgerFingerprint() !== before) {
           await saveLedger(currentSnapshot());
           if (me?.user?.id) rememberPrefsUser(me.user.id);
           return;
         }
         const local = localSnapshot();
         const localHasOrders = Boolean(local?.orders?.length || local?.history?.length || local?.priceAlerts?.length);
-        if (remote.empty && localHasOrders && local && !leftover) {
+        if (remote.empty && localHasOrders && local && importLocal) {
           useChartOrderStore.getState().hydrateLedger(local);
           await saveLedger(currentSnapshot());
         } else {

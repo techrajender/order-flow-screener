@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { currentUserId } from "@/lib/auth/currentUserId";
+import { listUserRecordings, recordingBelongsTo } from "@/lib/recording/userScope";
 import { useMarketSession, useSessionStore } from "@/lib/session/SessionContext";
 import { useNow } from "@/hooks/useNow";
 import type { RecordingMeta } from "@/lib/recording/types";
@@ -24,7 +26,7 @@ function formatStart(ms: number): string {
 
 // ─── Record / replay menu ────────────────────────────────────────
 // Start or stop recording the live stream and pick a saved session to
-// replay. Recordings live in this browser's IndexedDB.
+// replay. Recordings live in this browser's IndexedDB, scoped to the signed-in user.
 
 export default function RecordingsMenu() {
   const session = useMarketSession();
@@ -79,7 +81,12 @@ function RecordingList() {
     const storage = session.storage;
     if (!storage) return setError("Recording isn't available in this browser.");
     try {
-      setItems(await storage.listMeta());
+      const userId = await currentUserId();
+      if (!userId) {
+        setItems([]);
+        return;
+      }
+      setItems(await listUserRecordings(storage, userId));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -92,6 +99,8 @@ function RecordingList() {
 
   const remove = async (meta: RecordingMeta) => {
     if (!window.confirm(`Delete the ${displaySymbol(meta.symbol)} recording from ${formatStart(meta.startedAt)}? This can't be undone.`)) return;
+    const userId = await currentUserId();
+    if (!userId || !recordingBelongsTo(meta, userId)) return;
     await session.storage?.delete(meta.id);
     void refresh();
   };

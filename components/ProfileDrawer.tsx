@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/Icons";
 import { Button } from "@/components/ui/Primitives";
 import LogoutConfirmDialog from "@/components/LogoutConfirmDialog";
 import { PIN_LENGTH } from "@/lib/auth/constants";
+import { clearCurrentUserId } from "@/lib/auth/currentUserId";
 import { forgetPrefsUser } from "@/lib/auth/prefsUser";
 import { formatLockStart } from "@/lib/auth/lockDuration";
 import { updateRememberedPassword } from "@/lib/auth/rememberedLogin";
@@ -377,6 +378,7 @@ export default function ProfileDrawer({
               localStorage.removeItem(key);
             }
             forgetPrefsUser();
+            clearCurrentUserId();
             router.replace("/login");
             router.refresh();
           } finally {

@@ -7,6 +7,7 @@ import type { ExchangeAccount, ExchangeAccountInput, PublicExchangeAccount } fro
 
 interface AccountRow {
   id: string;
+  user_id: string | null;
   exchange_id: string | null;
   name: string;
   provider: string;
@@ -29,6 +30,7 @@ function asNumber(value: number | string | null | undefined, fallback = 0): numb
 function fromRow(row: AccountRow): ExchangeAccount {
   return {
     id: row.id,
+    userId: row.user_id ?? "",
     exchangeId: row.exchange_id ?? "",
     name: row.name,
     provider: row.provider,
@@ -121,6 +123,7 @@ export async function createExchangeAccount(userId: string, input: ExchangeAccou
   const now = Date.now();
   const account: ExchangeAccount = {
     id: makeId(),
+    userId,
     exchangeId: exchange.id,
     name: (input.name ?? "").trim() || `${exchange.name} account`,
     provider: exchange.provider,
@@ -214,17 +217,16 @@ export async function updateExchangeAccount(
 }
 
 export async function saveExchangeFingerprint(
+  userId: string,
   id: string,
   fingerprint: string,
   accountRef: string | null
 ): Promise<void> {
   const db = await getOrdersSql();
-  await db.run("UPDATE exchange_accounts SET fingerprint = ?, account_ref = ?, updated_at = ? WHERE id = ?", [
-    fingerprint,
-    accountRef,
-    Date.now(),
-    id,
-  ]);
+  await db.run(
+    "UPDATE exchange_accounts SET fingerprint = ?, account_ref = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+    [fingerprint, accountRef, Date.now(), id, userId]
+  );
 }
 
 export async function deleteExchangeAccount(userId: string, id: string): Promise<void> {

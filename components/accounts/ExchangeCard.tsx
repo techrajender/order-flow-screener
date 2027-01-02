@@ -45,10 +45,10 @@ export default function ExchangeCard({
           </span>
         </div>
         <div className="account-card-actions">
-          <button type="button" className="is-primary-action" onClick={() => onAddAccount(exchange)}>
+          <button type="button" className="ui-button chip is-primary-action" onClick={() => onAddAccount(exchange)}>
             + Account
           </button>
-          <button type="button" className="is-quiet-action" onClick={() => onRemove(exchange)}>
+          <button type="button" className="ui-button chip is-quiet-action" onClick={() => onRemove(exchange)}>
             Remove
           </button>
         </div>

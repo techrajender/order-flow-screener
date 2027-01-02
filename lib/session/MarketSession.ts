@@ -4,8 +4,10 @@ import { createTerminalStore, type TerminalStore } from "@/lib/store/terminalSto
 import { MarketDataManager } from "@/lib/managers/marketDataManager";
 import { SessionRecorder } from "@/lib/recording/recorder";
 import { ReplayPlayer } from "@/lib/recording/player";
+import { currentUserId } from "@/lib/auth/currentUserId";
 import { recordingStorage } from "@/lib/recording/storage";
 import type { RecordingMeta, RecordingStorage, ReplaySpeed } from "@/lib/recording/types";
+import { recordingBelongsTo } from "@/lib/recording/userScope";
 import { alertsNeedBackground } from "@/lib/store/alertStore";
 import type { MarketType, Timeframe, Venue, VenueSelection } from "@/lib/types/market";
 
@@ -57,11 +59,13 @@ export class MarketSession {
     const storage = this.storage;
     if (!storage || this.recorder || this.player) return;
     const s = this.store.getState();
+    const userId = await currentUserId();
     this.recordingNotice = null;
     const recorder = new SessionRecorder({
       storage,
       meta: {
         id: `rec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        userId: userId ?? undefined,
         symbol: s.symbol,
         venue: s.venue,
         selectedVenues: [...s.selectedVenues],
@@ -96,6 +100,8 @@ export class MarketSession {
   async startReplay(meta: RecordingMeta): Promise<void> {
     const storage = this.storage;
     if (!storage) return;
+    const userId = await currentUserId();
+    if (!userId || !recordingBelongsTo(meta, userId)) return;
     if (this.recorder) await this.stopRecording();
     this.player?.dispose();
     const s = this.store.getState();

@@ -14,10 +14,18 @@ function priceText(value: number | null | undefined): string {
   return value && value > 0 ? String(value) : "0";
 }
 
+/** Wave X One Place expects stop loss and target as pip distances, not prices. */
+function pipText(price: number | null | undefined, entryPrice: number, pipSize: number): string {
+  if (!price || price <= 0 || !(entryPrice > 0) || !(pipSize > 0)) return "0";
+  return String(Math.max(0, Math.abs(Math.round((price - entryPrice) / pipSize))));
+}
+
 async function readyAccount(account: ExchangeAccount): Promise<ExchangeAccount> {
   const ready = await ensureWaveXOneFingerprint(account);
   if (ready.fingerprint !== account.fingerprint || ready.accountRef !== account.accountRef) {
-    await saveExchangeFingerprint(account.id, ready.fingerprint, ready.accountRef);
+    if (account.userId) {
+      await saveExchangeFingerprint(account.userId, account.id, ready.fingerprint, ready.accountRef);
+    }
   }
   return { ...account, fingerprint: ready.fingerprint, accountRef: ready.accountRef };
 }
@@ -45,8 +53,8 @@ export const wavexoneAdapter: ExchangeAdapter = {
       bs: input.side,
       symbol: toExchangeSymbol(input.symbol),
       lot: input.qty,
-      sl: priceText(input.slPrice),
-      target: priceText(input.tpPrice),
+      sl: pipText(input.slPrice, input.entryPrice, input.pipSize),
+      target: pipText(input.tpPrice, input.entryPrice, input.pipSize),
       trigger: input.kind === "pending" ? priceText(input.entryPrice) : "0",
       fingerprint: live.fingerprint,
       clicked: "yes",
@@ -95,7 +103,7 @@ export const wavexoneAdapter: ExchangeAdapter = {
 
   async listTickets(account) {
     const live = await readyAccount(account);
-    const payload = await callWaveXOne(live, "orders", { token: live.token });
+    const payload = await callWaveXOne(live, "orders", { token: live.token, snapshot: "1" });
     return readWaveTickets(payload);
   },
 

@@ -696,8 +696,8 @@ requires that login. Account settings can set or change a 6-digit terminal PIN,
 lock the terminal, and Logout ends the session. A lock is stored in the
 database, so a refresh keeps the terminal locked and the header shows how
 long it has been locked. Chart settings, layouts, alert settings, exchanges,
-accounts, the default account, orders, and price alerts are stored in the
-database for the signed-in user.
+accounts, the default account, orders, history, cancelled orders, and price
+alerts are stored in the database for the signed-in user.
 
 More Forex-specific details are available in
 [docs/forex_setup.md](./docs/forex_setup.md).

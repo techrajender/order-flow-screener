@@ -14,6 +14,7 @@ export interface ExchangeConnection {
 
 export interface ExchangeAccount {
   id: string;
+  userId?: string;
   exchangeId: string;
   name: string;
   provider: ExchangeProvider;

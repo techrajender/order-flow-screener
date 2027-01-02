@@ -90,6 +90,7 @@ export async function placeExchangeOrder(userId: string, input: PlaceExchangeOrd
     entryPrice,
     tpPrice,
     slPrice,
+    pipSize: input.pipSize,
   });
 
   return {

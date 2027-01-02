@@ -25,3 +25,11 @@ export function prefsBelongToOtherUser(userId: string | undefined): boolean {
   const previous = capturedPrefsUser();
   return Boolean(userId && previous && previous !== userId);
 }
+
+/** Local order cache may be copied into an empty ledger only for its owner. */
+export function canImportLocalOrders(userId: string | undefined, role?: string): boolean {
+  if (!userId) return false;
+  const previous = capturedPrefsUser();
+  if (previous) return previous === userId;
+  return role === "superadmin";
+}

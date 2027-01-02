@@ -27,14 +27,15 @@ export function getEndpointSpec(key: EndpointKey): EndpointSpec {
 export function waveXOneTradingUrl(baseUrl: string, spec: EndpointSpec, params: Record<string, string> = {}): string {
   const root = normalizeExchangeBaseUrl(baseUrl);
   if (!root) throw new ExchangeRequestError("Account URL is invalid", 400);
-  // Live Wave X One trading calls use /trade/{name}.php, as in
-  // https://trade.wavexone.com/trade/placeorder.php?type=market&bs=buy&...
+  // Live Wave X One paths come from the endpoint registry, such as
+  // /trade/placeorder.php, /book/orders.php, and /dashboard/api/accountList.php.
   const path =
-    spec.transport === "charting"
+    spec.file ??
+    (spec.transport === "charting"
       ? `/charting/${spec.name}`
       : spec.transport === "portal"
         ? `/portal/${spec.name}`
-        : `/trade/${spec.name}.php`;
+        : `/trade/${spec.name}.php`);
   const url = new URL(path, `${root}/`);
   if (spec.method === "GET") {
     for (const [key, value] of Object.entries(params)) {
@@ -206,6 +207,12 @@ export function readWaveTickets(payload: unknown): { parsed: boolean; tickets: W
   return { parsed: false, tickets: [] };
 }
 
+/** Wave X One fingerprints are even-length hex plus `_` and the account id. */
+export function isValidWaveXOneFingerprint(value: string | null | undefined): boolean {
+  const match = typeof value === "string" ? /^([0-9a-f]+)_([1-9][0-9]*)$/i.exec(value.trim()) : null;
+  return Boolean(match && match[1].length % 2 === 0);
+}
+
 export function readFingerprint(payload: unknown): string | null {
   if (typeof payload === "string") {
     const match = payload.match(/[A-Fa-f0-9]{8,}_[A-Za-z0-9]+/);
@@ -222,10 +229,20 @@ export function readFingerprint(payload: unknown): string | null {
   return null;
 }
 
-export function readAccountRef(payload: unknown): string | null {
+export function readAccountRef(payload: unknown, token?: string): string | null {
+  if (Array.isArray(payload)) {
+    if (token) {
+      const match = payload.find((item) => {
+        const row = asRecord(item);
+        return row && String(row.token ?? "") === token;
+      });
+      if (match) return readAccountRef(match);
+    }
+    if (payload[0]) return readAccountRef(payload[0]);
+    return null;
+  }
   const row = asRecord(payload);
   if (!row) {
-    if (Array.isArray(payload) && payload[0]) return readAccountRef(payload[0]);
     return null;
   }
   for (const key of ["account_id", "accountId", "accountid", "id"]) {
@@ -233,9 +250,9 @@ export function readAccountRef(payload: unknown): string | null {
     if (typeof value === "string" && value.trim()) return value.trim();
     if (typeof value === "number" && Number.isFinite(value)) return String(value);
   }
-  if (Array.isArray(row.accounts) && row.accounts[0]) return readAccountRef(row.accounts[0]);
-  if (Array.isArray(row.data) && row.data[0]) return readAccountRef(row.data[0]);
-  if (row.data) return readAccountRef(row.data);
+  if (Array.isArray(row.accounts) && row.accounts[0]) return readAccountRef(row.accounts, token);
+  if (Array.isArray(row.data) && row.data[0]) return readAccountRef(row.data, token);
+  if (row.data) return readAccountRef(row.data, token);
   return null;
 }
 
@@ -298,17 +315,17 @@ export async function ensureWaveXOneFingerprint(account: ExchangeAccount): Promi
   fingerprint: string;
   accountRef: string | null;
 }> {
-  if (account.fingerprint) {
-    return { fingerprint: account.fingerprint, accountRef: account.accountRef };
+  if (isValidWaveXOneFingerprint(account.fingerprint)) {
+    return { fingerprint: account.fingerprint as string, accountRef: account.accountRef };
   }
 
   let accountRef = account.accountRef;
   if (!accountRef) {
     try {
       const list = await callWaveXOne(account, "accountList", { token: account.token });
-      accountRef = readAccountRef(list);
+      accountRef = readAccountRef(list, account.token);
     } catch {
-      // accountList is optional when the user already saved a fingerprint.
+      // accountList is optional when the user already saved a usable fingerprint.
     }
   }
   if (!accountRef) {
@@ -328,7 +345,7 @@ export async function ensureWaveXOneFingerprint(account: ExchangeAccount): Promi
     account_id: accountRef,
   });
   const fingerprint = readFingerprint(created);
-  if (!fingerprint) {
+  if (!fingerprint || !isValidWaveXOneFingerprint(fingerprint)) {
     throw new ExchangeRequestError("Wave X One did not return a fingerprint", 502);
   }
   return { fingerprint, accountRef };

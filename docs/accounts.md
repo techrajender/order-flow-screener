@@ -37,8 +37,9 @@ You can add more than one exchange, including two Wave X One servers.
 
 Use **Paper** or **Live** at the top of the drawer to choose the default.
 **Use live** picks which account Live should use. **Edit** changes slippage.
-**Delete** removes an account. **Remove** on an exchange deletes that exchange
-and its accounts. The drawer stays open until you close it.
+**Delete** removes an account. **Remove** on an exchange asks for confirmation,
+then deletes that exchange and its accounts. The drawer stays open until you
+close it. Opening the drawer reloads the saved exchanges and accounts.
 
 If a Wave X One fingerprint is empty, the server asks the exchange for the
 account id and creates a fingerprint. You can also paste a fingerprint yourself.

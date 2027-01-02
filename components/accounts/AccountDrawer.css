@@ -676,6 +676,37 @@
   background: var(--bg-panel);
 }
 
+.account-remove-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--bg-base) 55%, transparent);
+}
+
+.account-remove-dialog {
+  width: min(360px, 100%);
+  padding: 18px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  box-shadow: 0 18px 40px var(--shadow);
+}
+
+.account-remove-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.account-remove-dialog p {
+  margin: 0 0 14px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 @media (max-width: 720px) {
   .account-drawer {
     width: 100vw;

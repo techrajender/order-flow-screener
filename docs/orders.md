@@ -275,8 +275,9 @@ symbol is on screen.
 
 ## Saving
 
-Orders, history, cancelled orders, alerts and a few display settings are saved
-in the browser and in a database.
+Orders, history, cancelled orders, price alerts, and a few display settings are
+saved in the database for the signed-in user. Chart settings, layouts, and
+alert settings are stored the same way.
 
 - Default database: SQLite at `data/orders.sqlite`. Set `ORDERS_DB_PATH` to use
   another file.
@@ -293,8 +294,10 @@ not call the API. The save sends the whole order list from that browser tab. If 
 other tab’s orders, including a stop-loss edit, or cancel a trade the other tab
 does not know about. Use one tab.
 
-If the database is empty and this browser still has saved orders, those orders
-are copied into the database on load.
+History is read from the database for the signed-in user. If that user's
+database is empty and this browser still has that same user's saved orders,
+those orders are copied into the database on load. Another user's browser
+cache is discarded.
 
 A live order also stores `accountId` and, when the exchange returns one,
 `remoteOrderId`. Those ids stay on the open order and on History after close.
