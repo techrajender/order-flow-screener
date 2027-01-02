@@ -139,12 +139,26 @@ export function useCanvas(draw: DrawFn) {
       const width = Math.floor(container.clientWidth);
       const height = Math.floor(container.clientHeight);
       const dpr = window.devicePixelRatio || 1;
+      const nextWidth = Math.max(1, Math.round(width * dpr));
+      const nextHeight = Math.max(1, Math.round(height * dpr));
+      const sizeChanged =
+        sizeRef.current.width !== width ||
+        sizeRef.current.height !== height ||
+        canvas.width !== nextWidth ||
+        canvas.height !== nextHeight;
       sizeRef.current = { width, height };
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
+      if (!sizeChanged) {
+        scheduleCanvasRedraw(paint);
+        return;
+      }
+      // Setting canvas.width/height clears the bitmap immediately. Paint in
+      // this turn so a layout change, such as opening the order panel, does
+      // not flash a blank chart before the next animation frame.
+      canvas.width = nextWidth;
+      canvas.height = nextHeight;
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      scheduleCanvasRedraw(paint);
+      paint();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container);
