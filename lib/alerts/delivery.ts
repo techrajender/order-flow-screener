@@ -58,7 +58,7 @@ export async function requestNotifications(): Promise<NotificationState> {
 export function notify(title: string, body: string, tag: string, silent: boolean): void {
   if (notificationState() !== "granted" || document.hasFocus()) return;
   try {
-    const n = new Notification(title, { body, tag, silent, icon: "/icon.svg" });
+    const n = new Notification(title, { body, tag, silent, icon: "/brand/rapox-favicon-512.png" });
     n.onclick = () => {
       window.focus();
       n.close();

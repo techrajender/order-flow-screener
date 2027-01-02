@@ -1,33 +1,25 @@
-// rapoflow mark — a bold R with a flow cut through the bowl, drawn on a
-// 32-unit grid so it stays crisp from 16px up.
+// rapoX lockup and mark from the official brand PNGs.
+
+import { BRAND_ASSETS } from "@/lib/brandMark";
 
 export function LogoMark({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" width={size} height={size} className={className} aria-hidden>
-      <circle cx="16" cy="16" r="15" fill="var(--accent, #f5f5f7)" />
-      <path
-        d="M9.2 7.4h8.1c3.7 0 6.1 2.2 6.1 5.4 0 2.5-1.4 4.4-3.8 5.2l4.6 6.6h-4.3l-4.1-6.1h-2.4v6.1H9.2V7.4zm4.2 3.3v4.7h3.6c1.7 0 2.7-.9 2.7-2.35S18.7 10.7 17 10.7h-3.6z"
-        fill="var(--on-accent, #0a0a0b)"
-        fillRule="evenodd"
-      />
-      <path
-        d="M8.4 25.2c2.4-1.5 4.7-1.5 7.1 0s4.7 1.5 7.1 0"
-        fill="none"
-        stroke="var(--on-accent, #0a0a0b)"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-    </svg>
+    <span className={`logo-mark ${className}`.trim()} style={{ width: size, height: size }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- static brand PNG */}
+      <img className="logo-mark-img logo-on-dark" src={BRAND_ASSETS.markDark} alt="" width={size} height={size} style={{ width: size, height: size }} />
+      {/* eslint-disable-next-line @next/next/no-img-element -- static brand PNG */}
+      <img className="logo-mark-img logo-on-light" src={BRAND_ASSETS.markLight} alt="" width={size} height={size} style={{ width: size, height: size }} />
+    </span>
   );
 }
 
 export function Wordmark({ size = 28 }: { size?: number }) {
   return (
-    <span className="wordmark">
-      <LogoMark size={size} />
-      <span className="wordmark-text">
-        rapoflow<span className="wordmark-dot">.</span>
-      </span>
+    <span className="wordmark" style={{ ["--wordmark-size" as string]: `${size}px` }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- static brand PNG */}
+      <img className="wordmark-lockup logo-on-dark" src={BRAND_ASSETS.lockupDark} alt="" height={size} style={{ height: size, width: "auto" }} />
+      {/* eslint-disable-next-line @next/next/no-img-element -- static brand PNG */}
+      <img className="wordmark-lockup logo-on-light" src={BRAND_ASSETS.lockupLight} alt="" height={size} style={{ height: size, width: "auto" }} />
     </span>
   );
 }

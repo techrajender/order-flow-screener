@@ -27,8 +27,7 @@ const C = {
   poc: "#e6d3a3",
 };
 
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="${C.text}"/><path d="M9.2 7.4h8.1c3.7 0 6.1 2.2 6.1 5.4 0 2.5-1.4 4.4-3.8 5.2l4.6 6.6h-4.3l-4.1-6.1h-2.4v6.1H9.2V7.4zm4.2 3.3v4.7h3.6c1.7 0 2.7-.9 2.7-2.35S18.7 10.7 17 10.7h-3.6z" fill="#0a0a0b" fill-rule="evenodd"/><path d="M8.4 25.2c2.4-1.5 4.7-1.5 7.1 0s4.7 1.5 7.1 0" fill="none" stroke="#0a0a0b" stroke-width="1.7" stroke-linecap="round"/></svg>`;
-export const LOGO_DATA_URI = `data:image/svg+xml;base64,${Buffer.from(LOGO_SVG).toString("base64")}`;
+const LOCKUP_PNG = readFile(join(process.cwd(), "public/brand/rapox-lockup-dark.png"));
 
 // A stylised footprint: [sell, buy] volume per price row, for three candles.
 const CANDLES: [number, number][][] = [
@@ -43,7 +42,8 @@ const PROFILE = [3, 6, 10, 15, 22, 18, 12, 8, 5, 3];
 const FONTS = Promise.all([font("Geist-Bold.ttf"), font("Geist-Medium.ttf"), font("GeistMono-SemiBold.ttf")]);
 
 export async function renderShareImage() {
-  const [bold, medium, mono] = await FONTS;
+  const [[bold, medium, mono], lockup] = await Promise.all([FONTS, LOCKUP_PNG]);
+  const lockupUri = `data:image/png;base64,${lockup.toString("base64")}`;
 
   return new ImageResponse(
     (
@@ -63,11 +63,7 @@ export async function renderShareImage() {
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 610 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- satori renders plain <img> */}
-            <img src={LOGO_DATA_URI} width={56} height={56} alt="" />
-            <div style={{ display: "flex", fontSize: 40, fontWeight: 700 }}>
-              <span style={{ letterSpacing: -2 }}>rapoflow</span>
-              <span style={{ color: C.dim, marginLeft: -7 }}>.</span>
-            </div>
+            <img src={lockupUri} width={199} height={56} alt="" />
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>

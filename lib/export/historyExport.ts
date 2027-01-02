@@ -201,5 +201,5 @@ export function historyExportFilename(
 ): string {
   const scope = symbol && symbol !== "all" ? symbol.replace(/[^A-Za-z0-9-]/g, "") : "all";
   const ext = format === "excel" ? "xls" : "csv";
-  return `orderflow-history-${scope}-${from.replace(/-/g, "")}-${to.replace(/-/g, "")}.${ext}`;
+  return `rapox-history-${scope}-${from.replace(/-/g, "")}-${to.replace(/-/g, "")}.${ext}`;
 }

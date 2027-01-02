@@ -112,9 +112,9 @@ describe("stock symbol namespace", () => {
     expect(displaySymbol("TSLA.US")).toBe("TSLA");
     expect(displaySymbol("BTCUSDT")).toBe("BTCUSDT");
     const at = Date.UTC(2026, 11, 3, 14, 5);
-    expect(exportFilename("TSLA.US", "5m", "candles", "csv", at)).toBe("orderflow-TSLA-US-5m-20261203-1405-candles.csv");
-    expect(exportFilename("BTCUSDT", "5m", "candles", "csv", at)).toBe("orderflow-BTCUSDT-5m-20261203-1405-candles.csv");
-    expect(exportFilename("EUR/USD", "5m", "candles", "csv", at)).toBe("orderflow-EURUSD-5m-20261203-1405-candles.csv");
+    expect(exportFilename("TSLA.US", "5m", "candles", "csv", at)).toBe("rapox-TSLA-US-5m-20261203-1405-candles.csv");
+    expect(exportFilename("BTCUSDT", "5m", "candles", "csv", at)).toBe("rapox-BTCUSDT-5m-20261203-1405-candles.csv");
+    expect(exportFilename("EUR/USD", "5m", "candles", "csv", at)).toBe("rapox-EURUSD-5m-20261203-1405-candles.csv");
   });
 });
 

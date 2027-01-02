@@ -56,6 +56,7 @@ import { computeCandleValueArea, resolveCandleVaBorderColor, resolveCandleVaColo
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { DEPTH_CAPACITY } from "@/lib/engine/depthHistory";
 import { LiquidityHeatmapRenderer } from "@/lib/render/liquidityHeatmap";
+import { drawChartWatermark } from "@/lib/render/chartWatermark";
 import {
   AXIS_DRAG_SCALE,
   AXIS_W,
@@ -144,17 +145,17 @@ const VIEWS: { value: FootprintView; label: string; title: string }[] = [
   { value: "candle", label: "Candles", title: "Candlestick chart only (no footprint ladder)" },
 ];
 
-const SPLIT_OPTIONS: { value: ChartSplitMode; label: string; title: string }[] = [
-  { value: "off", label: "Single", title: "Single chart view" },
-  { value: "side", label: "Split", title: "Footprint + Candlestick side by side" },
-  { value: "stack", label: "Stack", title: "Footprint + Candlestick stacked" },
+const SPLIT_OPTIONS: { value: ChartSplitMode; label: React.ReactNode; title: string }[] = [
+  { value: "off", label: <span className="view-switch-label"><Icon.Single />Single</span>, title: "Single chart view" },
+  { value: "side", label: <span className="view-switch-label"><Icon.SplitSide />Split</span>, title: "Footprint + Candlestick side by side" },
+  { value: "stack", label: <span className="view-switch-label"><Icon.SplitStack />Stack</span>, title: "Footprint + Candlestick stacked" },
 ];
 
-const MODES: { value: FootprintMode; label: string; title: string }[] = [
+const MODES: { value: FootprintMode; label: React.ReactNode; title: string }[] = [
   { value: "bidask", label: "Bid × Ask", title: "Sell volume (hit bid) × buy volume (lifted ask)" },
   { value: "delta", label: "Delta", title: "Buy minus sell volume per level" },
   { value: "deltachange", label: "Δ Delta", title: "Change in delta versus the previous candle, per level" },
-  { value: "volume", label: "Volume", title: "Total volume per level" },
+  { value: "volume", label: <span className="view-switch-label"><Icon.Volume />Volume</span>, title: "Total volume per level" },
 ];
 
 /** Cell numbers follow candle size so zoom in and zoom out stay readable. */
@@ -540,6 +541,7 @@ export default function FootprintChart() {
               onClick={toggleOrderPanel}
               title="On-chart manual order planner (Candles view only · simulated)"
             >
+              <Icon.Order />
               Order
             </Button>
           )}
@@ -551,6 +553,7 @@ export default function FootprintChart() {
                 onClick={() => setPanelVisible("volumeProfile", !showProfile)}
                 title="Session volume profile attached to the price ladder"
               >
+                <Icon.SessionProfile />
                 Session
               </Button>
               <Button
@@ -558,6 +561,7 @@ export default function FootprintChart() {
                 onClick={() => setHeatmapVisible("tradedVolume", !showHeatmap)}
                 title="Traded-volume heatmap by price (executed volume, not resting liquidity)"
               >
+                <Icon.Heatmap />
                 Heatmap
               </Button>
               <Button
@@ -565,6 +569,7 @@ export default function FootprintChart() {
                 onClick={() => setHeatmapVisible("restingLiquidity", !showLiquidity)}
                 title="Resting-liquidity heatmap: order-book depth over time, summed across the selected venues"
               >
+                <Icon.Liquidity />
                 Liquidity
               </Button>
             </>
@@ -645,7 +650,6 @@ export default function FootprintChart() {
               )}
             </>
           )}
-          <span className="legend-hint">Drag to pan · Wheel to zoom · Shift+wheel for earlier prints · Drag price or time axis to scale · Double-click to reset</span>
         </div>
       }
     >
@@ -760,6 +764,7 @@ function FootprintLeafPane({
   const cellView = leaf.view;
   const showProfile = useUIStore((s) => s.panels.volumeProfile);
   const showHeatmap = useUIStore((s) => s.heatmap.tradedVolume);
+  const chartWatermark = useUIStore((s) => s.chartWatermark);
   const historyCandles = useUIStore((s) => s.historyCandles);
   const orderBook = useSessionStore((s) => s.orderBook);
   const aggregatedBook = useSessionStore((s) => s.aggregatedBook);
@@ -1030,6 +1035,18 @@ function FootprintLeafPane({
           p,
         });
       }
+
+      drawChartWatermark(ctx, {
+        plotL,
+        plotR,
+        plotT,
+        plotB,
+        settings: chartWatermark,
+        script: displaySymbol(symbol),
+        interval: timeframe,
+        timestamp: now,
+        p,
+      });
 
       // ── Candle columns ──
       const startIndex = Math.max(0, Math.floor((plotL - colX(0)) / colW) - 1);
@@ -1618,7 +1635,7 @@ function FootprintLeafPane({
         extraTags,
       });
     },
-    [allCandles, symbol, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying, orderTargets, showZoneFill, zoneBox]
+    [allCandles, symbol, tickSize, volumeProfile, session, ticker, mode, cellView, splitView, splitSyncCrosshair, crosshairTime, crosshairPrice, timeframe, showProfile, showHeatmap, chartWatermark, now, ind, imbOpt, srStyle, candleVa, candleStyle, smcSettings, smcResult, decimals, liquidations, bigTrades, marketType, microEvents, showLiquidity, depthVersion, liquidity, marketSession, prior, selectedVenues, countdown, bubbleNow, replaying, orderTargets, showZoneFill, zoneBox]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);

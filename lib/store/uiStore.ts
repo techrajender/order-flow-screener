@@ -74,6 +74,11 @@ import {
   type CandleVaColorMode,
   type CandleValueAreaOptions,
 } from "@/lib/engine/candleValueArea";
+import {
+  DEFAULT_CHART_WATERMARK,
+  sanitizeChartWatermark,
+  type ChartWatermarkSettings,
+} from "@/lib/engine/chartWatermark";
 
 /** The terminal workspace, or the full-window 3D surfaces view. */
 export type AppView = "terminal" | "surfaces";
@@ -654,6 +659,8 @@ export interface UIStore {
   candleStyle: CandlestickStyle;
   /** SMC market structure settings (Candles view only, off by default). */
   smc: SmcSettings;
+  /** Shared chart watermark: enable, script / timestamp, logo branding, and colour. */
+  chartWatermark: ChartWatermarkSettings;
   /** Symbol ("script") whose Order Flow, Imbalance, Absorption, and Chart settings are currently active. */
   activeScript: string;
   /** Last symbol the user viewed, restored on browser refresh when compatible with the exchange. */
@@ -691,6 +698,7 @@ export interface UIStore {
   setPanelVisible: (panel: keyof PanelVisibility, visible: boolean) => void;
   setTheme: (theme: Theme) => void;
   setHeatmapVisible: (mode: keyof HeatmapSettings, visible: boolean) => void;
+  setChartWatermark: <K extends keyof ChartWatermarkSettings>(key: K, value: ChartWatermarkSettings[K]) => void;
   setFootprintMode: (mode: FootprintMode) => void;
   setFootprintView: (view: FootprintView) => void;
   setSplitView: (mode: ChartSplitMode) => void;
@@ -842,6 +850,7 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     ...saved,
     panels: { ...current.panels, ...(saved.panels ?? {}) },
     heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
+    chartWatermark: sanitizeChartWatermark(saved.chartWatermark ?? current.chartWatermark),
     cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
     liquidationView: saved.liquidationView === "heatmap" ? "heatmap" : "timeline",
     positionsAboveStudies: saved.positionsAboveStudies === true,
@@ -898,6 +907,7 @@ export const useUIStore = create<UIStore>()(
         panels: PROFILE_PANELS["order-flow"],
         theme: "dark",
         heatmap: { tradedVolume: false, restingLiquidity: false },
+        chartWatermark: { ...DEFAULT_CHART_WATERMARK },
         footprintMode: "bidask",
         footprintView: "cluster",
         splitView: "off",
@@ -1185,6 +1195,10 @@ export const useUIStore = create<UIStore>()(
             heatmap: { ...state.heatmap, [mode]: visible },
             panels: mode === "tradedVolume" ? { ...state.panels, heatmap: visible } : state.panels,
           })),
+        setChartWatermark: (key, value) =>
+          persistSet((state) => ({
+            chartWatermark: sanitizeChartWatermark({ ...state.chartWatermark, [key]: value }),
+          })),
         setFootprintMode: (footprintMode) => persistSet({ footprintMode }),
         setFootprintView: (footprintView) =>
           persistSet((state) => {
@@ -1354,6 +1368,7 @@ export const useUIStore = create<UIStore>()(
         panels: state.panels,
         theme: state.theme,
         heatmap: state.heatmap,
+        chartWatermark: state.chartWatermark,
         footprintMode: state.footprintMode,
         footprintView: state.footprintView,
         splitView: state.splitView,

@@ -4,6 +4,10 @@ import { useState } from "react";
 import { DEFAULT_CHART_CANDLES, HISTORY_CANDLE_OPTIONS, MAX_CHART_CANDLES, MIN_CHART_CANDLES, sanitizeHistoryCandles } from "@/lib/engine/ohlcHistory";
 import { CANDLE_STYLE_KEYS, CANDLE_WIDTH_PRESETS, DEFAULT_CANDLE_STYLE } from "@/lib/engine/candleStyle";
 import {
+  DEFAULT_CHART_WATERMARK,
+  sameChartWatermark,
+} from "@/lib/engine/chartWatermark";
+import {
   CHART_INDICATOR_KEYS,
   DEFAULT_INDICATORS,
   TEXT_MAX_SIZES,
@@ -182,6 +186,8 @@ export default function ChartSettingsMenu() {
   const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, activePaneId));
   const setCandleStyle = useUIStore((s) => s.setCandleStyle);
   const resetCandleStyle = useUIStore((s) => s.resetCandleStyle);
+  const watermark = useUIStore((s) => s.chartWatermark);
+  const setWatermark = useUIStore((s) => s.setChartWatermark);
   const scriptLabel = paneLabel ? `${displaySymbol(activeScript)} · ${paneLabel}` : displaySymbol(activeScript);
   const toggle = (key: keyof IndicatorSettings, label: string, hint?: string) => (
     <MenuCheckbox checked={Boolean(ind[key])} onChange={(v) => set(key, v as never)} label={label} hint={hint} />
@@ -190,7 +196,7 @@ export default function ChartSettingsMenu() {
   const changed = CHART_INDICATOR_KEYS.filter((key) => {
     if (!ind.scaleTextWithZoom && (key === "textSize" || key === "textMinSize" || key === "textMaxSize")) return false;
     return ind[key] !== DEFAULT_INDICATORS[key];
-  }).length + candleStyleChanged + (historyCandles !== DEFAULT_CHART_CANDLES ? 1 : 0);
+  }).length + candleStyleChanged + (historyCandles !== DEFAULT_CHART_CANDLES ? 1 : 0) + (sameChartWatermark(watermark, DEFAULT_CHART_WATERMARK) ? 0 : 1);
 
   return (
     <Menu
@@ -312,6 +318,45 @@ export default function ChartSettingsMenu() {
           {!isCandleChart && toggle("candleFooter", "Candle footer", "Delta / Cum Δ above and Total Sell / Buy below each candle (Cluster & Profile)")}
           {toggle("lastPrice", "Last price line")}
           {toggle("backgroundGrid", "Background grid", "Small boxes behind the chart")}
+        </MenuSection>
+
+        <MenuSection title="Watermark" collapsible>
+          <MenuCheckbox
+            checked={watermark.enabled}
+            onChange={(v) => setWatermark("enabled", v)}
+            label="Enable watermark"
+            hint="Shared across every chart pane and script"
+          />
+          <MenuCheckbox
+            checked={watermark.script}
+            onChange={(v) => setWatermark("script", v)}
+            label="Script"
+            hint="Show the chart symbol"
+          />
+          <MenuCheckbox
+            checked={watermark.interval}
+            onChange={(v) => setWatermark("interval", v)}
+            label="Interval"
+            hint="Show the chart timeframe"
+          />
+          <MenuCheckbox
+            checked={watermark.timestamp}
+            onChange={(v) => setWatermark("timestamp", v)}
+            label="Timestamp"
+            hint="Show the current date and time"
+          />
+          <MenuCheckbox
+            checked={watermark.logo}
+            onChange={(v) => setWatermark("logo", v)}
+            label="Logo branding"
+            hint="rapoX mark and wordmark"
+          />
+          <CandleColorRow
+            label="Colour"
+            value={watermark.color}
+            fallback="var(--text-primary)"
+            onChange={(v) => setWatermark("color", v)}
+          />
         </MenuSection>
 
         <MenuSection title="Text & Zoom" collapsible>

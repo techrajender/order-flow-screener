@@ -9,7 +9,7 @@ an "All US perps" aggregate and a New York session chip that shows pre-market,
 regular hours, after-hours and overnight. Footprint, delta, open interest,
 funding, liquidations and the heatmap all work as they do for coins.
 
-![orderflow. v2.8: the US Perp market on NVDA across all US perp venues, with the instrument picker grouping stocks, leveraged ETFs and pre-IPO names such as Anthropic, SpaceX and OpenAI, each with its logo and venue count](docs/media/orderflow-v2.8-demo.gif)
+![rapoX v2.8: the US Perp market on NVDA across all US perp venues, with the instrument picker grouping stocks, leveraged ETFs and pre-IPO names such as Anthropic, SpaceX and OpenAI, each with its logo and venue count](docs/media/orderflow-v2.8-demo.gif)
 
 **v2.7**: **Spot vs Perp CVD** and a **liquidation heatmap**. The Cumulative
 Delta panel has a Market / Spot/Perp switch that draws spot and perp delta in
@@ -18,7 +18,7 @@ market is driving and when the two diverge. The Liquidations panel has a
 Timeline / Heatmap switch: a price × time heatmap of estimated liquidation
 levels over 12h to 7d, with the clusters still waiting above and below price.
 
-![orderflow. v2.7: the Spot vs Perp CVD lines on one USD scale beside the estimated liquidation heatmap, its 12h to 7d windows and the waiting-liquidity profile on the right edge](docs/media/orderflow-v2.7-demo.gif)
+![rapoX v2.7: the Spot vs Perp CVD lines on one USD scale beside the estimated liquidation heatmap, its 12h to 7d windows and the waiting-liquidity profile on the right edge](docs/media/orderflow-v2.7-demo.gif)
 
 **v2.6**: a **3D Surfaces** view. Switch to it from the top bar to see four
 time × Y × Z surfaces build in real time: order book liquidity by distance from
@@ -26,7 +26,7 @@ the mid, an estimated liquidation map, funding and mark premium across every
 perp venue, and an open-interest / volume / delta profile by price. Drag to
 orbit, scroll to zoom and hover for values.
 
-![orderflow. v2.6 3D Surfaces on All perps: cumulative order book depth with bids and asks either side of the mid, cross-venue funding and mark premium, and the cumulative volume profile by price building in real time](docs/media/orderflow-v2.6-demo.gif)
+![rapoX v2.6 3D Surfaces on All perps: cumulative order book depth with bids and asks either side of the mid, cross-venue funding and mark premium, and the cumulative volume profile by price building in real time](docs/media/orderflow-v2.6-demo.gif)
 
 **v2.5** — a liquid-glass redesign. The new default **Obsidian** theme is near
 monochrome, with hairline glass borders and frosted menus; colour is kept for
@@ -36,7 +36,7 @@ dock and prior-day levels start folded away. Aggregated venues no longer split
 the footprint into duplicate candles when a slower exchange's prints arrive
 late.
 
-![orderflow. v2.5 terminal: the monochrome glass Obsidian theme on All perps, footprint tooltips on big-print bubbles and cells, the single-hue resting-liquidity and traded-volume heatmaps, open interest, venues and realized volatility studies, and the frosted venue picker](docs/media/orderflow-v2.5-demo.gif)
+![rapoX v2.5 terminal: the monochrome glass Obsidian theme on All perps, footprint tooltips on big-print bubbles and cells, the single-hue resting-liquidity and traded-volume heatmaps, open interest, venues and realized volatility studies, and the frosted venue picker](docs/media/orderflow-v2.5-demo.gif)
 
 **v2.4** — every crypto feed now runs on [Siebly](https://siebly.io)'s exchange
 SDKs, with managed heartbeats, reconnects and resubscription. Gate, KuCoin,
@@ -60,17 +60,17 @@ SDKs. See [Market data by Siebly](#market-data-by-siebly).
 coins plus gold and silver perps and 20 FX pairs, and custom grid layouts you
 can save:
 
-![orderflow. v2.3 terminal: venue badges on footprint bubbles over the liquidity heatmap, the grouped instrument picker with gold and silver, the grid layout menu with presets and saved layouts, and block print alerts](docs/media/orderflow-v2.3-demo.gif)
+![rapoX v2.3 terminal: venue badges on footprint bubbles over the liquidity heatmap, the grouped instrument picker with gold and silver, the grid layout menu with presets and saved layouts, and block print alerts](docs/media/orderflow-v2.3-demo.gif)
 
 **v2.2** — resting-liquidity heatmap, absorption and iceberg markers, venues
 comparison, prior-session levels, liquidations, open interest and funding,
 alerts, replay and export:
 
-![orderflow. v2.2 terminal: resting-liquidity heatmap behind the footprint with absorption and iceberg markers, open interest, liquidations and venues studies, the alerts and indicators menus, replay and export](docs/media/orderflow-v2.2-demo.gif)
+![rapoX v2.2 terminal: resting-liquidity heatmap behind the footprint with absorption and iceberg markers, open interest, liquidations and venues studies, the alerts and indicators menus, replay and export](docs/media/orderflow-v2.2-demo.gif)
 
 **v2.1** — the redesigned terminal:
 
-![orderflow. terminal: footprint chart with session profile and VWAP, order book, book imbalance, time & sales, cumulative delta, volume z-score and realized volatility](docs/media/orderflow-v2.1-demo.gif)
+![rapoX terminal: footprint chart with session profile and VWAP, order book, book imbalance, time & sales, cumulative delta, volume z-score and realized volatility](docs/media/orderflow-v2.1-demo.gif)
 
 Order Flow Tracker is a real-time market data terminal for studying executed
 volume, price distribution, liquidity, and market microstructure. It provides a
@@ -125,6 +125,7 @@ The footprint's **Indicators** menu lets users configure, per browser:
 - Per-candle POC outline, dark blue by default, with a colour picker in Indicators
 - OHLC strip
 - Optional background grid of small boxes
+- Shared chart watermark in Chart settings: enable, script, interval, timestamp, rapoX logo branding, and a colour palette
 - Session VWAP path, session POC, VAH and VAL lines
 - Summary rows: volume, delta, cumulative delta, and trade count
 - Optional change-in-delta label at the top-middle of every candle, with an Indicators toggle
@@ -809,7 +810,7 @@ components/
   TopBar.tsx               Market, workspace and panel controls
   SurfacesView.tsx         3D surfaces view, controls and hover tooltip
   MarketStatsBar.tsx       Session hero card (price and key stats)
-  FootprintChart.tsx       Footprint, session profile, VWAP and heatmap
+  FootprintChart.tsx       Footprint, session profile, VWAP, heatmap and watermark
   OrderBook.tsx            Order-book ladder
   OBIPanel.tsx             Order-book imbalance gauge and history
   TimeAndSales.tsx         Time & sales tape
@@ -820,9 +821,10 @@ components/
   LiquidationsPanel.tsx    Liquidations per bucket and cascade state
   DepthOfMarket.tsx        Cumulative depth chart
   StatusBar.tsx            Feed health, lag and clock
-  Logo.tsx                 orderflow mark, wordmark and GitHub icon
+  Logo.tsx                 rapoX mark, wordmark and GitHub icon
   AssetLogo.tsx            Coin, stock and venue logos with monogram fallback
   IndicatorsMenu.tsx       Footprint indicator settings
+  ChartSettingsMenu.tsx    Chart type, candles, watermark, text and history
   AlertsMenu.tsx           Alert rules, delivery and log
   AlertToasts.tsx          Alert toasts
   RecordingsMenu.tsx       Record button and saved-session list

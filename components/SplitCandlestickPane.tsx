@@ -14,6 +14,7 @@ import type { ChartLeafNode, ChartPaneView, SplitDirection } from "@/lib/engine/
 import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontalPanBounds, includePricesInBounds, normalizeWheelDelta, verticalPanPad } from "@/lib/engine/priceFollow";
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
+import { drawChartWatermark } from "@/lib/render/chartWatermark";
 import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, isOpenPositionStatus, isPendingStatus } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderHitIsHandle, orderZoneBoxFromPixels, orderZoneMaxRight, type OrderHit, type OrderOverlayTarget, type OrderZoneRect, type OrderZoneResize } from "@/lib/render/chartOrderOverlay";
 import { advanceOrderLevelDrag, orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
@@ -91,6 +92,7 @@ export default function SplitCandlestickPane({
   const ind = useUIStore((s) => selectPaneIndicators(s, leaf.id));
   const candleStyle = useUIStore((s) => selectPaneCandleStyle(s, leaf.id));
   const smcSettings = useUIStore((s) => selectPaneSmc(s, leaf.id));
+  const chartWatermark = useUIStore((s) => s.chartWatermark);
   const syncCrosshair = useUIStore((s) => s.splitSyncCrosshair);
   const orderBook = useSessionStore((s) => s.orderBook);
   const aggregatedBook = useSessionStore((s) => s.aggregatedBook);
@@ -305,6 +307,18 @@ export default function SplitCandlestickPane({
         drawChartGrid(ctx, { plotL, plotR, plotT, plotB, rowH, scrollY: view.scrollY, viewFirstRow, viewLastRow, originX: colX(allCandles.length), p });
       }
 
+      drawChartWatermark(ctx, {
+        plotL,
+        plotR,
+        plotT,
+        plotB,
+        settings: chartWatermark,
+        script: displaySymbol(symbol),
+        interval: effectiveTf,
+        timestamp: now,
+        p,
+      });
+
       for (let ci = startIndex; ci < allCandles.length; ci++) {
         const candle = allCandles[ci];
         const x = colX(ci);
@@ -417,7 +431,7 @@ export default function SplitCandlestickPane({
         extraTags: orderAxisTags,
       });
     },
-    [allCandles, symbol, tickSize, ticker, ind, candleStyle, smcSettings, smcResult, effectiveTf, decimals, countdown, syncCrosshair, crosshairTime, crosshairPrice, orderTargets, showZoneFill, zoneBox]
+    [allCandles, symbol, tickSize, ticker, ind, candleStyle, smcSettings, smcResult, effectiveTf, decimals, countdown, chartWatermark, now, syncCrosshair, crosshairTime, crosshairPrice, orderTargets, showZoneFill, zoneBox]
   );
 
   const { containerRef, canvasRef, redraw } = useCanvas(draw);

@@ -54,7 +54,7 @@ describe("CSV export", () => {
   });
 
   it("builds a UTC filename", () => {
-    expect(exportFilename("BTC/USDT", "5m", "candles", "csv", Date.UTC(2026, 10, 9, 14, 5))).toBe("orderflow-BTCUSDT-5m-20261109-1405-candles.csv");
+    expect(exportFilename("BTC/USDT", "5m", "candles", "csv", Date.UTC(2026, 10, 9, 14, 5))).toBe("rapox-BTCUSDT-5m-20261109-1405-candles.csv");
   });
 });
 
@@ -95,9 +95,9 @@ describe("history export", () => {
     expect(csv[0]).toContain("close_reason");
     expect(csv[1]).toContain(",a,");
     expect(csv[2]).toContain(",b,");
-    expect(historyExportFilename("2027-01-01", "2027-01-02")).toBe("orderflow-history-all-20270101-20270102.csv");
+    expect(historyExportFilename("2027-01-01", "2027-01-02")).toBe("rapox-history-all-20270101-20270102.csv");
     expect(historyExportFilename("2027-01-01", "2027-01-02", "excel", "BTCUSDT")).toBe(
-      "orderflow-history-BTCUSDT-20270101-20270102.xls"
+      "rapox-history-BTCUSDT-20270101-20270102.xls"
     );
   });
 
