@@ -14,9 +14,11 @@ import {
   type StrategySlTpMode,
 } from "@/lib/engine/strategyProfiles";
 import { StrategyScriptCard } from "./StrategyScriptCard";
+import { StrategyScriptGroup } from "./StrategyScriptGroup";
 import { StrategyScriptsBulkBar } from "./StrategyScriptsBulkBar";
 import { StrategyScriptsToolbar } from "./StrategyScriptsToolbar";
 import { StrategySection } from "./StrategySection";
+import { STRATEGY_TOGGLE_HINTS } from "./strategyToggleHints";
 
 export function StrategyScriptsPanel({
   profile,
@@ -36,7 +38,9 @@ export function StrategyScriptsPanel({
   const [bulkSlPoints, setBulkSlPoints] = useState(0);
   const [clipboard, setClipboard] = useState<StrategyScriptRisk | null>(null);
 
-  const enabledCount = profile.scripts.length;
+  // Enabled scripts stay listed even after they leave the watchlist, because they still trade.
+  const active = [...available.filter((symbol) => profile.scripts.includes(symbol)), ...profile.scripts.filter((symbol) => !available.includes(symbol))];
+  const inactive = available.filter((symbol) => !profile.scripts.includes(symbol));
 
   const toggleScript = (symbol: string, enabled: boolean) => {
     const key = symbol.toUpperCase();
@@ -122,18 +126,43 @@ export function StrategyScriptsPanel({
     setPreset("custom");
   };
 
+  const selectAll = (symbols: string[], next: boolean) =>
+    setSelected((current) => [...current.filter((item) => !symbols.includes(item)), ...(next ? symbols : [])]);
+
+  const renderCard = (symbol: string, enabled: boolean) => (
+    <StrategyScriptCard
+      key={symbol}
+      symbol={symbol}
+      enabled={enabled}
+      selected={selected.includes(symbol)}
+      custom={scriptRiskIsCustom(profile, symbol)}
+      risk={scriptRiskFor(profile, symbol)}
+      onSelect={() =>
+        setSelected((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]))
+      }
+      onToggle={(checked) => toggleScript(symbol, checked)}
+      onPatch={(patch) => patchRisk(symbol, patch)}
+      onReset={() => patchRisk(symbol, defaultScriptRisk(profile))}
+      onCopy={() => {
+        if (clipboard && selected.includes(symbol)) {
+          patchRisk(symbol, clipboard);
+          return;
+        }
+        setClipboard(scriptRiskFor(profile, symbol));
+      }}
+    />
+  );
+
   return (
-    <StrategySection icon="Layers" title="Scripts & Risk" meta="Size, stop and target for each script" className="sm-scripts">
-      <p>Quantity, stop, target, and max open are set on each enabled script. Tickets stay open until stop loss or take profit.</p>
-      <StrategyScriptsToolbar
-        total={available.length}
-        enabled={enabledCount}
-        preset={preset}
-        onPreset={applyPreset}
-        onApplyAll={applyAll}
-        onImport={importRisk}
-        onExport={exportRisk}
-      />
+    <StrategySection
+      icon="Layers"
+      title="Scripts & Risk"
+      meta="Tickets stay open until stop loss or take profit"
+      className="sm-scripts"
+      action={
+        <StrategyScriptsToolbar preset={preset} onPreset={applyPreset} onApplyAll={applyAll} onImport={importRisk} onExport={exportRisk} />
+      }
+    >
       <StrategyScriptsBulkBar
         action={bulkAction}
         mode={bulkMode}
@@ -148,31 +177,27 @@ export function StrategyScriptsPanel({
         onSlPct={setBulkSl}
         onSlPoints={setBulkSlPoints}
       />
-      <div className="sm-script-risk">
-        {available.map((symbol) => (
-          <StrategyScriptCard
-            key={symbol}
-            symbol={symbol}
-            enabled={profile.scripts.includes(symbol)}
-            selected={selected.includes(symbol)}
-            custom={scriptRiskIsCustom(profile, symbol)}
-            risk={scriptRiskFor(profile, symbol)}
-            onSelect={() =>
-              setSelected((current) => (current.includes(symbol) ? current.filter((item) => item !== symbol) : [...current, symbol]))
-            }
-            onToggle={(checked) => toggleScript(symbol, checked)}
-            onPatch={(patch) => patchRisk(symbol, patch)}
-            onReset={() => patchRisk(symbol, defaultScriptRisk(profile))}
-            onCopy={() => {
-              if (clipboard && selected.includes(symbol)) {
-                patchRisk(symbol, clipboard);
-                return;
-              }
-              setClipboard(scriptRiskFor(profile, symbol));
-            }}
-          />
-        ))}
-      </div>
+      <StrategyScriptGroup
+        title="Active"
+        count={active.length}
+        info={STRATEGY_TOGGLE_HINTS.script}
+        empty="No active scripts. Turn one on below to let this strategy trade it."
+        allSelected={active.every((symbol) => selected.includes(symbol))}
+        onSelectAll={(next) => selectAll(active, next)}
+        className="sm-script-rows"
+      >
+        {active.map((symbol) => renderCard(symbol, true))}
+      </StrategyScriptGroup>
+      <StrategyScriptGroup
+        title="Available"
+        count={inactive.length}
+        empty="Every watchlist script is active."
+        allSelected={inactive.every((symbol) => selected.includes(symbol))}
+        onSelectAll={(next) => selectAll(inactive, next)}
+        className="sm-script-tiles"
+      >
+        {inactive.map((symbol) => renderCard(symbol, false))}
+      </StrategyScriptGroup>
     </StrategySection>
   );
 }

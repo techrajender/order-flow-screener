@@ -327,7 +327,8 @@
   font-size: 11px;
 }
 .sm-card { min-width: 0; border: 1px solid var(--sm-line); border-radius: 10px; background: var(--sm-card); overflow: hidden; }
-.sm-card-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--sm-line); background: var(--sm-panel); }
+.sm-card-head > .sm-text { flex: 1 1 200px; }
+.sm-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--sm-line); background: var(--sm-panel); }
 .sm-card-body { padding: 8px 10px; }
 .sm-card p { margin: 0 0 8px; color: var(--sm-muted); font-size: 11px; line-height: 1.45; }
 .sm-card p.sm-warn { color: var(--sm-sell); }
@@ -369,23 +370,28 @@
 .sm-sketch-zone { fill: var(--sm-accent-soft); stroke: var(--sm-accent); }
 .sm-sketch text { fill: var(--sm-muted); font-size: 9px; }
 .sm-backtest { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
-.sm-scripts .sm-card-body { display: grid; gap: 8px; }
-.sm-scripts .sm-card-body > p { margin: 0; }
-.sm-scripts-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.sm-scripts-stats { flex: 1 1 320px; max-width: 520px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sm-scripts-toolbar, .sm-scripts-tools, .sm-script-risk-foot, .sm-script-mode, .sm-sltp {
+.sm-scripts .sm-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sm-scripts-toolbar, .sm-scripts-tools, .sm-script-group-head, .sm-sltp {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .sm-scripts-toolbar { flex-wrap: wrap; gap: 8px 12px; }
-.sm-script-mode > span { color: var(--sm-muted); font-size: 10px; }
 .sm-scripts-tools { flex-wrap: wrap; }
-.sm-script-risk { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr)); align-items: start; gap: 8px; }
+.sm-script-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.sm-script-group-head { min-height: 20px; }
+.sm-script-count { padding: 1px 7px; border-radius: 999px; background: var(--sm-active); color: var(--sm-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.sm-link { margin-left: auto; padding: 2px 4px; border: 0; background: transparent; color: var(--sm-accent); font-size: 11px; cursor: pointer; }
+.sm-link:hover { text-decoration: underline; }
+.sm-card p.sm-script-empty { margin: 0; padding: 12px; border: 1px dashed var(--sm-line); border-radius: 10px; text-align: center; }
+.sm-script-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 720px), 1fr)); gap: 8px; }
+.sm-script-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 6px; }
 .sm-script-risk-card { min-width: 0; border: 1px solid var(--sm-line); border-radius: 10px; background: var(--sm-panel); overflow: hidden; }
 .sm-script-risk-card.is-on { background: var(--sm-card); }
-.sm-script-risk-card.is-off .sm-script-pick { opacity: 0.72; }
+.sm-script-risk-card .sm-meta em { font-style: normal; }
+.sm-script-risk-card .sm-meta em.is-custom { color: var(--sm-accent); }
 .sm-script-risk-card.is-selected { border-color: var(--sm-accent); box-shadow: inset 0 0 0 1px var(--sm-accent); }
+.sm-script-pick:hover .sm-tile { box-shadow: 0 0 0 2px var(--sm-accent-soft); }
 .sm-script-risk-card.is-selected .sm-tile { background: var(--sm-accent); color: var(--sm-on-accent); }
 .sm-script-risk-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: var(--sm-panel); }
 .sm-script-risk-card.is-on .sm-script-risk-head { border-bottom: 1px solid var(--sm-line); }
@@ -403,12 +409,16 @@
   text-align: left;
   cursor: pointer;
 }
-.sm-script-card-body { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; }
-.sm-script-card-col { min-width: 0; display: grid; gap: 4px; align-content: start; }
-.sm-script-risk-card .sm-select { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 2px; margin-bottom: 0; font-size: 10px; }
-.sm-script-risk-card .sm-number, .sm-script-risk-card .sm-number input { width: 100%; min-width: 0; }
-.sm-script-risk-card .sm-number input, .sm-script-risk-card .sm-number { height: 24px; }
-.sm-script-mode { flex-wrap: wrap; justify-content: space-between; }
+.sm-script-fields { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+.sm-script-set { display: grid; flex: 1 1 300px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.sm-script-set.is-exit { grid-template-columns: auto; }
+.sm-script-risk-card .sm-select, .sm-script-mode { display: grid; grid-template-columns: minmax(0, 1fr); place-content: start stretch; align-items: stretch; gap: 3px; min-width: 0; min-height: 0; margin: 0; }
+.sm-script-risk-card .sm-select > span:first-child, .sm-script-mode > span { overflow: hidden; color: var(--sm-muted); font-size: 10px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.sm-script-risk-card .sm-number { position: relative; display: block; }
+.sm-script-risk-card .sm-number input { width: 100%; min-width: 0; height: 26px; padding-right: 24px; font-size: 12px; font-variant-numeric: tabular-nums; appearance: textfield; }
+.sm-script-risk-card .sm-number input::-webkit-inner-spin-button { appearance: none; }
+.sm-script-risk-card .sm-number em { position: absolute; top: 0; right: 7px; font-size: 10px; line-height: 26px; pointer-events: none; }
+.sm-script-mode .sm-sltp { height: 26px; }
 .sm-sltp { gap: 2px; }
 .sm-sltp button {
   height: 22px;
@@ -421,10 +431,6 @@
   font-size: 10px;
 }
 .sm-sltp button.is-on { background: var(--sm-accent); border-color: var(--sm-accent); color: var(--sm-on-accent); }
-.sm-script-risk-foot span { white-space: nowrap; }
-.sm-script-risk-foot { justify-content: space-between; padding: 5px 8px; border-top: 1px solid var(--sm-line); color: var(--sm-muted); font-size: 10px; }
-.sm-script-risk-foot .is-custom { color: var(--sm-accent); }
-.sm-script-risk-foot .sm-icon-btn { width: 22px; height: 22px; }
 .sm-scripts-bulk {
   display: flex;
   flex-wrap: wrap;

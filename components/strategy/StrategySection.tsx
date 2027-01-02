@@ -50,6 +50,7 @@ export function StrategySection({
   tone,
   title,
   meta,
+  action,
   wide = false,
   className = "",
   children,
@@ -58,6 +59,7 @@ export function StrategySection({
   tone?: StrategyTone;
   title: string;
   meta?: ReactNode;
+  action?: ReactNode;
   wide?: boolean;
   className?: string;
   children?: ReactNode;
@@ -70,6 +72,7 @@ export function StrategySection({
           <h3>{title}</h3>
           {meta ? <span className="sm-meta">{meta}</span> : null}
         </div>
+        {action}
       </div>
       <div className="sm-card-body">{children}</div>
     </section>
