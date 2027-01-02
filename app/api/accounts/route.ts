@@ -1,4 +1,6 @@
 import { requireApiUser } from "@/lib/auth/dal";
+import { cacheDel, cachedJson } from "@/lib/cache/cached";
+import { cacheKeys } from "@/lib/cache/keys";
 import {
   createExchangeAccount,
   listExchangeAccounts,
@@ -31,11 +33,11 @@ export async function GET() {
   const auth = await requireApiUser();
   if ("response" in auth) return auth.response;
   try {
-    const accounts = await listExchangeAccounts(auth.user.id);
-    return Response.json(
-      { accounts: accounts.map(toPublicAccount) },
-      { headers: { "cache-control": "no-store" } }
-    );
+    const payload = await cachedJson(cacheKeys.accounts(auth.user.id), 15, async () => {
+      const accounts = await listExchangeAccounts(auth.user.id);
+      return { accounts: accounts.map(toPublicAccount) };
+    });
+    return Response.json(payload, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not read accounts";
     return Response.json({ error: message }, { status: 500 });
@@ -50,6 +52,7 @@ export async function POST(request: Request) {
     if (!input) return Response.json({ error: "Invalid account" }, { status: 400 });
     const created = await createExchangeAccount(auth.user.id, input);
     const connected = await connectExchangeAccount(created);
+    await cacheDel(cacheKeys.accounts(auth.user.id));
     return Response.json({ account: toPublicAccount(connected) }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the account";

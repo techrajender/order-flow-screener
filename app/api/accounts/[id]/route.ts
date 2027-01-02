@@ -1,4 +1,6 @@
 import { requireApiUser } from "@/lib/auth/dal";
+import { cacheDel } from "@/lib/cache/cached";
+import { cacheKeys } from "@/lib/cache/keys";
 import {
   deleteExchangeAccount,
   getExchangeAccount,
@@ -39,6 +41,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     if (!input.baseUrl) input.baseUrl = current.baseUrl;
     const updated = await updateExchangeAccount(auth.user.id, id, input);
     const connected = await connectExchangeAccount(updated);
+    await cacheDel(cacheKeys.accounts(auth.user.id));
     return Response.json({ account: toPublicAccount(connected) }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update the account";
@@ -54,6 +57,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     const current = await getExchangeAccount(auth.user.id, id);
     if (!current) return Response.json({ error: "Account not found" }, { status: 404 });
     await deleteExchangeAccount(auth.user.id, id);
+    await cacheDel(cacheKeys.accounts(auth.user.id));
     return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not delete the account";

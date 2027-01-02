@@ -1,4 +1,6 @@
 import { requireApiUser } from "@/lib/auth/dal";
+import { cacheDel } from "@/lib/cache/cached";
+import { cacheKeys } from "@/lib/cache/keys";
 import { clearActiveExchangeAccounts, listExchangeAccounts, toPublicAccount } from "@/lib/db/exchangeAccountsDb";
 
 export async function POST() {
@@ -6,6 +8,7 @@ export async function POST() {
   if ("response" in auth) return auth.response;
   try {
     await clearActiveExchangeAccounts(auth.user.id);
+    await cacheDel(cacheKeys.accounts(auth.user.id));
     const accounts = await listExchangeAccounts(auth.user.id);
     return Response.json(
       { accounts: accounts.map(toPublicAccount), paper: true },

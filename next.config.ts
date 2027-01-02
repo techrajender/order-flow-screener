@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
-  serverExternalPackages: ["pg"],
+  serverExternalPackages: ["pg", "ioredis"],
   turbopack: {
     // Siebly exchange SDKs import Node's `https` for their REST client and
     // `crypto` for signing private requests; neither runs for public data.

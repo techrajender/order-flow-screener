@@ -745,6 +745,38 @@ npm run lint
 The `Dockerfile` builds a production image and runs `next start` as the
 unprivileged `node` user on port 3000. Application config is unchanged.
 
+`docker-compose.yml` runs Postgres 16 and Redis 7 for a shared database and
+cache. Start those two services for local `npm run dev`:
+
+```bash
+docker compose up -d postgres redis
+```
+
+Copy the Compose values into `.env`. Host port `5433` is used so this
+Postgres does not collide with a local server already on `5432`:
+
+```bash
+ORDERS_DB=postgres
+DATABASE_URL=postgres://rapox:rapox@localhost:5433/rapox
+REDIS_URL=redis://localhost:6379
+```
+
+The default local passwords are for development only. Change
+`POSTGRES_PASSWORD` and `AUTH_ADMIN_PASSWORD` before any shared deploy.
+Without `REDIS_URL`, the app still runs and reads Postgres or SQLite
+directly.
+
+To run the full stack, including the Next.js container:
+
+```bash
+docker compose --profile app up --build
+```
+
+The app container uses Postgres, Redis, and `GET /api/health`. Redis caches
+session lookups, user preferences, account and exchange lists, watchlist
+tickers, and the public KuCoin / HTX / Kraken relays. Order placement and
+the order ledger stay uncached.
+
 `NEXT_PUBLIC_FINNHUB_API_KEY` and `NEXT_PUBLIC_SITE_URL` are inlined when the
 image is built. Changing them later requires a new build. Restarting the
 container does not change them. Leave the Finnhub key empty to run crypto
@@ -868,6 +900,8 @@ scripts/
   fetch-stock-logos.mjs        Bundles a logo per listed stock
 
 app/api/
+  health/route.ts          Database and Redis health
+  market/tickers/route.ts  Cached Binance 24h tickers for the watchlist
   kucoin/route.ts          Relays KuCoin's public WS token and contract details
   htx/route.ts             Relays HTX contract size, open interest and funding
 

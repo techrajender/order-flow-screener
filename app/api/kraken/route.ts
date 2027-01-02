@@ -5,6 +5,8 @@
 
 import type { NextRequest } from "next/server";
 import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { cacheKeys } from "@/lib/cache/keys";
+import { cachedRelay } from "@/lib/cache/relay";
 
 const SYMBOL = /^PF_[A-Z0-9]{2,20}$/;
 
@@ -20,13 +22,5 @@ export async function GET(request: NextRequest) {
   const url = new URL("https://futures.kraken.com/derivatives/api/v3/history");
   url.searchParams.set("symbol", symbol);
   if (lastTime) url.searchParams.set("lastTime", lastTime);
-  try {
-    const upstream = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8_000) });
-    return new Response(await upstream.text(), {
-      status: upstream.status,
-      headers: { "content-type": "application/json", "cache-control": "no-store" },
-    });
-  } catch {
-    return Response.json({ error: "Kraken is unreachable" }, { status: 502 });
-  }
+  return cachedRelay(cacheKeys.market("kraken", "history", `${symbol}:${lastTime ?? "latest"}`), 2, url.toString());
 }

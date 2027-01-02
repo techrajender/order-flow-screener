@@ -8,7 +8,12 @@ export function getPostgresPool(): Pool {
   const url = postgresUrl();
   if (!globalForPg.ordersPgPool || globalForPg.ordersPgUrl !== url) {
     void globalForPg.ordersPgPool?.end();
-    globalForPg.ordersPgPool = new Pool({ connectionString: url });
+    globalForPg.ordersPgPool = new Pool({
+      connectionString: url,
+      max: Math.max(2, Number(process.env.PG_POOL_MAX) || 10),
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
+    });
     globalForPg.ordersPgUrl = url;
   }
   return globalForPg.ordersPgPool;

@@ -9,12 +9,14 @@
 
 import type { NextRequest } from "next/server";
 import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { cacheKeys } from "@/lib/cache/keys";
+import { cachedRelay } from "@/lib/cache/relay";
 
 const BASE = "https://api.hbdm.com/linear-swap-api/v1";
-const OPS: Record<string, string> = {
-  contract: "swap_contract_info",
-  oi: "swap_open_interest",
-  funding: "swap_funding_rate",
+const OPS: Record<string, { path: string; ttl: number }> = {
+  contract: { path: "swap_contract_info", ttl: 60 },
+  oi: { path: "swap_open_interest", ttl: 5 },
+  funding: { path: "swap_funding_rate", ttl: 5 },
 };
 const CONTRACT = /^[A-Z0-9]{1,20}-USDT$/;
 const SPOT = /^[a-z0-9]{2,20}usdt$/;
@@ -28,26 +30,18 @@ export async function GET(request: NextRequest) {
     const market = searchParams.get("market");
     const contract = searchParams.get("contract") ?? "";
     const symbol = searchParams.get("symbol") ?? "";
-    const url = market === "futures" && CONTRACT.test(contract)
-      ? `https://api.hbdm.com/linear-swap-ex/market/history/trade?contract_code=${contract}&size=2000`
-      : market === "spot" && SPOT.test(symbol)
-        ? `https://api.huobi.pro/market/history/trade?symbol=${symbol}&size=2000`
-        : "";
+    const url =
+      market === "futures" && CONTRACT.test(contract)
+        ? `https://api.hbdm.com/linear-swap-ex/market/history/trade?contract_code=${contract}&size=2000`
+        : market === "spot" && SPOT.test(symbol)
+          ? `https://api.huobi.pro/market/history/trade?symbol=${symbol}&size=2000`
+          : "";
     if (!url) return Response.json({ error: "Unsupported request" }, { status: 400 });
-    try {
-      const upstream = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8_000) });
-      return new Response(await upstream.text(), { status: upstream.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-    } catch {
-      return Response.json({ error: "HTX is unreachable" }, { status: 502 });
-    }
+    const id = market === "futures" ? contract : symbol;
+    return cachedRelay(cacheKeys.market("htx", `trades-${market}`, id), 2, url);
   }
-  const path = OPS[op];
+  const spec = OPS[op];
   const contract = searchParams.get("contract") ?? "";
-  if (!path || !CONTRACT.test(contract)) return Response.json({ error: "Unsupported request" }, { status: 400 });
-  try {
-    const upstream = await fetch(`${BASE}/${path}?contract_code=${contract}`, { cache: "no-store", signal: AbortSignal.timeout(8_000) });
-    return new Response(await upstream.text(), { status: upstream.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-  } catch {
-    return Response.json({ error: "HTX is unreachable" }, { status: 502 });
-  }
+  if (!spec || !CONTRACT.test(contract)) return Response.json({ error: "Unsupported request" }, { status: 400 });
+  return cachedRelay(cacheKeys.market("htx", op, contract), spec.ttl, `${BASE}/${spec.path}?contract_code=${contract}`);
 }

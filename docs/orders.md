@@ -282,7 +282,11 @@ alert settings are stored the same way.
 - Default database: SQLite at `data/orders.sqlite`. Set `ORDERS_DB_PATH` to use
   another file.
 - Postgres: set `ORDERS_DB=postgres` and one of `DATABASE_URL`, `POSTGRES_URL`
-  or `ORDERS_DATABASE_URL`.
+  or `ORDERS_DATABASE_URL`. `docker compose up -d postgres redis` starts a
+  local Postgres 16 instance on host port 5433.
+- Redis: set `REDIS_URL` to cache sessions, preferences, account lists and
+  public market relays. If Redis is unset or down, the app reads the database
+  and upstream APIs directly.
 - Migrations run when the app first opens the database. You can also run
   `npm run db:migrate`.
 

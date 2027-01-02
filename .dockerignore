@@ -2,6 +2,7 @@
 # Public configuration is passed with --build-arg, not by copying env files.
 
 Dockerfile
+docker-compose.yml
 .dockerignore
 .git
 .github
