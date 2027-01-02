@@ -94,8 +94,14 @@ export function useAlerts() {
         sessionTrades: s.session.trades,
         averagePrint: s.session.trades ? s.session.volume / s.session.trades : 0,
         volumeZ,
-        stacked: candle ? { candleOpen: candle.openTime, runs: stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, imbOpt, s.tickSize) } : null,
-        divergence: cvdDivergence(bars, s.tickSize),
+        stacked: candle
+          ? {
+              candleOpen: candle.openTime,
+              runs: stackedRuns(candle, ind.imbalanceRatio, ind.stackedLevels, imbOpt, s.tickSize),
+              tickSize: s.tickSize,
+            }
+          : null,
+        divergence: cvdDivergence(bars, s.tickSize, settings.cvdWindowSec, settings.cvdMinTicks, settings.cvdMinShare),
         newTrades: newTrades(s),
         newLiquidations: newLiquidations(s),
         newMicro: (() => {

@@ -1,4 +1,4 @@
-import { AlertMonitor, DEFAULT_ALERT_SETTINGS, cvdDivergence, type AlertSettings, type AlertSnapshot } from "@/lib/engine/alerts";
+import { AlertMonitor, DEFAULT_ALERT_SETTINGS, cvdDivergence, sanitizeAlertSettings, type AlertSettings, type AlertSnapshot } from "@/lib/engine/alerts";
 import { createFlowBar } from "@/lib/engine/analytics";
 import type { FlowBar, NormalizedLiquidation, NormalizedTrade } from "@/lib/types/market";
 
@@ -43,6 +43,14 @@ describe("AlertMonitor", () => {
     expect(m.evaluate(snap({ price: 100, now: 1_002_000 }), allOn)).toHaveLength(0);
     // Below again after the cooldown: fires.
     expect(m.evaluate(snap({ price: 98, now: 1_040_000 }), allOn).map((e) => e.rule)).toEqual(["vwapCross"]);
+  });
+
+  it("honours a VWAP cross side filter", () => {
+    const m = new AlertMonitor();
+    const settings = { ...allOn, vwapCrossSide: "above" as const };
+    m.evaluate(snap({ price: 100 }), settings);
+    expect(m.evaluate(snap({ price: 98, now: 1_001_000 }), settings)).toHaveLength(0);
+    expect(m.evaluate(snap({ price: 100, now: 1_040_000 }), settings).map((e) => e.title)).toEqual(["Price crossed above VWAP"]);
   });
 
   it("does not fire crosses during warm-up or when the rule is off", () => {
@@ -117,5 +125,15 @@ describe("cvdDivergence", () => {
     expect(cvdDivergence(bars(0.1, -20), 0.1)).toBeNull(); // price moved < 2 ticks
     expect(cvdDivergence(bars(1, -1), 0.1)).toBeNull(); // CVD moved < 10% of volume
     expect(cvdDivergence(bars(1, -20).slice(0, 30), 0.1)).toBeNull();
+  });
+});
+
+describe("sanitizeAlertSettings", () => {
+  it("fills defaults and clamps custom numbers", () => {
+    const next = sanitizeAlertSettings({ volumeZThreshold: 99, vwapCrossSide: "above", stackedMinLevels: 1 });
+    expect(next.volumeZThreshold).toBe(20);
+    expect(next.vwapCrossSide).toBe("above");
+    expect(next.stackedMinLevels).toBe(2);
+    expect(next.blockPrintRatio).toBe(DEFAULT_ALERT_SETTINGS.blockPrintRatio);
   });
 });

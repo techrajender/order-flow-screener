@@ -26,7 +26,6 @@ import {
   isPendingStatus,
   type ChartOrder,
   type ClosedChartOrder,
-  type PriceAlert,
 } from "@/lib/engine/chartOrders";
 import { formatDuration, formatPriceValue, priceDecimals } from "@/lib/format";
 import { useNow } from "@/hooks/useNow";
@@ -42,7 +41,7 @@ import { PositionsPnlStat } from "@/components/positions/PositionsPnlStat";
 import { HistoryExport } from "@/components/positions/HistoryExport";
 import "./PositionsPanel.css";
 
-type BlotterTab = "positions" | "pending" | "history" | "alerts";
+type BlotterTab = "positions" | "pending" | "history";
 
 function contractSizeFor(symbol: string, marketType: MarketType) {
   return getContractSize(symbol, symbol.includes("/") ? "forex" : marketType);
@@ -83,7 +82,6 @@ export default function PositionsPanel({
 
   const orders = useChartOrderStore((s) => s.orders);
   const history = useChartOrderStore((s) => s.history);
-  const priceAlerts = useChartOrderStore((s) => s.priceAlerts);
   const selectedOrderId = useChartOrderStore((s) => s.selectedOrderId);
   const panelOpen = useChartOrderStore((s) => s.panelOpen);
   const selectOrder = useChartOrderStore((s) => s.selectOrder);
@@ -93,9 +91,6 @@ export default function PositionsPanel({
   const removeOrder = useChartOrderStore((s) => s.removeOrder);
   const clearHistory = useChartOrderStore((s) => s.clearHistory);
   const updatePlacedOrder = useChartOrderStore((s) => s.updatePlacedOrder);
-  const addPriceAlert = useChartOrderStore((s) => s.addPriceAlert);
-  const setPriceAlertEnabled = useChartOrderStore((s) => s.setPriceAlertEnabled);
-  const removePriceAlert = useChartOrderStore((s) => s.removePriceAlert);
   const positionsAboveStudies = useUIStore((s) => s.positionsAboveStudies);
   const setPositionsAboveStudies = useUIStore((s) => s.setPositionsAboveStudies);
   const maximized = useUIStore((s) => s.maximizedPanel === "Positions");
@@ -118,8 +113,6 @@ export default function PositionsPanel({
   };
   const [menuOpen, setMenuOpen] = useState(false);
   const [historyExportOpen, setHistoryExportOpen] = useState(false);
-  const [alertPrice, setAlertPrice] = useState("");
-  const [alertNote, setAlertNote] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -201,12 +194,10 @@ export default function PositionsPanel({
     }).catch(() => undefined);
   };
 
-  const watchingAlerts = priceAlerts.filter((alert) => !alert.triggeredAt).length;
   const tabs: { id: BlotterTab; label: string; count?: number }[] = [
     { id: "positions", label: "Open Positions", count: positions.length },
     { id: "pending", label: "Pending Orders", count: pending.length || undefined },
     { id: "history", label: "History" },
-    { id: "alerts", label: "Price Alerts", count: watchingAlerts || undefined },
   ];
 
   return (
@@ -221,7 +212,7 @@ export default function PositionsPanel({
             type="button"
             className="studies-bar"
             aria-expanded={false}
-            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, ${watchingAlerts} alerts, equity ${formatBlotterMoney(marks.equity)}, free margin ${formatBlotterMoney(marks.freeMargin)}, balance ${formatBlotterMoney(marks.balance)}, margin ${formatBlotterMoney(marks.margin)}, margin level ${formatMarginLevel(marks.marginLevel)}, R:R ${openRisk.rr !== null ? `1 : ${openRisk.rr.toFixed(2)}` : "none"}, SL ${openRisk.slPnl === null ? "none" : formatBlotterPnl(openRisk.slPnl)}, Target ${openRisk.tpPnl === null ? "none" : formatBlotterPnl(openRisk.tpPnl)}, P/L ${formatBlotterPnl(marks.totalPnl)}`}
+            aria-label={`Show positions. ${positions.length} open, ${pending.length} pending, ${history.length} history, equity ${formatBlotterMoney(marks.equity)}, free margin ${formatBlotterMoney(marks.freeMargin)}, balance ${formatBlotterMoney(marks.balance)}, margin ${formatBlotterMoney(marks.margin)}, margin level ${formatMarginLevel(marks.marginLevel)}, R:R ${openRisk.rr !== null ? `1 : ${openRisk.rr.toFixed(2)}` : "none"}, SL ${openRisk.slPnl === null ? "none" : formatBlotterPnl(openRisk.slPnl)}, Target ${openRisk.tpPnl === null ? "none" : formatBlotterPnl(openRisk.tpPnl)}, P/L ${formatBlotterPnl(marks.totalPnl)}`}
             onClick={() => setCollapsed(false)}
           >
             <strong>Positions</strong>
@@ -241,14 +232,6 @@ export default function PositionsPanel({
                 <PositionsBarChip label="Pending" value={String(pending.length)} tone="pending" />
               )}
               <PositionsBarChip label="History" value={String(history.length)} icon={<Icon.History />} tone="history" />
-              {watchingAlerts > 0 && (
-                <PositionsBarChip
-                  label={watchingAlerts === 1 ? "Alert" : "Alerts"}
-                  value={String(watchingAlerts)}
-                  icon={<Icon.Bell />}
-                  tone="alert"
-                />
-              )}
             </span>
             <OpenPositionRiskStats risk={openRisk} variant="bar" />
             <PositionsPnlStat value={marks.totalPnl} variant="bar" />
@@ -352,7 +335,7 @@ export default function PositionsPanel({
           <button
             type="button"
             className={`positions-icon-btn ${refreshing ? "is-spinning" : ""}`}
-            aria-label="Refresh orders, pending, history, and alerts"
+            aria-label="Refresh orders, pending, and history"
             disabled={refreshing}
             onClick={() => {
               void refreshBlotter();
@@ -472,28 +455,6 @@ export default function PositionsPanel({
               decimals={decimals}
               exportOpen={historyExportOpen}
               onExportOpen={setHistoryExportOpen}
-            />
-          )}
-          {tab === "alerts" && (
-            <AlertsTable
-              symbol={symbol}
-              lastPrice={lastPrice}
-              decimals={decimals}
-              priceAlerts={priceAlerts}
-              alertPrice={alertPrice}
-              onAlertPrice={setAlertPrice}
-              alertNote={alertNote}
-              onAlertNote={setAlertNote}
-              onAdd={() => {
-                const price = Number(alertPrice);
-                if (price > 0) {
-                  addPriceAlert(symbol, price, alertNote, lastPrice > 0 && price < lastPrice ? "below" : "above");
-                  setAlertPrice("");
-                  setAlertNote("");
-                }
-              }}
-              onToggle={setPriceAlertEnabled}
-              onRemove={removePriceAlert}
             />
           )}
       </div>
@@ -1228,130 +1189,6 @@ function HistoryTable({
         </tbody>
       </table>
       <LazyRows limit={limit} total={rows.length} onLimit={setLimit} />
-    </div>
-  );
-}
-
-function AlertsTable({
-  symbol,
-  lastPrice,
-  decimals,
-  priceAlerts,
-  alertPrice,
-  alertNote,
-  onAlertPrice,
-  onAlertNote,
-  onAdd,
-  onToggle,
-  onRemove,
-}: {
-  symbol: string;
-  lastPrice: number;
-  decimals: number;
-  priceAlerts: PriceAlert[];
-  alertPrice: string;
-  alertNote: string;
-  onAlertPrice: (value: string) => void;
-  onAlertNote: (value: string) => void;
-  onAdd: () => void;
-  onToggle: (id: string, enabled: boolean) => void;
-  onRemove: (id: string) => void;
-}) {
-  const [limit, setLimit] = useState(PAGE_SIZE);
-  const direction = lastPrice > 0 && Number(alertPrice) > 0 && Number(alertPrice) < lastPrice ? "below" : "above";
-  return (
-    <div className="positions-alerts">
-      <form
-        className="positions-alert-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onAdd();
-        }}
-      >
-        <span className="positions-symbol">
-          <AssetLogo symbol={symbol} size={16} />
-          {displaySymbol(symbol)}
-        </span>
-        <input
-          id="positions-alert-price"
-          aria-label="Alert price"
-          type="number"
-          step="any"
-          value={alertPrice}
-          placeholder={lastPrice > 0 ? formatPriceValue(lastPrice, decimals) : "Price"}
-          onChange={(event) => onAlertPrice(event.target.value)}
-        />
-        <input
-          aria-label="Alert note"
-          value={alertNote}
-          placeholder="Note (optional)"
-          onChange={(event) => onAlertNote(event.target.value)}
-        />
-        <span className="positions-alert-hint">Alerts when price goes {direction}</span>
-        <button type="submit">Add alert</button>
-      </form>
-      <div className="positions-table-wrap">
-        <table className="positions-table">
-          <thead>
-            <tr>
-              <th>Symbol</th>
-              <th>Alert</th>
-              <th>Price now</th>
-              <th>Status</th>
-              <th>Note</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {priceAlerts.length === 0 && (
-              <tr>
-                <td colSpan={6} className="positions-empty">
-                  No price alerts
-                </td>
-              </tr>
-            )}
-            {priceAlerts.slice(0, limit).map((alert) => {
-              const side = alert.direction ?? "above";
-              return (
-                <tr key={alert.id}>
-                  <td>
-                    <span className="positions-symbol">
-                      <AssetLogo symbol={alert.symbol} size={16} />
-                      {displaySymbol(alert.symbol)}
-                    </span>
-                  </td>
-                  <td className={side === "above" ? "is-buy" : "is-sell"}>
-                    {side === "above" ? "Above" : "Below"} {formatPriceValue(alert.price, decimals)}
-                  </td>
-                  <td>{alert.symbol === symbol && lastPrice > 0 ? formatPriceValue(lastPrice, decimals) : "—"}</td>
-                  <td className={alert.triggeredAt ? "is-warn" : ""}>
-                    {alert.triggeredAt ? `Triggered ${formatTradeTime(alert.triggeredAt)}` : alert.enabled === false ? "Paused" : "Watching"}
-                  </td>
-                  <td>{alert.note || "—"}</td>
-                  <td>
-                    <span className="positions-row-actions">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={alert.enabled !== false}
-                        aria-label="Toggle price alert"
-                        className={`positions-switch ${alert.enabled === false ? "" : "is-on"}`}
-                        onClick={() => onToggle(alert.id, alert.enabled === false)}
-                      >
-                        <span />
-                      </button>
-                      <button type="button" className="positions-icon-btn" aria-label="Remove price alert" onClick={() => onRemove(alert.id)}>
-                        <Icon.Close />
-                      </button>
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <LazyRows limit={limit} total={priceAlerts.length} onLimit={setLimit} />
-      </div>
     </div>
   );
 }

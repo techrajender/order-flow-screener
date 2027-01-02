@@ -661,22 +661,6 @@
   cursor: default;
 }
 
-.positions-alerts {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.positions-alert-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-muted);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 .positions-inline-edit {
   display: inline-flex;
   align-items: center;
@@ -699,8 +683,7 @@
   white-space: normal;
 }
 
-.positions-inline,
-.positions-alert-form input {
+.positions-inline {
   width: 108px;
   height: 24px;
   padding: 0 6px;
@@ -748,11 +731,6 @@
 .positions-tick:hover,
 .positions-cross:hover {
   background: var(--glass-fill-hover);
-}
-
-.positions-alert-form input[aria-label="Alert note"] {
-  width: min(280px, 36vw);
-  font-family: var(--font-ui);
 }
 
 .positions-cell-btn {
@@ -842,56 +820,6 @@
 
 .positions-hit.is-manual {
   color: var(--text-primary);
-}
-
-.positions-alert-hint {
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.positions-switch {
-  position: relative;
-  width: 28px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: var(--bg-active);
-  cursor: pointer;
-}
-
-.positions-switch span {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  transition: transform 0.15s, background 0.15s;
-}
-
-.positions-switch.is-on {
-  background: color-mix(in srgb, #4c8dff, transparent 55%);
-}
-
-.positions-switch.is-on span {
-  transform: translateX(12px);
-  background: #4c8dff;
-}
-
-.positions-table .is-warn {
-  color: var(--warn);
-}
-
-.positions-alert-form button {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--radius-sm);
-  background: var(--glass-fill);
-  color: var(--text-primary);
-  cursor: pointer;
 }
 
 @media (max-width: 900px) {

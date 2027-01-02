@@ -17,16 +17,28 @@ export type AlertRuleId =
   | "cvdDivergence"
   | "liquidation"
   | "absorption"
-  | "iceberg";
+  | "iceberg"
+  | "priceLevel";
+
+export type CrossSide = "both" | "above" | "below";
+export type ValueAreaSide = "both" | "vah" | "val";
 
 export interface AlertSettings {
-  rules: Record<AlertRuleId, boolean>;
+  rules: Record<Exclude<AlertRuleId, "priceLevel">, boolean>;
   volumeZThreshold: number; // σ
   blockPrintRatio: number; // × session average print
   liquidationNotional: number; // quote units
   cooldownSec: number; // per rule (and per level for crosses)
   sound: boolean;
   notifications: boolean;
+  vwapCrossSide: CrossSide;
+  valueAreaSide: ValueAreaSide;
+  stackedMinLevels: number;
+  cvdWindowSec: number;
+  cvdMinTicks: number;
+  cvdMinShare: number;
+  absorptionMinRatio: number;
+  icebergMinRatio: number;
 }
 
 export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
@@ -47,7 +59,49 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   cooldownSec: 30,
   sound: true,
   notifications: false,
+  vwapCrossSide: "both",
+  valueAreaSide: "both",
+  stackedMinLevels: 2,
+  cvdWindowSec: 60,
+  cvdMinTicks: 2,
+  cvdMinShare: 0.1,
+  absorptionMinRatio: 1,
+  icebergMinRatio: 1.5,
 };
+
+function asFinite(value: unknown, fallback: number, min: number, max: number): number {
+  const next = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(next)) return fallback;
+  return Math.min(max, Math.max(min, next));
+}
+
+function asChoice<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
+}
+
+/** Fill missing alert settings from defaults and clamp custom numbers. */
+export function sanitizeAlertSettings(saved: unknown): AlertSettings {
+  const raw = saved && typeof saved === "object" ? (saved as Partial<AlertSettings> & { rules?: Partial<AlertSettings["rules"]> }) : {};
+  return {
+    ...DEFAULT_ALERT_SETTINGS,
+    ...raw,
+    rules: { ...DEFAULT_ALERT_SETTINGS.rules, ...(raw.rules ?? {}) },
+    volumeZThreshold: asFinite(raw.volumeZThreshold, DEFAULT_ALERT_SETTINGS.volumeZThreshold, 0.5, 20),
+    blockPrintRatio: asFinite(raw.blockPrintRatio, DEFAULT_ALERT_SETTINGS.blockPrintRatio, 2, 500),
+    liquidationNotional: asFinite(raw.liquidationNotional, DEFAULT_ALERT_SETTINGS.liquidationNotional, 1_000, 1_000_000_000),
+    cooldownSec: asFinite(raw.cooldownSec, DEFAULT_ALERT_SETTINGS.cooldownSec, 1, 3600),
+    sound: raw.sound !== false,
+    notifications: raw.notifications === true,
+    vwapCrossSide: asChoice(raw.vwapCrossSide, ["both", "above", "below"], "both"),
+    valueAreaSide: asChoice(raw.valueAreaSide, ["both", "vah", "val"], "both"),
+    stackedMinLevels: Math.round(asFinite(raw.stackedMinLevels, DEFAULT_ALERT_SETTINGS.stackedMinLevels, 2, 12)),
+    cvdWindowSec: Math.round(asFinite(raw.cvdWindowSec, DEFAULT_ALERT_SETTINGS.cvdWindowSec, 15, 300)),
+    cvdMinTicks: Math.round(asFinite(raw.cvdMinTicks, DEFAULT_ALERT_SETTINGS.cvdMinTicks, 1, 50)),
+    cvdMinShare: asFinite(raw.cvdMinShare, DEFAULT_ALERT_SETTINGS.cvdMinShare, 0.01, 1),
+    absorptionMinRatio: asFinite(raw.absorptionMinRatio, DEFAULT_ALERT_SETTINGS.absorptionMinRatio, 0.2, 20),
+    icebergMinRatio: asFinite(raw.icebergMinRatio, DEFAULT_ALERT_SETTINGS.icebergMinRatio, 0.5, 20),
+  };
+}
 
 export type AlertTone = "buy" | "sell" | "warn" | "neutral";
 
@@ -76,6 +130,7 @@ export const ALERT_RULE_LABEL: Record<AlertRuleId, string> = {
   liquidation: "Liquidation",
   absorption: "Absorption",
   iceberg: "Iceberg",
+  priceLevel: "Price",
 };
 
 export interface StackedRun {
@@ -95,7 +150,7 @@ export interface AlertSnapshot {
   /** z-score of the latest completed volume bar, and that bar's open time. */
   volumeZ: { z: number; time: number } | null;
   /** Stacked-imbalance runs in the live candle. */
-  stacked: { candleOpen: number; runs: StackedRun[] } | null;
+  stacked: { candleOpen: number; runs: StackedRun[]; tickSize?: number } | null;
   divergence: "bullish" | "bearish" | null;
   newTrades: NormalizedTrade[];
   newLiquidations: NormalizedLiquidation[];
@@ -137,13 +192,22 @@ export class AlertMonitor {
 
     // ── Level crosses (state is tracked even while a rule is off) ──
     const warm = s.sessionTrades >= ALERT_WARMUP_TRADES;
-    const cross = (key: string, level: number | null, name: string, enabled: boolean, rule: AlertRuleId) => {
+    const cross = (
+      key: string,
+      level: number | null,
+      name: string,
+      enabled: boolean,
+      rule: AlertRuleId,
+      want: CrossSide
+    ) => {
       if (s.price === null || level === null || !Number.isFinite(level)) return;
       const side = Math.sign(s.price - level);
       if (side === 0) return; // touching the level keeps the previous side
       const previous = this.sides.get(key);
       this.sides.set(key, side);
       if (!enabled || !warm || previous === undefined || previous === side) return;
+      if (want === "above" && side < 0) return;
+      if (want === "below" && side > 0) return;
       fire(key, cooldown, {
         rule,
         title: `Price crossed ${side > 0 ? "above" : "below"} ${name}`,
@@ -153,9 +217,9 @@ export class AlertMonitor {
         tone: side > 0 ? "buy" : "sell",
       });
     };
-    cross("vwap", s.vwap, "VWAP", rules.vwapCross, "vwapCross");
-    cross("vah", s.vah, "VAH", rules.valueAreaCross, "valueAreaCross");
-    cross("val", s.val, "VAL", rules.valueAreaCross, "valueAreaCross");
+    cross("vwap", s.vwap, "VWAP", rules.vwapCross, "vwapCross", settings.vwapCrossSide);
+    cross("vah", s.vah, "VAH", rules.valueAreaCross && settings.valueAreaSide !== "val", "valueAreaCross", "both");
+    cross("val", s.val, "VAL", rules.valueAreaCross && settings.valueAreaSide !== "vah", "valueAreaCross", "both");
 
     // ── Volume z-score: once per completed bar ──
     if (s.volumeZ && s.volumeZ.time > this.lastZBar) {
@@ -183,7 +247,9 @@ export class AlertMonitor {
           continue;
         }
         seen.push({ ...run });
-        if (rules.stackedImbalance) {
+        const tick = s.stacked.tickSize && s.stacked.tickSize > 0 ? s.stacked.tickSize : 0;
+        const levels = tick > 0 ? Math.round(Math.abs(run.end - run.start) / tick) + 1 : settings.stackedMinLevels;
+        if (rules.stackedImbalance && levels >= settings.stackedMinLevels) {
           fire(`stack:${s.stacked.candleOpen}:${run.dir}:${run.start}`, 0, {
             rule: "stackedImbalance",
             title: `Stacked ${run.dir} imbalance`,
@@ -253,6 +319,8 @@ export class AlertMonitor {
     for (const ev of s.newMicro) {
       const rule: AlertRuleId = ev.kind;
       if (!rules[rule]) continue;
+      if (ev.kind === "absorption" && ev.ratio < settings.absorptionMinRatio) continue;
+      if (ev.kind === "iceberg" && ev.ratio < settings.icebergMinRatio) continue;
       const held = ev.side === "bid" ? "bid" : "offer";
       fire(`${rule}:${ev.side}:${ev.price}`, cooldown, {
         rule,

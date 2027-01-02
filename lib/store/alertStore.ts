@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import { DEFAULT_ALERT_SETTINGS, type AlertEvent, type AlertSettings } from "@/lib/engine/alerts";
+import { DEFAULT_ALERT_SETTINGS, sanitizeAlertSettings, type AlertEvent, type AlertSettings } from "@/lib/engine/alerts";
+import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
 // Alert rules and delivery preferences persist per signed-in user.
 // The alert log is kept for this page view only.
@@ -64,11 +65,7 @@ export const useAlertStore = create<AlertStore>()(
         const saved = ((persisted ?? {}) as Partial<AlertStore>).settings;
         return {
           ...current,
-          settings: {
-            ...DEFAULT_ALERT_SETTINGS,
-            ...(saved ?? {}),
-            rules: { ...DEFAULT_ALERT_SETTINGS.rules, ...(saved?.rules ?? {}) },
-          },
+          settings: sanitizeAlertSettings(saved),
         };
       },
     }
@@ -92,10 +89,13 @@ export function resetAlertPreferences(): void {
 /** True when alerts should keep the feed running while the tab is hidden. */
 export function alertsNeedBackground(): boolean {
   const { settings } = useAlertStore.getState();
+  const watchingPrice = useChartOrderStore
+    .getState()
+    .priceAlerts.some((alert) => alert.enabled !== false && !alert.triggeredAt);
   return (
     settings.notifications &&
     typeof Notification !== "undefined" &&
     Notification.permission === "granted" &&
-    Object.values(settings.rules).some(Boolean)
+    (Object.values(settings.rules).some(Boolean) || watchingPrice)
   );
 }

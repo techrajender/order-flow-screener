@@ -442,22 +442,27 @@ always time.
 
 ### Alerts
 
-The **Alerts** menu (bell) has three tabs — Rules, Delivery, and Recent. Rules turns alerts on per browser:
+The **Alerts** menu (bell) has four tabs — Rules, Price, Delivery, and Recent. Rules turns alerts on per browser. Each enabled rule shows its own custom controls: presets plus a number field where the value is numeric.
 
 | Rule | Fires when |
 | --- | --- |
-| VWAP cross | Price moves to the other side of the session VWAP |
-| Value area edge | Price crosses VAH or VAL |
-| Volume spike | A completed 5-second bar's volume z-score reaches 2σ / 3σ / 4σ |
-| Stacked imbalance | A new stack appears in the live candle (Indicators ratio and size) |
-| Block print | A print reaches 10× – 100× the session average |
-| CVD divergence | The 1-minute CVD and price change disagree in sign (both moves material) |
-| Large liquidation | A forced close of at least $100K / $250K / $1M (perpetuals) |
-| Absorption | An absorption marker is confirmed (see below) |
-| Iceberg | An iceberg marker is confirmed (see below) |
+| VWAP cross | Price moves to the other side of the session VWAP; Both / Above / Below |
+| Value area edge | Price crosses VAH or VAL; Both / VAH / VAL |
+| Volume spike | A completed 5-second bar's volume z-score reaches the chosen threshold |
+| Stacked imbalance | A new stack appears in the live candle at or above the minimum level count |
+| Block print | A print reaches the chosen multiple of the session average |
+| CVD divergence | The CVD window and price change disagree in sign; window, min ticks and CVD share are configurable |
+| Large liquidation | A forced close of at least the chosen notional (perpetuals) |
+| Absorption | An absorption marker is confirmed at or above the chosen ratio |
+| Iceberg | An iceberg marker is confirmed at or above the chosen ratio |
+
+**Price** holds symbol price alerts: enter a price, choose Auto / Above / Below,
+add an optional note, then pause or remove a level. Up to 40 alerts are kept.
+An alert is checked while its symbol is on screen and appears in the same toast
+and log as the other rules.
 
 Crossing rules wait for 50 session trades and repeat at most once per cooldown
-(10 s – 5 min). Alerts appear as toasts and in the menu's log, with an optional
+(custom seconds, with 10 s – 5 min presets). Alerts appear as toasts and in the menu's log, with an optional
 chime (Web Audio) and optional browser notifications when the terminal is not
 the focused window. With notifications on, the feed keeps running in a hidden
 tab instead of pausing.

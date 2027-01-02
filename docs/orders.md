@@ -203,13 +203,12 @@ studies.
   green at 100% or higher. Figures that do not fit are left off, starting from
   the right.
 - Right: Open and History counts. Pending appears only when there is at least
-  one pending order. Alerts appears only when at least one alert is still
-  watching. P/L is the open P/L, in green or red.
+  one pending order. P/L is the open P/L, in green or red.
 
 Click the bar to open the panel again.
 
 The refresh button saves the current orders, then reloads open orders, pending
-orders, history and alerts from the database.
+orders and history from the database.
 
 Each list shows 20 rows first and loads 20 more when you scroll near the
 bottom. The footer under a list shows how many rows are loaded. History day
@@ -265,13 +264,8 @@ Today, Yesterday, Last 3 days, Last 5 days, Last week and Last month. Custom
 file type and trade count. The file includes every matching closed trade whose
 close time falls on those local dates, oldest first.
 
-### Price Alerts
-
-Enter a price and an optional note, then **Add alert**. The alert fires when
-the last price crosses that level from the side you set: above if the price is
-above the market, below if it is under the market. You can pause, resume or
-remove an alert. Up to 40 alerts are kept. An alert is checked only while its
-symbol is on screen.
+Price alerts live in the **Alerts** menu, **Price** tab. They are not shown in
+this panel.
 
 ## Saving
 
