@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import {
   deleteExchangeAccount,
   getExchangeAccount,
@@ -27,6 +28,8 @@ function parseInput(body: unknown): ExchangeAccountInput | null {
 }
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const { id } = await context.params;
     const current = await getExchangeAccount(id);
@@ -44,6 +47,8 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const { id } = await context.params;
     await deleteExchangeAccount(id);

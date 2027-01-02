@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { closeExchangeOrder } from "@/lib/exchange/trade";
 import { ExchangeRequestError } from "@/lib/exchange/errors";
 
@@ -6,6 +7,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function POST(request: Request) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const body = await request.json();
     if (!isRecord(body) || typeof body.localOrderId !== "string") {

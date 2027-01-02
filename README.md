@@ -689,6 +689,11 @@ Never commit `.env.local`, API keys, or other credentials. The key is exposed
 to the browser because the Finnhub stream is opened from the client. Use a
 restricted development key and follow Finnhub's account and usage policies.
 
+The first database open creates a default super admin when the users table is
+empty. Local defaults are `admin` / `rapox-admin`. Override them with
+`AUTH_ADMIN_USER` and `AUTH_ADMIN_PASSWORD` before the first run. The terminal
+requires that login, and Logout in the header ends the session.
+
 More Forex-specific details are available in
 [docs/forex_setup.md](./docs/forex_setup.md).
 

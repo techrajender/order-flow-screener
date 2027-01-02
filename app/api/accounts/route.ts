@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import {
   createExchangeAccount,
   listExchangeAccounts,
@@ -27,6 +28,8 @@ function parseInput(body: unknown): ExchangeAccountInput | null {
 }
 
 export async function GET() {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const accounts = await listExchangeAccounts();
     return Response.json(
@@ -40,6 +43,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const input = parseInput(await request.json());
     if (!input) return Response.json({ error: "Invalid account" }, { status: 400 });

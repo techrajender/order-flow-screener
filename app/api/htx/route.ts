@@ -8,6 +8,7 @@
 //   GET /api/htx?op=trades&market=spot&symbol=btcusdt       → recent prints
 
 import type { NextRequest } from "next/server";
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 
 const BASE = "https://api.hbdm.com/linear-swap-api/v1";
 const OPS: Record<string, string> = {
@@ -19,6 +20,8 @@ const CONTRACT = /^[A-Z0-9]{1,20}-USDT$/;
 const SPOT = /^[a-z0-9]{2,20}usdt$/;
 
 export async function GET(request: NextRequest) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   const { searchParams } = request.nextUrl;
   const op = searchParams.get("op") ?? "";
   if (op === "trades") {

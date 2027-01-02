@@ -5,6 +5,7 @@
 //   ORDERS_DB=sqlite npm run db:migrate
 //   ORDERS_DB=postgres DATABASE_URL=postgres://... npm run db:migrate
 
+import { randomBytes, scryptSync } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -52,6 +53,20 @@ function toPostgres(sql) {
   return sql.replace(/\?/g, () => `$${++index}`);
 }
 
+function hashPassword(password) {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 64);
+  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+}
+
+function adminUsername() {
+  return (process.env.AUTH_ADMIN_USER || "").trim() || "admin";
+}
+
+function adminPassword() {
+  return process.env.AUTH_ADMIN_PASSWORD || "rapox-admin";
+}
+
 async function migrateSqlite() {
   const dbPath = process.env.ORDERS_DB_PATH || path.join(root, "data", "orders.sqlite");
   const migrationsDir = path.join(root, "lib", "db", "migrations", "sqlite");
@@ -84,8 +99,23 @@ async function migrateSqlite() {
     }
   }
   const all = db.prepare("SELECT id FROM schema_migrations ORDER BY id").all().map((row) => row.id);
+  const users = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
+  let seeded = false;
+  if (users) {
+    const count = Number(db.prepare("SELECT COUNT(*) AS count FROM users").get()?.count ?? 0);
+    if (count === 0) {
+      db.prepare("INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)").run(
+        `usr_${randomBytes(8).toString("hex")}`,
+        adminUsername(),
+        hashPassword(adminPassword()),
+        "superadmin",
+        Date.now()
+      );
+      seeded = true;
+    }
+  }
   db.close();
-  return { ran, all, target: dbPath };
+  return { ran, all, target: dbPath, seeded };
 }
 
 async function migratePostgres() {
@@ -120,7 +150,19 @@ async function migratePostgres() {
       }
     }
     const all = (await client.query("SELECT id FROM schema_migrations ORDER BY id")).rows.map((row) => row.id);
-    return { ran, all, target: "postgres" };
+    const users = await client.query("SELECT to_regclass('public.users') AS name");
+    let seeded = false;
+    if (users.rows[0]?.name) {
+      const count = Number((await client.query("SELECT COUNT(*) AS count FROM users")).rows[0]?.count ?? 0);
+      if (count === 0) {
+        await client.query(
+          toPostgres("INSERT INTO users (id, username, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)"),
+          [`usr_${randomBytes(8).toString("hex")}`, adminUsername(), hashPassword(adminPassword()), "superadmin", Date.now()]
+        );
+        seeded = true;
+      }
+    }
+    return { ran, all, target: "postgres", seeded };
   } finally {
     client.release();
     await pool.end();
@@ -134,4 +176,7 @@ if (result.ran.length === 0) {
 } else {
   console.log(`Applied ${result.ran.length} migration(s) on ${active}: ${result.ran.join(", ")}`);
   console.log(`Orders database → ${result.target}`);
+}
+if (result.seeded) {
+  console.log(`Seeded default super admin "${adminUsername()}"`);
 }

@@ -11,6 +11,7 @@ import {
 import { ordersDbDriver } from "@/lib/db/driver";
 import { appliedMigrations, migrateOrdersDb, openOrdersClient } from "@/lib/db/migrate";
 import type { SqlClient } from "@/lib/db/sqlClient";
+import { ensureDefaultAdmin } from "@/lib/db/usersDb";
 
 export type { CancelledChartOrder, OrderLedgerSnapshot };
 
@@ -66,6 +67,7 @@ async function db(): Promise<SqlClient> {
     globalForDb.ordersSqlKey = key;
   }
   await migrateOrdersDb(globalForDb.ordersSql);
+  await ensureDefaultAdmin(globalForDb.ordersSql);
   return globalForDb.ordersSql;
 }
 

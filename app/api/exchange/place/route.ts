@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { linkExchangeOrder } from "@/lib/db/exchangeAccountsDb";
 import { placeExchangeOrder, type PlaceExchangeOrderInput } from "@/lib/exchange/trade";
 import { ExchangeRequestError } from "@/lib/exchange/errors";
@@ -12,6 +13,8 @@ function num(value: unknown, fallback = 0): number {
 }
 
 export async function POST(request: Request) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const body = await request.json();
     if (!isRecord(body)) return Response.json({ error: "Invalid order" }, { status: 400 });

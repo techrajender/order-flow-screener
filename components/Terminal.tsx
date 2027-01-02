@@ -65,15 +65,15 @@ const STUDIES: { key: keyof PanelVisibility; label: string; Component: React.Com
   { key: "depthOfMarket", label: "Depth", Component: DepthOfMarket },
 ];
 
-export default function Terminal() {
+export default function Terminal({ username }: { username?: string }) {
   return (
     <MarketSessionProvider>
-      <SessionTerminal />
+      <SessionTerminal username={username} />
     </MarketSessionProvider>
   );
 }
 
-function SessionTerminal() {
+function SessionTerminal({ username }: { username?: string }) {
   useMarketData();
   useAlerts();
   useChartOrderDb();
@@ -258,7 +258,7 @@ function SessionTerminal() {
       <GlobalTooltip />
       <HoverHint />
       <BugReportDialog />
-      <TopBar />
+      <TopBar username={username} />
       <ReplayBar />
       <MarketStatsBar />
 

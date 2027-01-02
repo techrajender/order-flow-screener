@@ -7,6 +7,7 @@
 //   GET  /api/kucoin?op=trades&market=spot|futures&symbol=… → recent prints
 
 import type { NextRequest } from "next/server";
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 
 const BULLET: Record<string, string> = {
   spot: "https://api.kucoin.com/api/v1/bullet-public",
@@ -26,6 +27,8 @@ async function relay(url: string, init?: RequestInit): Promise<Response> {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   const { searchParams } = request.nextUrl;
   const url = searchParams.get("op") === "bullet" ? BULLET[searchParams.get("market") ?? ""] : undefined;
   if (!url) return Response.json({ error: "Unsupported request" }, { status: 400 });
@@ -33,6 +36,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   const { searchParams } = request.nextUrl;
   const op = searchParams.get("op");
   const symbol = searchParams.get("symbol") ?? "";

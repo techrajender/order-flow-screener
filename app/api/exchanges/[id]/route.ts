@@ -1,6 +1,9 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { deleteExchange, getExchange } from "@/lib/db/exchangesDb";
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const { id } = await context.params;
     const current = await getExchange(id);

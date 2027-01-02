@@ -4,10 +4,13 @@
 //   GET /api/kraken?op=history&symbol=PF_XBTUSD&lastTime=ISO
 
 import type { NextRequest } from "next/server";
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 
 const SYMBOL = /^PF_[A-Z0-9]{2,20}$/;
 
 export async function GET(request: NextRequest) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   const { searchParams } = request.nextUrl;
   const symbol = searchParams.get("symbol") ?? "";
   if (searchParams.get("op") !== "history" || !SYMBOL.test(symbol)) {

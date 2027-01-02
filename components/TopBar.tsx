@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useFitDensity } from "@/hooks/useFitDensity";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { TIMEFRAME_OPTIONS, type PanelVisibility, type ToolProfile, type Venue, type VenueSelection } from "@/lib/types/market";
@@ -22,6 +23,7 @@ import { useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
 import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
 import LayoutMenu from "@/components/LayoutMenu";
+import ProfileDrawer from "@/components/ProfileDrawer";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import { isGridPanelId } from "@/lib/layout/gridPanels";
 
@@ -70,8 +72,9 @@ const PANEL_ITEMS: { key: keyof PanelVisibility; label: string; hint: string; gr
   { key: "timeSales", label: "Time & sales", hint: "Executed prints", group: "Sidebar" },
 ];
 
-export default function TopBar() {
+export default function TopBar({ username }: { username?: string }) {
   // 0: full labels · 1: icon-only tools · 2: compact Contribute · 3: two rows.
+  const [profileOpen, setProfileOpen] = useState(false);
   const { ref: topbarRef } = useFitDensity<HTMLElement>(3);
   const symbol = useSessionStore((s) => s.symbol);
   const venue = useSessionStore((s) => s.venue);
@@ -394,6 +397,22 @@ export default function TopBar() {
         <GitHubIcon size={15} />
         <span className="contribute-label">Contribute</span>
       </a>
+      {username ? (
+        <div className="topbar-group topbar-session">
+          <button
+            type="button"
+            className="topbar-avatar"
+            data-hint="Account settings"
+            aria-label="Account settings"
+            onClick={() => setProfileOpen(true)}
+          >
+            {username.slice(0, 1).toUpperCase()}
+          </button>
+        </div>
+      ) : null}
+      {username && profileOpen ? (
+        <ProfileDrawer open username={username} onClose={() => setProfileOpen(false)} />
+      ) : null}
       <span className="topbar-break" aria-hidden />
     </header>
   );

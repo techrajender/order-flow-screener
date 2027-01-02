@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { orderLedgerIsEmpty, readOrderLedger, writeOrderLedger } from "@/lib/db/ordersDb";
 import type {
   CancelledChartOrder,
@@ -43,6 +44,8 @@ function parseSnapshot(body: unknown): OrderLedgerSnapshot | null {
 }
 
 export async function GET() {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     return Response.json(
       { ...(await readOrderLedger()), empty: await orderLedgerIsEmpty() },
@@ -55,6 +58,8 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const snapshot = parseSnapshot(await request.json());
     if (!snapshot) return Response.json({ error: "Invalid order snapshot" }, { status: 400 });

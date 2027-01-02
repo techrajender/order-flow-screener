@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { createExchange, listExchanges } from "@/lib/db/exchangesDb";
 import { EXCHANGE_CATALOG } from "@/lib/exchange/providers";
 import type { ExchangeConnectionInput } from "@/lib/exchange/types";
@@ -16,6 +17,8 @@ function parseInput(body: unknown): ExchangeConnectionInput | null {
 }
 
 export async function GET() {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     return Response.json(
       { exchanges: await listExchanges(), catalog: EXCHANGE_CATALOG },
@@ -28,6 +31,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const input = parseInput(await request.json());
     if (!input) return Response.json({ error: "Invalid exchange" }, { status: 400 });

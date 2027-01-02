@@ -1,3 +1,4 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { linkExchangeOrder } from "@/lib/db/exchangeAccountsDb";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -5,6 +6,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function POST(request: Request) {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const body = await request.json();
     if (

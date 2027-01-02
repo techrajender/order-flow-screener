@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { collectOrderStatusEvents } from "@/lib/exchange/liveStatus";
 
 const POLL_MS = 2000;
@@ -28,6 +29,8 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 
 export async function GET(request: Request) {
   await connection();
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
 
   const stream = new ReadableStream({
     async start(controller) {

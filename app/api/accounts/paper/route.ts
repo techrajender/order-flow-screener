@@ -1,7 +1,10 @@
+import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
 import { getOrdersSql } from "@/lib/db/ordersDb";
 import { listExchangeAccounts, toPublicAccount } from "@/lib/db/exchangeAccountsDb";
 
 export async function POST() {
+  const denied = await unauthorizedIfAnonymous();
+  if (denied) return denied;
   try {
     const db = await getOrdersSql();
     await db.run("UPDATE exchange_accounts SET active = 0, updated_at = ?", [Date.now()]);
