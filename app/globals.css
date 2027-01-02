@@ -139,7 +139,7 @@ button, select, input { font: inherit; color: inherit; }
 .wordmark { display: inline-flex; align-items: center; }
 .wordmark-lockup {
   display: block;
-  height: var(--wordmark-size, 24px) !important;
+  height: var(--wordmark-size, 32px) !important;
   width: auto !important;
   max-width: none;
   flex: none;

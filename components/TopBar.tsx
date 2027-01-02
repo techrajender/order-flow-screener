@@ -248,7 +248,7 @@ export default function TopBar() {
   return (
     <header className="topbar" ref={topbarRef}>
       <Link className="brand" href="/" aria-label="rapoX home">
-        <Wordmark size={24} />
+        <Wordmark size={32} />
       </Link>
 
       <fieldset className="topbar-market" disabled={replaying} title={replaying ? "Exit the replay to change the market" : undefined}>
