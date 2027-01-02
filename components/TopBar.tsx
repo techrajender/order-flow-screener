@@ -24,7 +24,9 @@ import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
 import LayoutMenu from "@/components/LayoutMenu";
 import ProfileDrawer from "@/components/ProfileDrawer";
+import LockDuration from "@/components/LockDuration";
 import { useLayoutStore } from "@/lib/store/layoutStore";
+import { useTerminalLockStore } from "@/lib/store/terminalLockStore";
 import { isGridPanelId } from "@/lib/layout/gridPanels";
 
 const PROFILES: { value: ToolProfile; label: string; title: string }[] = [
@@ -75,6 +77,10 @@ const PANEL_ITEMS: { key: keyof PanelVisibility; label: string; hint: string; gr
 export default function TopBar({ username }: { username?: string }) {
   // 0: full labels · 1: icon-only tools · 2: compact Contribute · 3: two rows.
   const [profileOpen, setProfileOpen] = useState(false);
+  const [locking, setLocking] = useState(false);
+  const hasPin = useTerminalLockStore((s) => s.hasPin);
+  const lockedAt = useTerminalLockStore((s) => s.lockedAt);
+  const hydrateLock = useTerminalLockStore((s) => s.hydrate);
   const { ref: topbarRef } = useFitDensity<HTMLElement>(3);
   const symbol = useSessionStore((s) => s.symbol);
   const venue = useSessionStore((s) => s.venue);
@@ -399,6 +405,31 @@ export default function TopBar({ username }: { username?: string }) {
       </a>
       {username ? (
         <div className="topbar-group topbar-session">
+          <LockDuration />
+          {!lockedAt ? (
+            <button
+              type="button"
+              className="topbar-lock-btn"
+              data-hint={hasPin ? "Lock terminal" : "Set a PIN in account settings to enable lock"}
+              aria-label="Lock terminal"
+              aria-disabled={!hasPin}
+              disabled={!hasPin || locking}
+              onClick={async () => {
+                setLocking(true);
+                try {
+                  const response = await fetch("/api/auth/lock", { method: "POST" });
+                  const body = (await response.json()) as { hasPin?: boolean; lockedAt?: number | null; error?: string };
+                  if (!response.ok) return;
+                  hydrateLock({ hasPin: body.hasPin ?? true, lockedAt: body.lockedAt ?? Date.now() });
+                  setProfileOpen(false);
+                } finally {
+                  setLocking(false);
+                }
+              }}
+            >
+              <Icon.Lock />
+            </button>
+          ) : null}
           <button
             type="button"
             className="topbar-avatar"

@@ -1,22 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-/**
- * Wall-clock milliseconds, refreshed every `intervalMs` (for countdowns and
- * rolling windows). Returns 0 until mounted: reading the clock during render
- * would be frozen into the prerendered page.
- */
-export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0);
-    const id = setInterval(tick, intervalMs);
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
-  }, [intervalMs]);
-  return now;
+let cachedNow = 0;
+
+function subscribe(onStoreChange: () => void) {
+  cachedNow = Date.now();
+  const timer = window.setInterval(() => {
+    cachedNow = Date.now();
+    onStoreChange();
+  }, 1000);
+  onStoreChange();
+  return () => window.clearInterval(timer);
+}
+
+function getSnapshot() {
+  return cachedNow;
+}
+
+function getServerSnapshot() {
+  return 0;
+}
+
+/** Current time, updating once a second. Server snapshot is 0 to keep hydration stable. */
+export function useNow(enabled: boolean): number {
+  const now = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return enabled ? now : 0;
 }

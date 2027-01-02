@@ -26,6 +26,8 @@ import GridWorkspace from "@/components/GridWorkspace";
 import SurfacesView from "@/components/SurfacesView";
 import { applyTheme } from "@/lib/theme";
 import TopBar from "@/components/TopBar";
+import TerminalLockHost from "@/components/TerminalLockHost";
+import type { TerminalLockSnapshot } from "@/lib/store/terminalLockStore";
 import MarketStatsBar from "@/components/MarketStatsBar";
 import FootprintChart from "@/components/FootprintChart";
 import OrderBookPanel from "@/components/OrderBook";
@@ -65,15 +67,21 @@ const STUDIES: { key: keyof PanelVisibility; label: string; Component: React.Com
   { key: "depthOfMarket", label: "Depth", Component: DepthOfMarket },
 ];
 
-export default function Terminal({ username }: { username?: string }) {
+export default function Terminal({
+  username,
+  initialLock = { hasPin: false, lockedAt: null },
+}: {
+  username?: string;
+  initialLock?: TerminalLockSnapshot;
+}) {
   return (
     <MarketSessionProvider>
-      <SessionTerminal username={username} />
+      <SessionTerminal username={username} initialLock={initialLock} />
     </MarketSessionProvider>
   );
 }
 
-function SessionTerminal({ username }: { username?: string }) {
+function SessionTerminal({ username, initialLock }: { username?: string; initialLock: TerminalLockSnapshot }) {
   useMarketData();
   useAlerts();
   useChartOrderDb();
@@ -258,6 +266,7 @@ function SessionTerminal({ username }: { username?: string }) {
       <GlobalTooltip />
       <HoverHint />
       <BugReportDialog />
+      <TerminalLockHost initialLock={initialLock} />
       <TopBar username={username} />
       <ReplayBar />
       <MarketStatsBar />

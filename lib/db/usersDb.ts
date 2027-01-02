@@ -15,6 +15,11 @@ export interface AuthProfile extends AuthUser {
   createdAt: number;
 }
 
+export interface TerminalLockState {
+  hasPin: boolean;
+  lockedAt: number | null;
+}
+
 interface UserRow {
   id: string;
   username: string;
@@ -138,4 +143,49 @@ export async function findSessionUser(tokenHash: string, client?: SqlClient): Pr
 export async function deleteSession(tokenHash: string, client?: SqlClient): Promise<void> {
   const handle = await db(client);
   await handle.run("DELETE FROM sessions WHERE id = ?", [tokenHash]);
+}
+
+function asLockedAt(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const next = Number(value);
+  return Number.isFinite(next) && next > 0 ? next : null;
+}
+
+export async function findTerminalLock(userId: string, client?: SqlClient): Promise<TerminalLockState> {
+  const handle = await db(client);
+  const row = await handle.get<{ pin_hash: string | null; locked_at: number | string | null }>(
+    "SELECT pin_hash, locked_at FROM users WHERE id = ?",
+    [userId]
+  );
+  const hasPin = Boolean(row?.pin_hash);
+  return {
+    hasPin,
+    lockedAt: hasPin ? asLockedAt(row?.locked_at) : null,
+  };
+}
+
+export async function findUserPinHash(userId: string, client?: SqlClient): Promise<string | null> {
+  const handle = await db(client);
+  const row = await handle.get<{ pin_hash: string | null }>("SELECT pin_hash FROM users WHERE id = ?", [userId]);
+  return row?.pin_hash || null;
+}
+
+export async function setUserPinHash(userId: string, pinHash: string, client?: SqlClient): Promise<void> {
+  const handle = await db(client);
+  await handle.run("UPDATE users SET pin_hash = ? WHERE id = ?", [pinHash, userId]);
+}
+
+/** Start a lock, keeping the original timestamp if the terminal is already locked. */
+export async function lockTerminal(userId: string, lockedAt: number, client?: SqlClient): Promise<number> {
+  const handle = await db(client);
+  const current = await findTerminalLock(userId, handle);
+  if (!current.hasPin) throw new Error("Set a PIN in account settings first");
+  if (current.lockedAt) return current.lockedAt;
+  await handle.run("UPDATE users SET locked_at = ? WHERE id = ?", [lockedAt, userId]);
+  return lockedAt;
+}
+
+export async function unlockTerminal(userId: string, client?: SqlClient): Promise<void> {
+  const handle = await db(client);
+  await handle.run("UPDATE users SET locked_at = NULL WHERE id = ?", [userId]);
 }

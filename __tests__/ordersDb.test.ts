@@ -63,6 +63,7 @@ describe("sqlite order migrations and ledger", () => {
       "008_order_exchange_ids.sql",
       "009_order_status.sql",
       "010_users.sql",
+      "011_terminal_lock.sql",
     ]);
     expect(second).toEqual([]);
 
@@ -107,7 +108,7 @@ describe("sqlite order migrations and ledger", () => {
     expect(saved.orders[0]?.accountId).toBe("acct-live");
     expect(saved.orders[0]?.remoteOrderId).toBe("wx-1001");
     expect(saved.orders[0]?.status).toBe("open");
-    expect(saved.migrations).toHaveLength(10);
+    expect(saved.migrations).toHaveLength(11);
 
     const loaded = await readOrderLedger();
     expect(loaded.orders).toHaveLength(1);

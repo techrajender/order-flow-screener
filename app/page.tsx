@@ -1,10 +1,12 @@
 import { Suspense } from "react";
 import Terminal from "@/components/Terminal";
 import { requireUser } from "@/lib/auth/dal";
+import { findTerminalLock } from "@/lib/db/usersDb";
 
 async function AuthenticatedTerminal() {
   const user = await requireUser();
-  return <Terminal username={user.username} />;
+  const lock = await findTerminalLock(user.id);
+  return <Terminal username={user.username} initialLock={lock} />;
 }
 
 export default function Page() {

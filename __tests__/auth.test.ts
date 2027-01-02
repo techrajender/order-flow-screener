@@ -2,7 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USER } from "@/lib/auth/constants";
+import { formatLockDuration } from "@/lib/auth/lockDuration";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { generatePin, isValidPin } from "@/lib/auth/pin";
 import { hashSessionToken, newSessionToken } from "@/lib/auth/token";
 import { migrateOrdersDb } from "@/lib/db/migrate";
 import { createSqliteClient, openSqliteDatabase } from "@/lib/db/sqliteClient";
@@ -12,8 +14,13 @@ import {
   createSession,
   ensureDefaultAdmin,
   findSessionUser,
+  findTerminalLock,
   findUserByUsername,
+  findUserPinHash,
   findUserProfile,
+  lockTerminal,
+  setUserPinHash,
+  unlockTerminal,
   updateUserPassword,
 } from "@/lib/db/usersDb";
 
@@ -23,6 +30,20 @@ describe("password hashing", () => {
     expect(stored.startsWith("scrypt$")).toBe(true);
     expect(await verifyPassword("rapox-admin", stored)).toBe(true);
     expect(await verifyPassword("wrong", stored)).toBe(false);
+  });
+});
+
+describe("terminal lock helpers", () => {
+  it("formats elapsed lock time as HH:MM:SS", () => {
+    expect(formatLockDuration(0)).toBe("00:00:00");
+    expect(formatLockDuration(24 * 60 * 1000 + 36 * 1000)).toBe("00:24:36");
+    expect(formatLockDuration(2 * 3600 * 1000 + 3 * 60 * 1000 + 4 * 1000)).toBe("02:03:04");
+  });
+
+  it("generates a 6-digit PIN", () => {
+    const pin = generatePin();
+    expect(isValidPin(pin)).toBe(true);
+    expect(isValidPin("12ab56")).toBe(false);
   });
 });
 
@@ -88,5 +109,26 @@ describe("sqlite users and default super admin", () => {
     expect(await verifyPassword(DEFAULT_ADMIN_PASSWORD, updated!.password_hash)).toBe(false);
 
     await updateUserPassword(user!.id, await hashPassword(DEFAULT_ADMIN_PASSWORD), client);
+  });
+
+  it("stores a hashed PIN and keeps the lock timestamp across reads", async () => {
+    const user = await findUserByUsername(DEFAULT_ADMIN_USER, client);
+    expect(user).toBeDefined();
+    expect(await findTerminalLock(user!.id, client)).toEqual({ hasPin: false, lockedAt: null });
+    await expect(lockTerminal(user!.id, 1_704_000_000_000, client)).rejects.toThrow("Set a PIN in account settings first");
+
+    const pin = "246810";
+    await setUserPinHash(user!.id, await hashPassword(pin), client);
+    const stored = await findUserPinHash(user!.id, client);
+    expect(stored).toBeTruthy();
+    expect(await verifyPassword(pin, stored!)).toBe(true);
+
+    const lockedAt = 1_704_000_000_000;
+    expect(await lockTerminal(user!.id, lockedAt, client)).toBe(lockedAt);
+    expect(await lockTerminal(user!.id, lockedAt + 5_000, client)).toBe(lockedAt);
+    expect(await findTerminalLock(user!.id, client)).toEqual({ hasPin: true, lockedAt });
+
+    await unlockTerminal(user!.id, client);
+    expect(await findTerminalLock(user!.id, client)).toEqual({ hasPin: true, lockedAt: null });
   });
 });

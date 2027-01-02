@@ -692,7 +692,10 @@ restricted development key and follow Finnhub's account and usage policies.
 The first database open creates a default super admin when the users table is
 empty. Local defaults are `admin` / `rapox-admin`. Override them with
 `AUTH_ADMIN_USER` and `AUTH_ADMIN_PASSWORD` before the first run. The terminal
-requires that login, and Logout in the header ends the session.
+requires that login. Account settings can set or change a 6-digit terminal PIN,
+lock the terminal, and Logout ends the session. A lock is stored in the
+database, so a refresh keeps the terminal locked and the header shows how
+long it has been locked.
 
 More Forex-specific details are available in
 [docs/forex_setup.md](./docs/forex_setup.md).

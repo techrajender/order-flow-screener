@@ -1485,7 +1485,7 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(4, 5, 7, 0.7);
+  background: color-mix(in srgb, var(--bg-base) 70%, transparent);
   backdrop-filter: blur(6px);
 }
 .logout-dialog {
@@ -1531,4 +1531,144 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;
+}
+.topbar-lock-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.topbar-lock-btn:hover:not(:disabled) { border-color: var(--glass-line-strong); background: var(--glass-fill-hover); }
+.topbar-lock-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.topbar-lock-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: none;
+}
+.topbar-lock-flag,
+.topbar-lock-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.topbar-lock-timer { font-variant-numeric: tabular-nums; color: var(--accent); }
+html.is-terminal-locked .topbar { z-index: 101; }
+html.is-terminal-locked .topbar-market,
+html.is-terminal-locked .topbar-tools,
+html.is-terminal-locked .topbar-group:not(.topbar-session),
+html.is-terminal-locked .contribute-button,
+html.is-terminal-locked .topbar-avatar {
+  pointer-events: none;
+  opacity: 0.42;
+}
+.profile-pin-copy { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.profile-pin-eye {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.profile-pin-eye:hover { border-color: var(--glass-line-strong); background: var(--glass-fill-hover); }
+.pin-pad { display: flex; justify-content: flex-start; gap: 8px; }
+.pin-pad input {
+  width: 38px;
+  height: 42px;
+  border: 1px solid var(--glass-line-strong);
+  border-radius: 10px;
+  background: var(--glass-fill);
+  color: var(--text-primary);
+  text-align: center;
+  font-size: 18px;
+  font-weight: 650;
+}
+.pin-pad input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.terminal-lock .pin-pad { justify-content: center; }
+.terminal-lock .pin-pad input { width: 42px; height: 48px; font-size: 20px; }
+.profile-lock {
+  width: 100%;
+  justify-content: center;
+}
+.terminal-lock {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 76px 20px 24px;
+  background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  backdrop-filter: blur(10px);
+}
+.terminal-lock-dialog {
+  width: min(380px, 100%);
+  padding: 28px 24px 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--glass-line-strong));
+  border-radius: 16px;
+  background:
+    radial-gradient(280px 140px at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%),
+    var(--glass-overlay);
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 30px 90px var(--shadow);
+  text-align: center;
+  color: var(--text-primary);
+}
+.terminal-lock-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.terminal-lock-dialog h2 {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.terminal-lock-dialog > p {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.terminal-lock-elapsed {
+  margin-top: 10px !important;
+  color: var(--accent) !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.terminal-lock-form { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+.terminal-lock-submit { width: 100%; height: 40px; justify-content: center; }
+.terminal-lock-forgot {
+  margin-top: 14px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12.5px;
 }
