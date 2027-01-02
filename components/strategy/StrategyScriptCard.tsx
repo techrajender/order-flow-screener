@@ -46,12 +46,13 @@ export function StrategyScriptCard({
 
   return (
     <article className={`sm-script-risk-card ${enabled ? "is-on" : "is-off"} ${selected ? "is-selected" : ""}`}>
-      {enabled ? <span className="sm-script-ribbon">Enabled</span> : null}
       <div className="sm-script-risk-head">
         <button type="button" className="sm-script-pick" onClick={onSelect} aria-pressed={selected} aria-label={`Select ${name}`}>
-          <AssetLogo symbol={symbol} size={18} />
-          <strong>{name}</strong>
-          <em className={`sm-badge ${enabled ? "is-on" : ""}`}>{enabled ? "Enabled" : "Disabled"}</em>
+          <span className="sm-tile">{selected ? <Icon.Check /> : <AssetLogo symbol={symbol} size={18} />}</span>
+          <span className="sm-text">
+            <strong>{name}</strong>
+            <span className={`sm-meta ${enabled ? "is-on" : ""}`}>{enabled ? "Enabled" : "Disabled"}</span>
+          </span>
         </button>
         <StrategyToggle
           checked={enabled}

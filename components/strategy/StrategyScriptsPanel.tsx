@@ -16,6 +16,7 @@ import {
 import { StrategyScriptCard } from "./StrategyScriptCard";
 import { StrategyScriptsBulkBar } from "./StrategyScriptsBulkBar";
 import { StrategyScriptsToolbar } from "./StrategyScriptsToolbar";
+import { StrategySection } from "./StrategySection";
 
 export function StrategyScriptsPanel({
   profile,
@@ -122,8 +123,7 @@ export function StrategyScriptsPanel({
   };
 
   return (
-    <section className="sm-card sm-card-fill sm-scripts">
-      <h3>Scripts & Risk</h3>
+    <StrategySection icon="Layers" title="Scripts & Risk" meta="Size, stop and target for each script" className="sm-scripts">
       <p>Quantity, stop, target, and max open are set on each enabled script. Tickets stay open until stop loss or take profit.</p>
       <StrategyScriptsToolbar
         total={available.length}
@@ -173,6 +173,6 @@ export function StrategyScriptsPanel({
           />
         ))}
       </div>
-    </section>
+    </StrategySection>
   );
 }

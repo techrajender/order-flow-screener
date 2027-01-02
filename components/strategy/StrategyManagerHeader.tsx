@@ -9,6 +9,7 @@ import {
   type StrategyManagerPreset,
   type StrategyProfile,
 } from "@/lib/engine/strategyProfiles";
+import { StrategyStat, StrategyTile } from "./StrategySection";
 import { STRATEGY_TOGGLE_HINTS } from "./strategyToggleHints";
 import { StrategyToggle } from "./StrategyToggle";
 
@@ -48,17 +49,15 @@ export function StrategyManagerHeader({
     <header className="sm-header">
       <div className="sm-header-top">
         <div className="sm-brand">
-          <span className="sm-brand-icon" aria-hidden>
-            <Icon.Zap />
-          </span>
-          <div>
+          <StrategyTile icon="Zap" tone="accent" />
+          <div className="sm-text">
             <strong>Strategy Manager</strong>
-            <span>Configure SMC strategies, scripts, conditions and risk for automated or assisted trading.</span>
+            <span className="sm-meta">SMC strategies, scripts, conditions and risk</span>
           </div>
         </div>
         <div className="sm-header-tools">
           <label className="sm-tool">
-            <span>Mode:</span>
+            <span>Mode</span>
             <select value={mode} aria-label="Strategy mode" onChange={(event) => onMode(event.target.value as StrategyManagerMode)}>
               {STRATEGY_MODE_OPTIONS.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -68,7 +67,7 @@ export function StrategyManagerHeader({
             </select>
           </label>
           <label className="sm-tool">
-            <span>Preset:</span>
+            <span>Preset</span>
             <select value={preset} aria-label="Strategy preset" onChange={(event) => onPreset(event.target.value as StrategyManagerPreset)}>
               {STRATEGY_PRESET_OPTIONS.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -77,51 +76,42 @@ export function StrategyManagerHeader({
               ))}
             </select>
           </label>
-          <button type="button" className="sm-icon-btn" aria-label="Reset selected strategy" onClick={onReset}>
-            <Icon.Settings />
+          <button type="button" className="sm-add" onClick={onAdd}>
+            <Icon.Plus /> Add Strategy
+          </button>
+          <button type="button" className="sm-icon-btn" aria-label="Reset selected strategy" title="Reset selected strategy" onClick={onReset}>
+            <Icon.Restart />
           </button>
           <button type="button" className="sm-icon-btn" aria-label="Close strategy manager" onClick={onClose}>
             <Icon.Close />
           </button>
         </div>
       </div>
-      <div className="sm-stats">
-        <div className="sm-stat sm-stat-trade">
-          <div>
-            <strong>
-              Auto Trade {enabled ? <em>ON</em> : <em className="is-off">OFF</em>}
-            </strong>
-            <span>Open and close trades from enabled strategies.</span>
-          </div>
+      <div className="sm-bar sm-stats">
+        <StrategyStat
+          icon="Play"
+          tone={enabled ? "buy" : undefined}
+          value={<>Auto Trade <em className={enabled ? "is-on" : ""}>{enabled ? "ON" : "OFF"}</em></>}
+          label="Trades enabled strategies"
+        >
           <StrategyToggle checked={enabled} onChange={onEnabled} label="Auto Trade" info={STRATEGY_TOGGLE_HINTS.autoTrade} />
-        </div>
-        <div className="sm-stat">
-          <span>Enabled Strategies</span>
-          <strong>
-            {on} / {total}
-          </strong>
-        </div>
-        <div className="sm-stat">
-          <span>Reversal</span>
-          <strong>{reversal}</strong>
-        </div>
-        <div className="sm-stat">
-          <span>Continuation</span>
-          <strong>{continuation}</strong>
-        </div>
-        <label className="sm-stat sm-risk">
-          <span>Global Risk (per trade)</span>
-          <select value={globalRiskPct} aria-label="Global risk per trade" onChange={(event) => onRisk(Number(event.target.value))}>
-            {GLOBAL_RISK_OPTIONS.map((value) => (
-              <option key={value} value={value}>
-                {value.toFixed(value % 1 ? 2 : 1)}%
-              </option>
-            ))}
-          </select>
+        </StrategyStat>
+        <StrategyStat icon="Layers" value={`${on} / ${total}`} label="Enabled" />
+        <StrategyStat icon="Restart" value={reversal} label="Reversal" />
+        <StrategyStat icon="ArrowUp" value={continuation} label="Continuation" />
+        <label className="sm-stat">
+          <StrategyTile icon="Shield" />
+          <span className="sm-text">
+            <select value={globalRiskPct} aria-label="Global risk per trade" onChange={(event) => onRisk(Number(event.target.value))}>
+              {GLOBAL_RISK_OPTIONS.map((value) => (
+                <option key={value} value={value}>
+                  {value.toFixed(value % 1 ? 2 : 1)}%
+                </option>
+              ))}
+            </select>
+            <span className="sm-meta">Risk per trade</span>
+          </span>
         </label>
-        <button type="button" className="sm-add" onClick={onAdd}>
-          <Icon.Plus /> Add Strategy
-        </button>
       </div>
     </header>
   );

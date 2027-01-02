@@ -2,6 +2,7 @@
 
 import { strategyConditionLabels, type StrategyProfile } from "@/lib/engine/strategyProfiles";
 import { strategyConditionHint } from "./strategyToggleHints";
+import { StrategySection } from "./StrategySection";
 import { StrategySwitchRow } from "./StrategyToggle";
 
 export function StrategyConditionsCard({
@@ -12,10 +13,11 @@ export function StrategyConditionsCard({
   onChange: (patch: Partial<StrategyProfile>) => void;
 }) {
   const labels = strategyConditionLabels(profile.baseId);
+  const keys = Object.keys(labels) as (keyof typeof labels)[];
+  const required = keys.filter((key) => profile.conditions[key]).length;
   return (
-    <section className="sm-card">
-      <h3>Strategy Conditions</h3>
-      {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
+    <StrategySection icon="Check" title="Strategy Conditions" meta={`${required} of ${keys.length} required`}>
+      {keys.map((key) => (
         <StrategySwitchRow
           key={key}
           checked={profile.conditions[key]}
@@ -24,6 +26,6 @@ export function StrategyConditionsCard({
           onChange={(checked) => onChange({ conditions: { ...profile.conditions, [key]: checked } })}
         />
       ))}
-    </section>
+    </StrategySection>
   );
 }

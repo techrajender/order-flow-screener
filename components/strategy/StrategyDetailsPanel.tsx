@@ -2,6 +2,8 @@
 
 import { strategyDefaultSnapshot, strategyGuide } from "@/lib/engine/strategyDetails";
 import type { StrategyProfile } from "@/lib/engine/strategyProfiles";
+import { StrategyChartSketch } from "./StrategyChartSketch";
+import { StrategySection } from "./StrategySection";
 
 export function StrategyDetailsPanel({ profile }: { profile: StrategyProfile }) {
   const guide = strategyGuide(profile.baseId);
@@ -9,42 +11,42 @@ export function StrategyDetailsPanel({ profile }: { profile: StrategyProfile }) 
 
   return (
     <div className="sm-details">
-      <section className="sm-card sm-details-wide">
-        <h3>How {profile.name} works</h3>
-        <p>{guide.summary}</p>
-        <ol>
-          {guide.steps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-        <p className="sm-details-exit">{guide.exit}</p>
-      </section>
-      <section className="sm-card">
-        <h3>Long setup</h3>
+      <StrategySection icon="Info" title={`How ${profile.name} works`} meta="Entry logic, step by step" wide>
+        <div className="sm-guide">
+          <div>
+            <p>{guide.summary}</p>
+            <ol>
+              {guide.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <p className="sm-details-exit">{guide.exit}</p>
+          </div>
+          <StrategyChartSketch title={profile.name} />
+        </div>
+      </StrategySection>
+      <StrategySection icon="ArrowUp" tone="buy" title="Long setup" meta="Needed to buy">
         <ul>
           {guide.long.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
-      </section>
-      <section className="sm-card">
-        <h3>Short setup</h3>
+      </StrategySection>
+      <StrategySection icon="ArrowDown" tone="sell" title="Short setup" meta="Needed to sell">
         <ul>
           {guide.short.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
-      </section>
-      <section className="sm-card sm-details-wide">
-        <h3>When it stays on hold</h3>
+      </StrategySection>
+      <StrategySection icon="Pause" title="When it stays on hold" meta="No trade is opened" className="sm-hold">
         <ul>
           {guide.skip.map((item) => (
             <li key={item}>{item}</li>
           ))}
         </ul>
-      </section>
-      <section className="sm-card sm-details-wide">
-        <h3>Default configuration</h3>
+      </StrategySection>
+      <StrategySection icon="Sliders" title="Default configuration" meta="Values that Reset restores" wide>
         <p>Catalog defaults for {profile.name}. Reset restores these values. Setup, Filters, and Scripts & Risk change the live draft.</p>
         <dl className="sm-defaults">
           {defaults.rows.map((row) => (
@@ -80,7 +82,7 @@ export function StrategyDetailsPanel({ profile }: { profile: StrategyProfile }) 
             </div>
           </div>
         </div>
-      </section>
+      </StrategySection>
     </div>
   );
 }

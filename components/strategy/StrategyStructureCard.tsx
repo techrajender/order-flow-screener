@@ -6,6 +6,7 @@ import {
   STRATEGY_OB_OPTIONS,
   type StrategyProfile,
 } from "@/lib/engine/strategyProfiles";
+import { StrategySection } from "./StrategySection";
 
 export function StrategyStructureCard({
   profile,
@@ -15,8 +16,7 @@ export function StrategyStructureCard({
   onChange: (patch: Partial<StrategyProfile>) => void;
 }) {
   return (
-    <section className="sm-card">
-      <h3>Structure Settings</h3>
+    <StrategySection icon="Network" title="Structure Settings" meta="Confirmation and zone rules">
       {profile.conditions.primary ? (
         <label className="sm-select">
           <span>{profile.baseId === "chochReversal" ? "CHoCH Confirmation" : "Confirmation"}</span>
@@ -72,6 +72,6 @@ export function StrategyStructureCard({
           </span>
         </label>
       ) : null}
-    </section>
+    </StrategySection>
   );
 }

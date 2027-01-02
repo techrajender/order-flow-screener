@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
+import { StrategyTile } from "./StrategySection";
 
 export function StrategyFooter({
   scripts,
@@ -23,19 +24,21 @@ export function StrategyFooter({
   return (
     <footer className="sm-footer">
       <div className="sm-footer-scripts">
-        <strong>
-          <Icon.Layers /> Scripts (Symbols)
-        </strong>
-        <span>{scripts.length} Selected</span>
+        <StrategyTile icon="Layers" />
+        <div className="sm-text">
+          <strong>Scripts</strong>
+          <span className="sm-meta">{scripts.length} selected</span>
+        </div>
         <div className="sm-chips">
           {scripts.map((symbol) => (
-            <button key={symbol} type="button" className="sm-chip is-on" onClick={() => onToggle(symbol)}>
+            <button key={symbol} type="button" className="sm-chip is-on" aria-label={`Remove ${displaySymbol(symbol)}`} onClick={() => onToggle(symbol)}>
               {displaySymbol(symbol)}
+              <Icon.Close />
             </button>
           ))}
         </div>
         <div className="sm-add-scripts">
-          <button type="button" className="sm-ghost" onClick={() => setAdding((open) => !open)}>
+          <button type="button" className="sm-ghost" aria-expanded={adding} onClick={() => setAdding((open) => !open)}>
             <Icon.Plus /> Add Scripts
           </button>
           {adding ? (

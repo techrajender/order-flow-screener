@@ -16,7 +16,8 @@ import {
   type StrategyManagerPreset,
   type StrategyProfile,
 } from "@/lib/engine/strategyProfiles";
-import { StrategyDetail, type StrategyTab } from "./StrategyDetail";
+import { StrategyDetail } from "./StrategyDetail";
+import type { StrategyTab } from "./StrategyTabs";
 import { StrategyFooter } from "./StrategyFooter";
 import { StrategyManagerHeader } from "./StrategyManagerHeader";
 import { StrategySidebar } from "./StrategySidebar";

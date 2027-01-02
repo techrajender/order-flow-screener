@@ -3,6 +3,8 @@
 import type { ClosedChartOrder } from "@/lib/engine/chartOrders";
 import type { StrategyProfile } from "@/lib/engine/strategyProfiles";
 import { StrategyNumberField } from "./StrategyNumberField";
+import { StrategySection, StrategyStat } from "./StrategySection";
+import { closedStrategyTrades } from "./strategyTrades";
 
 export function StrategyFiltersPanel({
   profile,
@@ -12,8 +14,7 @@ export function StrategyFiltersPanel({
   onChange: (patch: Partial<StrategyProfile>) => void;
 }) {
   return (
-    <section className="sm-card sm-card-fill">
-      <h3>Filters</h3>
+    <StrategySection icon="Filter" title="Filters" meta="Scan timing and trade limits">
       <p>Setups below the minimum score stay on hold. Quantity, stop, and target are set per script on Scripts & Risk.</p>
       <div className="sm-fields">
         <StrategyNumberField label="Scan interval" value={profile.scanIntervalSec} min={5} max={300} step={1} suffix="s" onChange={(scanIntervalSec) => onChange({ scanIntervalSec })} />
@@ -28,43 +29,40 @@ export function StrategyFiltersPanel({
           onChange={(minScore) => onChange({ confluence: { ...profile.confluence, minScore } })}
         />
       </div>
-    </section>
+    </StrategySection>
   );
 }
 
 export function StrategyBacktestPanel({ profile, history }: { profile: StrategyProfile; history: ClosedChartOrder[] }) {
-  const rows = history.filter((order) => order.algo && (order.strategyLabel ?? "").includes(profile.name));
+  const rows = closedStrategyTrades(profile, history);
   const wins = rows.filter((order) => order.pnl > 0).length;
   const pnl = rows.reduce((sum, order) => sum + order.pnl, 0);
   return (
-    <section className="sm-card sm-card-fill">
-      <h3>Backtest</h3>
-      <p>Closed algo trades for {profile.name} in this account history.</p>
-      <div className="sm-backtest">
-        <div>
-          <span>Trades</span>
-          <strong>{rows.length}</strong>
-        </div>
-        <div>
-          <span>Wins</span>
-          <strong>{wins}</strong>
-        </div>
-        <div>
-          <span>P/L</span>
-          <strong>{pnl.toFixed(2)}</strong>
-        </div>
+    <StrategySection icon="SessionProfile" title="Backtest" meta={`Closed algo trades for ${profile.name} in this account history`}>
+      <div className="sm-bar sm-backtest">
+        <StrategyStat icon="Layers" value={rows.length} label="Trades" />
+        <StrategyStat icon="Check" value={wins} label="Wins" />
+        <StrategyStat icon="Target" value={rows.length ? `${Math.round((wins / rows.length) * 100)}%` : "–"} label="Win rate" />
+        <StrategyStat icon="Order" value={pnl.toFixed(2)} label="P/L" valueTone={pnl > 0 ? "buy" : pnl < 0 ? "sell" : undefined} />
       </div>
       {rows.length ? (
         <div className="sm-trade-list">
+          <div className="sm-trade-row is-head">
+            <span>Script</span>
+            <span>Side</span>
+            <span>P/L</span>
+          </div>
           {rows.slice(0, 8).map((order) => (
             <div key={order.id} className="sm-trade-row">
-              <span>{order.symbol}</span>
+              <strong>{order.symbol}</strong>
               <span>{order.side}</span>
-              <strong>{order.pnl.toFixed(2)}</strong>
+              <strong className={order.pnl > 0 ? "is-buy" : order.pnl < 0 ? "is-sell" : ""}>{order.pnl.toFixed(2)}</strong>
             </div>
           ))}
         </div>
-      ) : null}
-    </section>
+      ) : (
+        <p className="sm-empty">No closed trades yet. They appear here once this strategy closes a ticket.</p>
+      )}
+    </StrategySection>
   );
 }

@@ -2,7 +2,7 @@
 
 import { STRATEGY_TIMEFRAME_OPTIONS, type StrategyTimeframe } from "@/lib/engine/smcStrategy";
 import type { StrategyProfile } from "@/lib/engine/strategyProfiles";
-import { StrategyChartSketch } from "./StrategyChartSketch";
+import { StrategySection } from "./StrategySection";
 import { StrategySessionToggles } from "./StrategySessionToggles";
 
 export function StrategySessionCard({
@@ -13,9 +13,7 @@ export function StrategySessionCard({
   onChange: (patch: Partial<StrategyProfile>) => void;
 }) {
   return (
-    <section className="sm-card sm-card-chart">
-      <StrategyChartSketch title={profile.name} />
-      <h3>Timeframe & Session</h3>
+    <StrategySection icon="Clock" title="Timeframe & Session" meta="Trend, setup and entry timeframes">
       <label className="sm-select">
         <span>HTF Bias (Trend)</span>
         <select value={profile.htfBias} onChange={(event) => onChange({ htfBias: event.target.value as StrategyTimeframe })}>
@@ -50,6 +48,6 @@ export function StrategySessionCard({
         sessions={profile.sessions}
         onChange={(id, checked) => onChange({ sessions: { ...profile.sessions, [id]: checked } })}
       />
-    </section>
+    </StrategySection>
   );
 }

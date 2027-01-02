@@ -5,19 +5,11 @@ import { Icon } from "@/components/ui/Icons";
 import type { ClosedChartOrder } from "@/lib/engine/chartOrders";
 import type { StrategyProfile } from "@/lib/engine/strategyProfiles";
 import { StrategyDetailsPanel } from "./StrategyDetailsPanel";
+import { StrategyTile } from "./StrategySection";
 import { StrategySetupPanel } from "./StrategySetupPanel";
 import { StrategyBacktestPanel, StrategyFiltersPanel } from "./StrategyTabPanels";
 import { StrategyScriptsPanel } from "./StrategyScriptsPanel";
-
-export type StrategyTab = "details" | "setup" | "filters" | "scripts" | "backtest";
-
-const TABS: { id: StrategyTab; label: string; icon: "Info" | "Sliders" | "Filter" | "Layers" | "SessionProfile" }[] = [
-  { id: "details", label: "Details", icon: "Info" },
-  { id: "setup", label: "Setup", icon: "Sliders" },
-  { id: "filters", label: "Filters", icon: "Filter" },
-  { id: "scripts", label: "Scripts & Risk", icon: "Layers" },
-  { id: "backtest", label: "Backtest", icon: "SessionProfile" },
-];
+import { STRATEGY_TABPANEL_ID, strategyTabId, StrategyTabs, type StrategyTab } from "./StrategyTabs";
 
 export function StrategyDetail({
   profile,
@@ -41,22 +33,21 @@ export function StrategyDetail({
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const shown = TABS.some((item) => item.id === tab) ? tab : "scripts";
 
   return (
     <section className="sm-detail">
       <div className="sm-detail-head">
-        <span className="sm-detail-icon" aria-hidden>
-          {profile.group === "reversal" ? <Icon.Restart /> : <Icon.ArrowUp />}
-        </span>
-        <div>
-          <strong>
-            {profile.name}
+        <StrategyTile icon={profile.group === "reversal" ? "Restart" : "ArrowUp"} tone="accent" />
+        <div className="sm-text">
+          <div className="sm-detail-title">
+            <strong>{profile.name}</strong>
             <em className={`sm-badge ${profile.enabled ? "is-on" : ""}`}>{profile.enabled ? "Enabled" : "Disabled"}</em>
-          </strong>
-          <span>{profile.description}</span>
+            <em className="sm-badge">{profile.group === "reversal" ? "Reversal" : "Continuation"}</em>
+          </div>
+          <span className="sm-meta" title={profile.description}>
+            {profile.description}
+          </span>
         </div>
-        <em className={`sm-badge is-${profile.group}`}>{profile.group === "reversal" ? "Reversal" : "Continuation"}</em>
         <button type="button" className="sm-ghost" onClick={onCopy}>
           <Icon.Copy /> Copy
         </button>
@@ -84,29 +75,14 @@ export function StrategyDetail({
           ) : null}
         </div>
       </div>
-      <div className="sm-tabs" role="tablist" aria-label="Strategy sections">
-        {TABS.map((item) => {
-          const TabIcon = Icon[item.icon];
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={shown === item.id}
-              className={shown === item.id ? "is-active" : ""}
-              onClick={() => onTab(item.id)}
-            >
-              <TabIcon />
-              {item.label}
-            </button>
-          );
-        })}
+      <StrategyTabs profile={profile} history={history} value={tab} onChange={onTab} />
+      <div id={STRATEGY_TABPANEL_ID} role="tabpanel" aria-labelledby={strategyTabId(tab)}>
+        {tab === "details" && <StrategyDetailsPanel profile={profile} />}
+        {tab === "setup" && <StrategySetupPanel profile={profile} onChange={onChange} />}
+        {tab === "filters" && <StrategyFiltersPanel profile={profile} onChange={onChange} />}
+        {tab === "scripts" && <StrategyScriptsPanel profile={profile} available={scripts} onChange={onChange} />}
+        {tab === "backtest" && <StrategyBacktestPanel profile={profile} history={history} />}
       </div>
-      {shown === "details" && <StrategyDetailsPanel profile={profile} />}
-      {shown === "setup" && <StrategySetupPanel profile={profile} onChange={onChange} />}
-      {shown === "filters" && <StrategyFiltersPanel profile={profile} onChange={onChange} />}
-      {shown === "scripts" && <StrategyScriptsPanel profile={profile} available={scripts} onChange={onChange} />}
-      {shown === "backtest" && <StrategyBacktestPanel profile={profile} history={history} />}
     </section>
   );
 }

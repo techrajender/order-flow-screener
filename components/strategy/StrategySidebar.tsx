@@ -2,12 +2,19 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/Icons";
-import type { StrategyGroup, StrategyProfile } from "@/lib/engine/strategyProfiles";
+import type { StrategyExecutionMode, StrategyGroup, StrategyProfile } from "@/lib/engine/strategyProfiles";
+import { StrategyTile } from "./StrategySection";
 import { StrategyToggle } from "./StrategyToggle";
 
+const EXECUTION_SHORT: Record<StrategyExecutionMode, string> = {
+  signal: "Signal",
+  confirm: "Confirm",
+  auto: "Auto",
+};
+
 const GROUPS: { id: StrategyGroup; label: string }[] = [
-  { id: "reversal", label: "Reversal Strategies" },
-  { id: "continuation", label: "Continuation Strategies" },
+  { id: "reversal", label: "Reversal" },
+  { id: "continuation", label: "Continuation" },
 ];
 
 export function StrategySidebar({
@@ -30,10 +37,13 @@ export function StrategySidebar({
   return (
     <aside className="sm-sidebar">
       <div className="sm-sidebar-head">
-        <strong>
-          <Icon.Settings /> Strategies
-        </strong>
-        <span>{profiles.length} Total</span>
+        <StrategyTile icon="Layers" />
+        <div className="sm-text">
+          <strong>Strategies</strong>
+          <span className="sm-meta">
+            {profiles.filter((profile) => profile.enabled).length} of {profiles.length} enabled
+          </span>
+        </div>
       </div>
       {GROUPS.map((group) => {
         const rows = profiles.filter((profile) => profile.group === group.id);
@@ -49,31 +59,34 @@ export function StrategySidebar({
                 onClick={() => setCollapsed((current) => ({ ...current, [group.id]: !current[group.id] }))}
               >
                 {open ? <Icon.ChevronUp /> : <Icon.Chevron />}
-                <span>
-                  {group.label} · {enabled} Enabled
+                <strong>{group.label}</strong>
+                <span className="sm-meta">
+                  {enabled} / {rows.length}
                 </span>
               </button>
               <StrategyToggle
                 checked={rows.length > 0 && enabled === rows.length}
                 onChange={(checked) => onToggleGroup(group.id, checked)}
-                label={`${group.label} ${enabled === rows.length ? "on" : "off"}`}
+                label={`${group.label} strategies ${enabled === rows.length ? "on" : "off"}`}
               />
             </div>
             {open
               ? rows.map((profile) => (
                   <div key={profile.id} className={`sm-strategy ${profile.id === selectedId ? "is-selected" : ""}`}>
-                    <button type="button" className="sm-strategy-select" onClick={() => onSelect(profile.id)}>
-                      <span className="sm-strategy-icon" aria-hidden>
-                        {profile.group === "reversal" ? <Icon.Restart /> : <Icon.ArrowUp />}
+                    <button type="button" className="sm-strategy-select" aria-pressed={profile.id === selectedId} onClick={() => onSelect(profile.id)}>
+                      <StrategyTile icon={profile.group === "reversal" ? "Restart" : "ArrowUp"} tone={profile.id === selectedId ? "accent" : undefined} />
+                      <span className="sm-text">
+                        <strong>{profile.name}</strong>
+                        <span className="sm-meta">
+                          {profile.scripts.length} {profile.scripts.length === 1 ? "script" : "scripts"} · {EXECUTION_SHORT[profile.executionMode]}
+                        </span>
                       </span>
-                      <span className="sm-strategy-name">{profile.name}</span>
                     </button>
                     <StrategyToggle
                       checked={profile.enabled}
                       onChange={() => onToggle(profile.id)}
                       label={`${profile.name} ${profile.enabled ? "enabled" : "disabled"}`}
                     />
-                    <em className={profile.enabled ? "is-on" : ""}>{profile.enabled ? "Enabled" : "Disabled"}</em>
                     <button type="button" className="sm-icon-btn" aria-label={`Configure ${profile.name}`} onClick={() => onConfigure(profile.id)}>
                       <Icon.Settings />
                     </button>
