@@ -4,11 +4,7 @@ import { Icon } from "@/components/ui/Icons";
 import type { StrategySlTpMode } from "@/lib/engine/strategyProfiles";
 import { StrategyNumberField } from "./StrategyNumberField";
 import { StrategySlTpMode } from "./StrategySlTpMode";
-
-const ACTIONS: { id: "enable" | "disable"; label: string }[] = [
-  { id: "enable", label: "Enable" },
-  { id: "disable", label: "Disable" },
-];
+import { StrategyToggle } from "./StrategyToggle";
 
 export function StrategyScriptsBulkBar({
   action,
@@ -38,6 +34,7 @@ export function StrategyScriptsBulkBar({
   onSlPoints: (value: number) => void;
 }) {
   const selected = selectedCount > 0;
+  const enabling = action === "enable";
   const points = mode === "points";
   const reward = mode === "rr";
 
@@ -51,18 +48,13 @@ export function StrategyScriptsBulkBar({
           {selected ? `${selectedCount} selected` : "None selected"}
         </span>
       </div>
-      <div className="sm-scripts-bulk-group sm-scripts-bulk-run" role="group" aria-label="Bulk script action">
-        {ACTIONS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={action === item.id ? "is-on" : ""}
-            aria-pressed={action === item.id}
-            onClick={() => onAction(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="sm-scripts-bulk-group sm-scripts-bulk-run">
+        <StrategyToggle
+          checked={enabling}
+          label="Enable selected scripts on apply"
+          onChange={(checked) => onAction(checked ? "enable" : "disable")}
+        />
+        <span aria-hidden="true">{enabling ? "Enable" : "Disable"}</span>
       </div>
       <div className="sm-scripts-bulk-group sm-scripts-bulk-stop">
         <span>Stop</span>
