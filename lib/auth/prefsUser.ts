@@ -1,4 +1,5 @@
-const USER_KEY = "rapox-prefs-user";
+export const PREFS_USER_KEY = "rapox-prefs-user";
+const USER_KEY = PREFS_USER_KEY;
 
 let captured: string | null | undefined;
 

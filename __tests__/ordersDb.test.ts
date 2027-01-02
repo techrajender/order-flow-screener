@@ -77,6 +77,9 @@ describe("sqlite order migrations and ledger", () => {
       "012_user_scope.sql",
       "013_user_strategy.sql",
       "014_order_algo.sql",
+      "015_user_strategies.sql",
+      "016_user_status.sql",
+      "017_user_email.sql",
     ]);
     expect(second).toEqual([]);
 
@@ -129,7 +132,7 @@ describe("sqlite order migrations and ledger", () => {
     expect(saved.orders[0]?.strategyId).toBe("zoneRetest");
     expect(saved.orders[0]?.strategyLabel).toBe("Zone retest");
     expect(saved.orders[0]?.status).toBe("open");
-    expect(saved.migrations).toHaveLength(14);
+    expect(saved.migrations).toHaveLength(17);
 
     const loaded = await readOrderLedger(userId);
     expect(loaded.orders).toHaveLength(1);

@@ -146,9 +146,14 @@ export function useSmcStrategy() {
 
     const scan = async () => {
       const book = useStrategyStore.getState();
-      const liveAlgos = book.profiles.filter((profile) => profile.enabled);
+      const liveAlgos = book.profiles.filter((profile) => profile.enabled && book.allowedStrategies.includes(profile.baseId));
       const delay = Math.max(5, Math.min(...(liveAlgos.length ? liveAlgos.map((algo) => algo.scanIntervalSec) : [book.settings.scanIntervalSec]))) * 1000;
       if (cancelled) return;
+      // Never trade on settings cached by another user; the subscription below restarts the scan.
+      if (!book.accountReady) {
+        timer = setTimeout(() => void scan(), delay);
+        return;
+      }
       if (!book.enabled) {
         timer = setTimeout(() => void scan(), delay);
         return;
@@ -172,12 +177,13 @@ export function useSmcStrategy() {
 
       useStrategyStore.getState().setRuntime({ busy: true });
       const id = ++scanId.current;
+      const stale = () => cancelled || id !== scanId.current || !useStrategyStore.getState().accountReady;
       const liveCandles = sessionCandles(session.candles, session.currentCandle);
       const strategyIds = new Set(useStrategyStore.getState().orderIds);
 
       try {
         for (const algo of liveAlgos) {
-          if (cancelled || id !== scanId.current) return;
+          if (stale()) return;
           if (!inTradingSession(algo)) {
             useStrategyStore.getState().setRuntime({ lastMessage: `${algo.name} · Outside the selected session` });
             continue;
@@ -202,7 +208,7 @@ export function useSmcStrategy() {
           }));
 
           for (const raw of scripts) {
-            if (cancelled || id !== scanId.current) return;
+            if (stale()) return;
             const symbol = raw.toUpperCase();
             const mappedForScript = profileToSettings(algo, fallbackScripts, symbol);
             const settings = {
@@ -284,6 +290,7 @@ export function useSmcStrategy() {
             }
 
             const tickSize = symbol === session.symbol ? session.tickSize : resolveTickSize(livePrice, marketType);
+            if (stale() || !useStrategyStore.getState().allowedStrategies.includes(algo.baseId)) return;
             const placed = await executeStrategyCommand(command, {
               marketType,
               bid: livePrice,
@@ -315,6 +322,7 @@ export function useSmcStrategy() {
     timer = setTimeout(() => void scan(), 1200);
     const unsub = useStrategyStore.subscribe((state, previous) => {
       if (
+        state.accountReady !== previous.accountReady ||
         state.enabled !== previous.enabled ||
         state.settings.scanIntervalSec !== previous.settings.scanIntervalSec ||
         state.profiles.some((profile, index) => profile.enabled !== previous.profiles[index]?.enabled || profile.scanIntervalSec !== previous.profiles[index]?.scanIntervalSec)

@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useFitDensity } from "@/hooks/useFitDensity";
 import { useSessionStore } from "@/lib/session/SessionContext";
 import { TIMEFRAME_OPTIONS, type PanelVisibility, type ToolProfile } from "@/lib/types/market";
 import { THEME_OPTIONS, type Theme } from "@/lib/theme";
 import { displaySymbol } from "@/lib/config/stocks";
 import { AssetLogo } from "@/components/AssetLogo";
+import type { UserRole } from "@/lib/db/usersDb";
 import { useUIStore } from "@/lib/store/uiStore";
 import { GitHubIcon, REPO_URL, Wordmark } from "@/components/Logo";
 import { Icon } from "@/components/ui/Icons";
@@ -19,6 +20,7 @@ import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
 import LayoutMenu from "@/components/LayoutMenu";
 import ProfileDrawer from "@/components/ProfileDrawer";
+import UserManager from "@/components/users/UserManager";
 import LockDuration from "@/components/LockDuration";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import { useTerminalLockStore } from "@/lib/store/terminalLockStore";
@@ -47,8 +49,10 @@ const PANEL_ITEMS: { key: keyof PanelVisibility; label: string; hint: string; gr
   { key: "timeSales", label: "Time & sales", hint: "Executed prints", group: "Sidebar" },
 ];
 
-export default function TopBar({ username }: { username?: string }) {
+export default function TopBar({ username, role }: { username?: string; role?: UserRole }) {
   // 0: full labels · 1: icon-only tools · 2: compact Contribute · 3: two rows.
+  const [usersOpen, setUsersOpen] = useState(false);
+  const closeUsers = useCallback(() => setUsersOpen(false), []);
   const [profileOpen, setProfileOpen] = useState(false);
   const [locking, setLocking] = useState(false);
   const hasPin = useTerminalLockStore((s) => s.hasPin);
@@ -208,6 +212,18 @@ export default function TopBar({ username }: { username?: string }) {
               <Icon.Lock />
             </button>
           ) : null}
+          {role === "superadmin" ? (
+            <button
+              type="button"
+              className="topbar-lock-btn"
+              data-hint="User management"
+              aria-label="User management"
+              aria-haspopup="dialog"
+              onClick={() => setUsersOpen(true)}
+            >
+              <Icon.Account />
+            </button>
+          ) : null}
           <button
             type="button"
             className="topbar-avatar"
@@ -222,6 +238,7 @@ export default function TopBar({ username }: { username?: string }) {
       {username && profileOpen ? (
         <ProfileDrawer open username={username} onClose={() => setProfileOpen(false)} />
       ) : null}
+      {role === "superadmin" && usersOpen ? <UserManager onClose={closeUsers} /> : null}
       <span className="topbar-break" aria-hidden />
     </header>
   );

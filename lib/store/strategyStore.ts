@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { limitProfilesToAccess } from "@/lib/auth/strategyAccess";
 import {
   DEFAULT_SMC_STRATEGY_SETTINGS,
   sanitizeSavedAlgo,
@@ -37,6 +38,12 @@ interface StrategyStore {
   orderIds: string[];
   lastEntryAt: Record<string, number>;
   runtime: StrategyRuntime;
+  /** True once the signed-in user's own settings have loaded. Never saved. */
+  accountReady: boolean;
+  setAccountReady: (ready: boolean) => void;
+  /** Built-in strategies a super admin assigned to this user. Never saved. */
+  allowedStrategies: string[];
+  setAllowedStrategies: (ids: string[]) => void;
   setEnabled: (enabled: boolean) => void;
   setSetting: <K extends Exclude<keyof SmcStrategySettings, "enabled" | "scripts">>(key: K, value: SmcStrategySettings[K]) => void;
   setScripts: (scripts: string[]) => void;
@@ -92,6 +99,14 @@ export const useStrategyStore = create<StrategyStore>()(
       orderIds: [],
       lastEntryAt: {},
       runtime: EMPTY_RUNTIME,
+      accountReady: false,
+      setAccountReady: (accountReady) => set({ accountReady }),
+      allowedStrategies: [],
+      setAllowedStrategies: (ids) =>
+        set((state) => {
+          if (ids.join() === state.allowedStrategies.join()) return state;
+          return { allowedStrategies: ids, profiles: limitProfilesToAccess(state.profiles, ids) };
+        }),
       setEnabled: (enabled) =>
         set((state) => ({
           enabled,
@@ -192,7 +207,7 @@ export const useStrategyStore = create<StrategyStore>()(
       saveManager: (next) =>
         set((state) => ({
           enabled: next.enabled,
-          profiles: sanitizeStrategyProfiles(next.profiles),
+          profiles: limitProfilesToAccess(sanitizeStrategyProfiles(next.profiles), state.allowedStrategies),
           selectedStrategyId: next.selectedStrategyId,
           scripts: next.scripts,
           globalRiskPct: next.globalRiskPct,

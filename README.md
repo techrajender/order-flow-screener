@@ -730,6 +730,19 @@ long it has been locked. Chart settings, layouts, alert settings, exchanges,
 accounts, the default account, orders, history, cancelled orders, and price
 alerts are stored in the database for the signed-in user.
 
+Super admins have a **User management** button next to their avatar. It creates
+users and assigns or unassigns strategies for each one. Users see and run only
+their assigned strategies, each with their own settings. Unassigning a strategy
+turns it off but keeps its settings; trades already open stay until stop loss or
+take profit. The list is searchable and paged. Super admins can also activate or deactivate
+a user, change their username, optional email or password, set, change or remove their PIN, unlock their terminal, and sign them
+out everywhere. Deactivating or changing the password ends their sessions; an
+open terminal stops within about 30 seconds. Deleting a user permanently removes
+their login, settings and saved exchange accounts; trade records stay in the
+database. Super admins always have every strategy. Users that existed before
+this feature keep all strategies. Strategies run in the user's browser, so they
+trade only while that user is signed in with the terminal open.
+
 More Forex-specific details are available in
 [docs/forex_setup.md](./docs/forex_setup.md).
 

@@ -45,6 +45,7 @@ export async function executeStrategyCommand(
       tpPrice: command.tp,
       slPrice: command.sl,
       strategyId: command.algoId ?? command.strategyId ?? null,
+      catalogStrategyId: command.strategyId ?? null,
       strategyLabel: algoOrderLabel(command.algoName, command.strategyId),
     });
   }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { capturedPrefsUser, prefsBelongToOtherUser, rememberPrefsUser } from "@/lib/auth/prefsUser";
+import { createPreferencesSync } from "@/lib/auth/prefsSync";
+import { capturedPrefsUser, PREFS_USER_KEY, rememberPrefsUser } from "@/lib/auth/prefsUser";
 import {
   applyAlertPreferences,
   resetAlertPreferences,
@@ -27,12 +28,13 @@ import {
   useStrategyStore,
 } from "@/lib/store/strategyStore";
 
+const ACCESS_REFRESH_MS = 30_000;
+
 interface PreferencesPayload {
   ui?: Record<string, unknown>;
   layouts?: Record<string, unknown>;
   alerts?: Record<string, unknown>;
   strategy?: Record<string, unknown>;
-  empty?: boolean;
 }
 
 function currentSnapshot() {
@@ -42,18 +44,6 @@ function currentSnapshot() {
     alerts: snapshotAlertPreferences(),
     strategy: snapshotStrategyPreferences(),
   };
-}
-
-function fingerprint() {
-  return JSON.stringify(currentSnapshot());
-}
-
-async function savePreferences() {
-  await fetch("/api/preferences", {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(currentSnapshot()),
-  });
 }
 
 function applyRemote(remote: PreferencesPayload) {
@@ -70,65 +60,78 @@ function resetLocalPreferences() {
   resetStrategyPreferences();
 }
 
-/** Load this user's chart, layout, and alert settings from the database, then keep them in sync. */
+/** Load this user's chart, layout, alert, and strategy settings from the database, then keep them in sync. */
 export function useUserPreferencesDb() {
   useEffect(() => {
-    capturedPrefsUser();
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let ready = false;
-    let savedFingerprint = "";
-
-    const persist = () => {
-      if (!ready) return;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        const next = fingerprint();
-        if (next === savedFingerprint) return;
-        savedFingerprint = next;
-        void savePreferences();
-      }, 250);
+    const cacheOwner = capturedPrefsUser();
+    let activeUser: string | null = null;
+    // Signed out or deactivated by a super admin: stop strategies and go to the login page.
+    const leave = () => {
+      useStrategyStore.getState().setAccountReady(false);
+      window.location.replace("/login");
     };
+    const sync = createPreferencesSync({
+      cacheOwner,
+      fetcher: (url, init) => fetch(url, init),
+      snapshot: currentSnapshot,
+      applyRemote: (remote) => applyRemote(remote as PreferencesPayload),
+      reset: resetLocalPreferences,
+      onReady: (userId, strategies) => {
+        activeUser = userId;
+        rememberPrefsUser(userId);
+        useStrategyStore.getState().setAllowedStrategies(strategies);
+        useStrategyStore.getState().setAccountReady(true);
+      },
+      onUserChanged: () => window.location.reload(),
+      onSignedOut: leave,
+    });
 
-    const unsubUi = useUIStore.subscribe(persist);
-    const unsubLayout = useLayoutStore.subscribe(persist);
-    const unsubAlerts = useAlertStore.subscribe(persist);
-    const unsubStrategy = useStrategyStore.subscribe(persist);
+    const unsubscribers = [
+      useUIStore.subscribe(sync.changed),
+      useLayoutStore.subscribe(sync.changed),
+      useAlertStore.subscribe(sync.changed),
+      useStrategyStore.subscribe(sync.changed),
+    ];
 
-    void (async () => {
+    // Another tab signed out or signed in as someone else: this page's data is no longer theirs.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== PREFS_USER_KEY || !activeUser || event.newValue === activeUser) return;
+      sync.stop();
+      useStrategyStore.getState().setAccountReady(false);
+      window.location.reload();
+    };
+    // Pick up changes a super admin makes to this account while this page is open.
+    const refreshAccess = async () => {
+      if (!activeUser || (document.hidden && !useStrategyStore.getState().enabled)) return;
       try {
-        const meResponse = await fetch("/api/auth/me", { cache: "no-store" });
-        if (!meResponse.ok) throw new Error("preferences api");
-        const me = (await meResponse.json()) as { user?: { id?: string } };
-        if (cancelled) return;
-        if (prefsBelongToOtherUser(me.user?.id)) resetLocalPreferences();
-        const prefsResponse = await fetch("/api/preferences", { cache: "no-store" });
-        if (!prefsResponse.ok) throw new Error("preferences api");
-        const remote = (await prefsResponse.json()) as PreferencesPayload;
-        if (cancelled) return;
-        if (remote.empty) {
-          await savePreferences();
-        } else {
-          applyRemote(remote);
+        const response = await fetch("/api/auth/me", { cache: "no-store" });
+        if (response.status === 401 && activeUser) {
+          sync.stop();
+          leave();
+          return;
         }
-        if (me.user?.id) rememberPrefsUser(me.user.id);
+        if (!response.ok) return;
+        const { user } = (await response.json()) as { user?: { id?: string; strategies?: string[] } };
+        if (activeUser && user?.id === activeUser && user.strategies) useStrategyStore.getState().setAllowedStrategies(user.strategies);
       } catch {
-        // Keep the local settings if the database is unreachable.
-      } finally {
-        if (!cancelled) {
-          ready = true;
-          savedFingerprint = fingerprint();
-        }
+        // Keep the last known access until the server answers.
       }
-    })();
+    };
+    const accessTimer = setInterval(() => void refreshAccess(), ACCESS_REFRESH_MS);
+
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pagehide", sync.flush);
+    void sync.load();
 
     return () => {
-      cancelled = true;
-      unsubUi();
-      unsubLayout();
-      unsubAlerts();
-      unsubStrategy();
-      if (timer) clearTimeout(timer);
+      activeUser = null;
+      clearInterval(accessTimer);
+      sync.flush();
+      sync.stop();
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pagehide", sync.flush);
+      useStrategyStore.getState().setAccountReady(false);
     };
   }, []);
 }

@@ -10,6 +10,7 @@ import { useUserPreferencesDb } from "@/hooks/useUserPreferencesDb";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
+import type { UserRole } from "@/lib/db/usersDb";
 import { useStrategyStore } from "@/lib/store/strategyStore";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import { refreshExchangeAccounts } from "@/lib/store/exchangeAccountStore";
@@ -73,19 +74,21 @@ const STUDIES: { key: keyof PanelVisibility; label: string; Component: React.Com
 
 export default function Terminal({
   username,
+  role,
   initialLock = { hasPin: false, lockedAt: null },
 }: {
   username?: string;
+  role?: UserRole;
   initialLock?: TerminalLockSnapshot;
 }) {
   return (
     <MarketSessionProvider>
-      <SessionTerminal username={username} initialLock={initialLock} />
+      <SessionTerminal username={username} role={role} initialLock={initialLock} />
     </MarketSessionProvider>
   );
 }
 
-function SessionTerminal({ username, initialLock }: { username?: string; initialLock: TerminalLockSnapshot }) {
+function SessionTerminal({ username, role, initialLock }: { username?: string; role?: UserRole; initialLock: TerminalLockSnapshot }) {
   useMarketData();
   useAlerts();
   useChartOrderDb();
@@ -275,7 +278,7 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
       <HoverHint />
       <BugReportDialog />
       <TerminalLockHost initialLock={initialLock} />
-      <TopBar username={username} />
+      <TopBar username={username} role={role} />
       <ReplayBar />
       <MarketStatsBar />
 

@@ -37,6 +37,11 @@ export async function POST(request: Request) {
       return Response.json({ error: "Invalid username or password" }, { status: 401 });
     }
 
+    // Only said after the right password, so it reveals nothing to anyone else.
+    if (Number(user.active) !== 1) {
+      return Response.json({ error: "This account is inactive. Contact your administrator." }, { status: 403 });
+    }
+
     await startSession(user.id);
     return Response.json(
       { user: { id: user.id, username: user.username, role: user.role } },

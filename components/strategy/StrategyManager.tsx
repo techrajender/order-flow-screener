@@ -31,6 +31,7 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
   const savedRisk = useStrategyStore((s) => s.globalRiskPct);
   const savedMode = useStrategyStore((s) => s.managerMode);
   const savedPreset = useStrategyStore((s) => s.managerPreset);
+  const allowed = useStrategyStore((s) => s.allowedStrategies);
   const saveManager = useStrategyStore((s) => s.saveManager);
   const history = useChartOrderStore((s) => s.history);
   const symbol = useSessionStore((s) => s.symbol);
@@ -52,7 +53,9 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
     return list;
   }, [symbol, watchlist]);
 
-  const selected = profiles.find((profile) => profile.id === selectedId) ?? profiles[0];
+  // Unassigned strategies stay in `profiles` so saving keeps their settings, but they are never shown.
+  const visible = profiles.filter((profile) => allowed.includes(profile.baseId));
+  const selected = visible.find((profile) => profile.id === selectedId) ?? visible[0];
 
   useEffect(() => {
     let cancelled = false;
@@ -82,7 +85,7 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
   };
 
   const addStrategy = () => {
-    const base = selected ?? profiles[0];
+    const base = selected;
     if (!base || profiles.length >= 20) return;
     const next = sanitizeStrategyProfile({
       ...base,
@@ -113,7 +116,7 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
         </div>
         <StrategyManagerHeader
           enabled={enabled}
-          profiles={profiles}
+          profiles={visible}
           globalRiskPct={globalRiskPct}
           mode={mode}
           preset={preset}
@@ -148,14 +151,14 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
         />
         <div className="sm-body">
           <StrategySidebar
-            profiles={profiles}
+            profiles={visible}
             selectedId={selected.id}
             onSelect={setSelectedId}
             onToggle={(id) =>
               setProfiles((current) => current.map((profile) => (profile.id === id ? { ...profile, enabled: !profile.enabled } : profile)))
             }
             onToggleGroup={(group: StrategyGroup, next) =>
-              setProfiles((current) => current.map((profile) => (profile.group === group ? { ...profile, enabled: next } : profile)))
+              setProfiles((current) => current.map((profile) => (profile.group === group && allowed.includes(profile.baseId) ? { ...profile, enabled: next } : profile)))
             }
             onConfigure={(id) => {
               setSelectedId(id);
@@ -175,7 +178,7 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
               if (!selected.custom) return;
               const next = profiles.filter((profile) => profile.id !== selected.id);
               setProfiles(next);
-              setSelectedId(next[0]?.id ?? "chochReversal");
+              setSelectedId(selected.baseId);
             }}
           />
         </div>

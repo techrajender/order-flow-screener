@@ -2,7 +2,6 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import PinPad from "@/components/PinPad";
 import { Icon } from "@/components/ui/Icons";
 import { Button } from "@/components/ui/Primitives";
@@ -57,7 +56,6 @@ export default function ProfileDrawer({
   const [newPin, setNewPin] = useState("");
   const [locking, setLocking] = useState(false);
   const hydrateLock = useTerminalLockStore((s) => s.hydrate);
-  const router = useRouter();
 
   useEffect(() => {
     let cancelled = false;
@@ -379,8 +377,8 @@ export default function ProfileDrawer({
             }
             forgetPrefsUser();
             clearCurrentUserId();
-            router.replace("/login");
-            router.refresh();
+            // A full page load also clears this user's settings from memory.
+            window.location.replace("/login");
           } finally {
             setLoggingOut(false);
             setLogoutOpen(false);

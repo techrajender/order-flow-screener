@@ -18,6 +18,14 @@ export async function unauthorizedIfAnonymous(): Promise<Response | null> {
   return Response.json({ error: "Sign in required" }, { status: 401, headers: { "cache-control": "no-store" } });
 }
 
+export async function requireApiSuperAdmin(): Promise<{ user: AuthUser } | { response: Response }> {
+  const auth = await requireApiUser();
+  if ("response" in auth || auth.user.role === "superadmin") return auth;
+  return {
+    response: Response.json({ error: "Super admin access required" }, { status: 403, headers: { "cache-control": "no-store" } }),
+  };
+}
+
 export async function requireApiUser(): Promise<{ user: AuthUser } | { response: Response }> {
   const user = await getCurrentUser();
   if (user) return { user };

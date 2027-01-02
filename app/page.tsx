@@ -6,7 +6,7 @@ import { findTerminalLock } from "@/lib/db/usersDb";
 async function AuthenticatedTerminal() {
   const user = await requireUser();
   const lock = await findTerminalLock(user.id);
-  return <Terminal username={user.username} initialLock={lock} />;
+  return <Terminal username={user.username} role={user.role} initialLock={lock} />;
 }
 
 export default function Page() {

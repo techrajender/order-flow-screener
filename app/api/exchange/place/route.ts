@@ -1,4 +1,5 @@
 import { requireApiUser } from "@/lib/auth/dal";
+import { findUserStrategies } from "@/lib/db/usersDb";
 import { linkExchangeOrder } from "@/lib/db/exchangeAccountsDb";
 import { placeExchangeOrder, type PlaceExchangeOrderInput } from "@/lib/exchange/trade";
 import { ExchangeRequestError } from "@/lib/exchange/errors";
@@ -18,6 +19,9 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     if (!isRecord(body)) return Response.json({ error: "Invalid order" }, { status: 400 });
+    if (typeof body.strategyId === "string" && !(await findUserStrategies(auth.user)).includes(body.strategyId)) {
+      return Response.json({ error: "This strategy is not assigned to you" }, { status: 403 });
+    }
     const input: PlaceExchangeOrderInput = {
       localOrderId: typeof body.localOrderId === "string" ? body.localOrderId : undefined,
       symbol: String(body.symbol ?? ""),

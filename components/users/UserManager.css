@@ -1,0 +1,51 @@
+/* Shares the Strategy Manager's tiles, bars and cards. */
+.um-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.46); pointer-events: auto; }
+.um-shell { width: min(760px, 100%); }
+.um-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.um-body { display: grid; flex: 1; align-content: start; grid-auto-rows: max-content; grid-template-columns: minmax(0, 1fr); gap: 10px; min-height: 0; padding: 10px; overflow: auto; }
+.um-body .sm-script-empty { margin: 0; padding: 16px; border: 1px dashed var(--sm-line); border-radius: 10px; color: var(--sm-muted); text-align: center; }
+
+.um-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--sm-line); border-radius: 10px; background: var(--sm-panel); color: var(--sm-muted); }
+.um-search:focus-within { border-color: var(--glass-line-strong); }
+.um-search svg { flex: 0 0 auto; width: 14px; height: 14px; }
+.um-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: 12px; }
+
+.um-table { border: 1px solid var(--sm-line); border-radius: 12px; overflow: hidden; }
+.um-table ul { margin: 0; padding: 0; list-style: none; }
+.um-item { border-top: 1px solid var(--sm-line); }
+.um-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 84px 104px 68px; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; font-size: 12px; }
+.um-head { min-height: 32px; background: var(--sm-panel); color: var(--sm-muted); font-size: 11px; }
+.um-head > :last-child { text-align: right; }
+.um-who, .um-status, .um-row-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.um-who .sm-tile { font-size: 11px; font-weight: 700; }
+.um-row-actions { justify-content: flex-end; gap: 6px; }
+.um-created { color: var(--sm-muted); }
+.um-admin-status { justify-self: start; }
+.um-only-narrow { display: none; }
+.um-item.is-inactive .um-who, .um-item.is-inactive .um-strategy-count { opacity: 0.55; }
+.um-delete { color: var(--sell); }
+.um-row-error { margin: 0; padding: 0 10px 10px; }
+
+.um-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px 10px; border-top: 1px solid var(--sm-line); background: var(--sm-panel); }
+.um-warning span { color: var(--text-secondary); font-size: 12px; line-height: 1.5; white-space: normal; }
+.um-form, .um-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.um-picker:disabled { opacity: 0.6; }
+.um-fields, .um-strategies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+.um-strategy { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border: 1px solid var(--sm-line); border-radius: 10px; }
+.um-strategy > .sm-text { flex: 1; }
+.um-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.um-inline-form { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--sm-line); border-radius: 10px; }
+.um-secret { display: flex; align-items: center; gap: 6px; }
+.um-secret > input { flex: 1; min-width: 0; }
+.um-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.um-actions .sm-save { height: 30px; }
+
+@media (max-width: 620px) {
+  .um-head { display: none; }
+  .um-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .um-created { display: none; }
+  .um-strategy-count { justify-self: end; color: var(--sm-muted); }
+  .um-only-narrow { display: inline; }
+}
+.um-body .login-error { color: var(--sell); }
+.um-body .profile-saved { color: var(--buy); }

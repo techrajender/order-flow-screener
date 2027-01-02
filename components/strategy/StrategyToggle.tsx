@@ -7,11 +7,13 @@ export function StrategyToggle({
   onChange,
   label,
   info,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
   info?: string;
+  disabled?: boolean;
 }) {
   return (
     <span className="sm-toggle-wrap">
@@ -19,6 +21,7 @@ export function StrategyToggle({
       <button
         type="button"
         role="switch"
+        disabled={disabled}
         aria-checked={checked}
         aria-label={label}
         className={`sm-toggle ${checked ? "is-on" : ""}`}

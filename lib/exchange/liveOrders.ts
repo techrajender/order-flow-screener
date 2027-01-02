@@ -125,6 +125,8 @@ export async function placeLiveTicket(opts: {
   tpPrice: number | null;
   slPrice: number | null;
   strategyId?: string | null;
+  /** Built-in strategy behind this ticket, checked against the user's assignments by the server. */
+  catalogStrategyId?: string | null;
   strategyLabel?: string | null;
 }): Promise<ChartOrder | null> {
   if (!useExchangeAccountStore.getState().loaded) {
@@ -162,6 +164,7 @@ export async function placeLiveTicket(opts: {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       symbol: opts.symbol,
+      strategyId: opts.catalogStrategyId ?? undefined,
       side: opts.side,
       kind: "market",
       orderTypeLabel: getOrderTypeLabel("market", opts.side, entryPrice, opts.lastPrice),

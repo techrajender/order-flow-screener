@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/lib/auth/dal";
-import { findTerminalLock, findUserProfile } from "@/lib/db/usersDb";
+import { findTerminalLock, findUserProfile, findUserStrategies } from "@/lib/db/usersDb";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -8,5 +8,6 @@ export async function GET() {
   }
   const profile = (await findUserProfile(user.id)) ?? { ...user, createdAt: 0 };
   const lock = await findTerminalLock(user.id);
-  return Response.json({ user: { ...profile, ...lock } }, { headers: { "cache-control": "no-store" } });
+  const strategies = await findUserStrategies(user);
+  return Response.json({ user: { ...profile, ...lock, strategies } }, { headers: { "cache-control": "no-store" } });
 }
