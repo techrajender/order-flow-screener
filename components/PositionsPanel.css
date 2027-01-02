@@ -804,6 +804,30 @@
   color: var(--sell);
 }
 
+.positions-history-export-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.positions-history-export-btn:hover:not(:disabled) {
+  background: var(--glass-fill-hover);
+  color: var(--text-primary);
+}
+
+.positions-history-export-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .positions-hit.is-hit {
   font-weight: 600;
 }

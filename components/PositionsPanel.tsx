@@ -39,6 +39,7 @@ import { useUIStore } from "@/lib/store/uiStore";
 import { OpenPositionRiskStats } from "@/components/positions/OpenPositionRiskStats";
 import { PositionsBarChip } from "@/components/positions/PositionsBarChip";
 import { PositionsPnlStat } from "@/components/positions/PositionsPnlStat";
+import { HistoryExport } from "@/components/positions/HistoryExport";
 import "./PositionsPanel.css";
 
 type BlotterTab = "positions" | "pending" | "history" | "alerts";
@@ -116,6 +117,7 @@ export default function PositionsPanel({
     if (heightProp === undefined) setHeightState(next);
   };
   const [menuOpen, setMenuOpen] = useState(false);
+  const [historyExportOpen, setHistoryExportOpen] = useState(false);
   const [alertPrice, setAlertPrice] = useState("");
   const [alertNote, setAlertNote] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -123,11 +125,11 @@ export default function PositionsPanel({
   useEffect(() => {
     if (!maximized) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMaximizedPanel(null);
+      if (event.key === "Escape" && !historyExportOpen) setMaximizedPanel(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [maximized, setMaximizedPanel]);
+  }, [maximized, setMaximizedPanel, historyExportOpen]);
 
   const refreshBlotter = async () => {
     if (refreshing) return;
@@ -393,6 +395,17 @@ export default function PositionsPanel({
                   type="button"
                   role="menuitem"
                   onClick={() => {
+                    setTab("history");
+                    setHistoryExportOpen(true);
+                    setMenuOpen(false);
+                  }}
+                >
+                  Export history
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
                     clearHistory();
                     setMenuOpen(false);
                   }}
@@ -452,7 +465,15 @@ export default function PositionsPanel({
               onSave={saveLive}
             />
           )}
-          {tab === "history" && <HistoryTable rows={history} empty="No closed trades" decimals={decimals} />}
+          {tab === "history" && (
+            <HistoryTable
+              rows={history}
+              empty="No closed trades"
+              decimals={decimals}
+              exportOpen={historyExportOpen}
+              onExportOpen={setHistoryExportOpen}
+            />
+          )}
           {tab === "alerts" && (
             <AlertsTable
               symbol={symbol}
@@ -1075,7 +1096,19 @@ function HitCell({ hit, label, tone }: { hit: boolean; label: string; tone: "buy
   return <td className={hit ? `positions-hit is-hit is-${tone}` : "positions-hit"}>{hit ? label : "—"}</td>;
 }
 
-function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; empty: string; decimals: number }) {
+function HistoryTable({
+  rows,
+  empty,
+  decimals,
+  exportOpen,
+  onExportOpen,
+}: {
+  rows: ClosedChartOrder[];
+  empty: string;
+  decimals: number;
+  exportOpen: boolean;
+  onExportOpen: (open: boolean) => void;
+}) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const groups = new Map<string, ClosedChartOrder[]>();
   for (const order of rows) {
@@ -1106,6 +1139,7 @@ function HistoryTable({ rows, empty, decimals }: { rows: ClosedChartOrder[]; emp
           <span className="is-sell">SL hit {stopHits}</span>
           <span>Manual {manualCloses}</span>
           {targetRate !== null && <span>Target rate {targetRate}%</span>}
+          <HistoryExport rows={rows} open={exportOpen} onOpenChange={onExportOpen} />
         </div>
       )}
       <table className="positions-table">

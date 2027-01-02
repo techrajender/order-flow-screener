@@ -257,6 +257,14 @@ time, Close time, Duration, Target hit, SL hit, Manual, Points, P/L.
 Duration is the time from entry to close. The app keeps the latest 200 closed
 trades. **Clear history** removes them from the panel.
 
+**Export** on the History tab, and **Export history** in the blotter menu, open
+a sliding drawer. Choose **All Scripts** or one symbol, then a date range:
+Today, Yesterday, Last 3 days, Last 5 days, Last week and Last month. Custom
+**From** and **To** dates sit below that, then the file type, **CSV** or
+**Excel**. The drawer shows the duration chosen, the selected dates, scripts,
+file type and trade count. The file includes every matching closed trade whose
+close time falls on those local dates, oldest first.
+
 ### Price Alerts
 
 Enter a price and an optional note, then **Add alert**. The alert fires when
@@ -308,6 +316,13 @@ Every place, fill, edit, close and cancel is also stored in `order_events`.
 | `components/positions/OpenPositionRiskStats.tsx` | Shared R:R, stop-loss USD and target USD figures |
 | `components/positions/PositionsPnlStat.tsx` | Shared P/L figure for the footer and collapsed bar |
 | `components/positions/PositionsBarChip.tsx` | Shared stacked stat with label, value and optional icon |
+| `components/positions/HistoryExport.tsx` | History Export button |
+| `components/positions/HistoryExportDrawer.tsx` | Sliding history export drawer |
+| `components/positions/HistoryExportQuickDates.tsx` | Today, yesterday, last 3/5 days, week and month |
+| `components/positions/HistoryExportCustomDates.tsx` | Custom From and To dates |
+| `components/positions/HistoryExportFileType.tsx` | CSV or Excel file type |
+| `components/positions/HistoryExportSelection.tsx` | Selected duration, dates, scripts and file type |
+| `lib/export/historyExport.ts` | History filters, CSV, Excel and filename |
 | `lib/render/chartOrderOverlay.ts` | Drawing and hit-testing the chart lines |
 | `lib/engine/chartOrders.ts` | Order math, fills, exits and account figures |
 | `lib/store/chartOrderStore.ts` | Order state |
