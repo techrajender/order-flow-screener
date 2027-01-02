@@ -497,6 +497,10 @@ Wave X One URLs, fingerprint, symbols, and trading calls are described in
 
 ### Workspace controls
 
+- Watchlist panel on the left: exchanges, the market / instrument / venue
+  form that used to sit in the header, and a symbol list with last price and
+  change. Hide it from the panel or the Panels menu, and show it again from
+  the header. The list is saved per user.
 - Market switching between crypto Perp, crypto Spot, FX and US Perp (US
   stock and ETF perpetuals, grouped as Stocks, ETFs, Leveraged ETFs and
   Pre-IPO in the instrument picker)
@@ -786,8 +790,8 @@ Next.js build files across runs. Docker Desktop enables BuildKit by default.
 
 ## Using the terminal
 
-1. Choose Perp, Spot, FX or US Perp in the Market selector.
-2. Choose an instrument from the Instrument selector.
+1. Choose Perp, Spot, FX or US Perp in the watchlist panel.
+2. Choose an instrument from the Instrument selector, or click a watchlist row.
 3. Select a timeframe.
 4. For Crypto and US Perp, choose a venue or the all-venue aggregate. Forex
    uses the internal Finnhub source automatically.

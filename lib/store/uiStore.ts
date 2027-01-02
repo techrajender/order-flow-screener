@@ -4,6 +4,14 @@ import { applyTheme, type Theme } from "@/lib/theme";
 import type { HeatmapSettings, MarketType, PanelVisibility, Timeframe, ToolProfile, VenueSelection } from "@/lib/types/market";
 import type { SurfaceKind } from "@/lib/engine/surfaces";
 import { FACTORY_DEFAULT_EXCHANGE, sanitizeDefaultExchange, type DefaultExchange } from "@/lib/config/defaultExchange";
+import {
+  addWatchlistSymbol,
+  DEFAULT_WATCHLIST,
+  removeWatchlistSymbol,
+  sanitizeWatchlist,
+  type WatchlistMap,
+  type WatchlistTab,
+} from "@/lib/watchlist/watchlist";
 import { DEFAULT_CHART_CANDLES, sanitizeHistoryCandles, setChartCandleLimit, type HistoryCandleLimit } from "@/lib/engine/ohlcHistory";
 import {
   DEFAULT_CANDLE_STYLE,
@@ -87,17 +95,17 @@ export type AppView = "terminal" | "surfaces";
 // individually toggleable from the Panels menu.
 export const PROFILE_PANELS: Record<ToolProfile, PanelVisibility> = {
   "order-flow": {
-    footprint: true, volumeProfile: true, heatmap: false, orderBook: true, obi: true,
+    footprint: true, volumeProfile: true, heatmap: false, watchlist: true, orderBook: true, obi: true,
     timeSales: true, cvd: true, volumeZ: true, volatility: false, depthOfMarket: false,
     liquidations: true, openInterest: true, venues: false,
   },
   liquidity: {
-    footprint: true, volumeProfile: true, heatmap: true, orderBook: true, obi: true,
+    footprint: true, volumeProfile: true, heatmap: true, watchlist: true, orderBook: true, obi: true,
     timeSales: false, cvd: false, volumeZ: false, volatility: false, depthOfMarket: true,
     liquidations: true, openInterest: false, venues: true,
   },
   volatility: {
-    footprint: true, volumeProfile: true, heatmap: false, orderBook: false, obi: false,
+    footprint: true, volumeProfile: true, heatmap: false, watchlist: true, orderBook: false, obi: false,
     timeSales: true, cvd: false, volumeZ: true, volatility: true, depthOfMarket: false,
     liquidations: false, openInterest: true, venues: false,
   },
@@ -669,7 +677,11 @@ export interface UIStore {
   scriptDefaults: ScriptSettings;
   /** Saved per-symbol overrides for Order Flow, Imbalance, Absorption, Chart, and SMC settings. */
   scriptSettings: Record<string, Partial<ScriptSettings>>;
+  /** Per-user symbol lists shown in the watchlist panel. */
+  watchlist: WatchlistMap;
   setActiveScript: (symbol: string, rememberSymbol?: boolean) => void;
+  addWatchSymbol: (tab: WatchlistTab, symbol: string) => void;
+  removeWatchSymbol: (tab: WatchlistTab, symbol: string) => void;
   setCvdView: (view: CvdView) => void;
   setLiquidationView: (view: LiquidationView) => void;
   setView: (view: AppView) => void;
@@ -848,7 +860,8 @@ function mergeUIPreferences(persisted: unknown, current: UIStore): UIStore {
     return {
     ...current,
     ...saved,
-    panels: { ...current.panels, ...(saved.panels ?? {}) },
+    panels: { ...current.panels, ...(saved.panels ?? {}), watchlist: saved.panels?.watchlist ?? current.panels.watchlist },
+    watchlist: sanitizeWatchlist(saved.watchlist ?? current.watchlist),
     heatmap: { ...current.heatmap, ...(saved.heatmap ?? {}) },
     chartWatermark: sanitizeChartWatermark(saved.chartWatermark ?? current.chartWatermark),
     cvdView: saved.cvdView === "spotPerp" ? "spotPerp" : "market",
@@ -939,6 +952,7 @@ export const useUIStore = create<UIStore>()(
         lastSymbol: null,
         scriptDefaults: defaultScriptSettings(),
         scriptSettings: {},
+        watchlist: { ...DEFAULT_WATCHLIST, futures: [...DEFAULT_WATCHLIST.futures], spot: [...DEFAULT_WATCHLIST.spot], forex: [...DEFAULT_WATCHLIST.forex], "us-perp": [...DEFAULT_WATCHLIST["us-perp"]] },
         setActiveScript: (symbol, rememberSymbol = true) =>
           persistSet((state) => {
             const key = normalizeScriptKey(symbol);
@@ -1181,6 +1195,10 @@ export const useUIStore = create<UIStore>()(
           // The liquidity workspace shows resting depth; the others start without it.
           persistSet({ toolProfile, panels, heatmap: { tradedVolume: panels.heatmap, restingLiquidity: toolProfile === "liquidity" } });
         },
+        addWatchSymbol: (tab, symbol) =>
+          persistSet((state) => ({ watchlist: addWatchlistSymbol(state.watchlist, tab, symbol) })),
+        removeWatchSymbol: (tab, symbol) =>
+          persistSet((state) => ({ watchlist: removeWatchlistSymbol(state.watchlist, tab, symbol) })),
         setPanelVisible: (panel, visible) =>
           persistSet((state) => ({
             panels: { ...state.panels, [panel]: visible },
@@ -1399,6 +1417,7 @@ export const useUIStore = create<UIStore>()(
         lastSymbol: state.lastSymbol,
         scriptDefaults: state.scriptDefaults,
         scriptSettings: state.scriptSettings,
+        watchlist: state.watchlist,
       }),
       migrate: migrateUIPreferences,
       merge: mergeUIPreferences,
@@ -1443,6 +1462,7 @@ export function snapshotUIPreferences(state: UIStore = useUIStore.getState()): R
     lastSymbol: state.lastSymbol,
     scriptDefaults: state.scriptDefaults,
     scriptSettings: state.scriptSettings,
+    watchlist: state.watchlist,
   };
 }
 

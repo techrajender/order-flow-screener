@@ -4,16 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { useFitDensity } from "@/hooks/useFitDensity";
 import { useSessionStore } from "@/lib/session/SessionContext";
-import { TIMEFRAME_OPTIONS, type PanelVisibility, type ToolProfile, type Venue, type VenueSelection } from "@/lib/types/market";
-import { FOREX_SYMBOLS } from "@/lib/config/venues";
+import { TIMEFRAME_OPTIONS, type PanelVisibility, type ToolProfile } from "@/lib/types/market";
 import { THEME_OPTIONS, type Theme } from "@/lib/theme";
-import { venueForMarket, venuesForSelection, venueSupports } from "@/lib/adapters/capabilities";
-import { ALL_ASSETS, METALS, venuesWithData } from "@/lib/config/instruments";
-import { FOREX_GROUPS } from "@/lib/config/venues";
-import { DEFAULT_STOCK_SYMBOL, displaySymbol, isStockSymbol, STOCK_GROUP_LABEL, stockSymbol, stockVenues } from "@/lib/config/stocks";
-import { STOCK_LISTINGS, type StockKind } from "@/lib/config/stockListings";
-import { AssetLogo, VenueLogo } from "@/components/AssetLogo";
-import { Picker, type PickerOption } from "@/components/ui/Picker";
+import { displaySymbol } from "@/lib/config/stocks";
+import { AssetLogo } from "@/components/AssetLogo";
 import { useUIStore } from "@/lib/store/uiStore";
 import { GitHubIcon, REPO_URL, Wordmark } from "@/components/Logo";
 import { Icon } from "@/components/ui/Icons";
@@ -28,38 +22,16 @@ import LockDuration from "@/components/LockDuration";
 import { useLayoutStore } from "@/lib/store/layoutStore";
 import { useTerminalLockStore } from "@/lib/store/terminalLockStore";
 import { isGridPanelId } from "@/lib/layout/gridPanels";
+import "./WatchlistPanel.css";
 
 const PROFILES: { value: ToolProfile; label: string; title: string }[] = [
   { value: "order-flow", label: "Order Flow", title: "Footprint, tape, CVD and volume z-score" },
   { value: "liquidity", label: "Liquidity", title: "Order book, depth, imbalance and traded-volume heatmap" },
   { value: "volatility", label: "Volatility", title: "Realized volatility, volume z-score and tape" },
 ];
-const VENUES: Record<"perpetual" | "spot", { value: Venue; label: string }[]> = {
-  perpetual: [
-    { value: "binance-futures", label: "Binance" }, { value: "bybit-futures", label: "Bybit" },
-    { value: "okx-futures", label: "OKX" }, { value: "hyperliquid", label: "Hyperliquid" },
-    { value: "bitget-futures", label: "Bitget" }, { value: "deribit", label: "Deribit" },
-    { value: "gate-futures", label: "Gate" },
-    { value: "kucoin-futures", label: "KuCoin" },
-    { value: "kraken-futures", label: "Kraken" },
-    { value: "htx-futures", label: "HTX" },
-  ],
-  spot: [
-    { value: "binance-spot", label: "Binance" }, { value: "coinbase-spot", label: "Coinbase" },
-    { value: "okx-spot", label: "OKX" }, { value: "bybit-spot", label: "Bybit" }, { value: "bitget-spot", label: "Bitget" },
-    { value: "gate-spot", label: "Gate" },
-    { value: "kucoin-spot", label: "KuCoin" },
-    { value: "kraken-spot", label: "Kraken" },
-    { value: "htx-spot", label: "HTX" },
-  ],
-};
-// The top bar's market switch. "US Perp" is a perpetual market (marketType
-// "perpetual") whose symbols are US stocks and ETFs ("TSLA.US").
-type MarketChoice = "perpetual" | "spot" | "forex" | "us-perp";
-const STOCK_GROUP_ORDER: StockKind[] = ["stock", "etf", "leveraged-etf", "pre-ipo"];
-const CRYPTO_DEFAULT = "BTCUSDT";
 
-const PANEL_ITEMS: { key: keyof PanelVisibility; label: string; hint: string; group: "Chart" | "Studies" | "Sidebar" }[] = [
+const PANEL_ITEMS: { key: keyof PanelVisibility; label: string; hint: string; group: "Workspace" | "Chart" | "Studies" | "Sidebar" }[] = [
+  { key: "watchlist", label: "Watchlist", hint: "Exchanges, market and symbol list", group: "Workspace" },
   { key: "volumeProfile", label: "Session profile", hint: "Volume by price beside the footprint", group: "Chart" },
   { key: "heatmap", label: "Traded-volume heatmap", hint: "Executed volume by price", group: "Chart" },
   { key: "cvd", label: "Cumulative delta", hint: "CVD, or spot vs perp CVD split", group: "Studies" },
@@ -83,13 +55,7 @@ export default function TopBar({ username }: { username?: string }) {
   const hydrateLock = useTerminalLockStore((s) => s.hydrate);
   const { ref: topbarRef } = useFitDensity<HTMLElement>(3);
   const symbol = useSessionStore((s) => s.symbol);
-  const venue = useSessionStore((s) => s.venue);
-  const marketType = useSessionStore((s) => s.marketType);
   const timeframe = useSessionStore((s) => s.timeframe);
-  const setSymbol = useSessionStore((s) => s.setSymbol);
-  const setVenue = useSessionStore((s) => s.setVenue);
-  const setSelectedVenues = useSessionStore((s) => s.setSelectedVenues);
-  const setMarketType = useSessionStore((s) => s.setMarketType);
   const setTimeframe = useSessionStore((s) => s.setTimeframe);
   const theme = useUIStore((s) => s.theme);
   const setTheme = useUIStore((s) => s.setTheme);
@@ -99,9 +65,6 @@ export default function TopBar({ username }: { username?: string }) {
   const setPanelVisible = useUIStore((s) => s.setPanelVisible);
   const view = useUIStore((s) => s.view);
   const setView = useUIStore((s) => s.setView);
-  const defaultVenue = useUIStore((s) => s.defaultVenue);
-  const defaultMarketType = useUIStore((s) => s.defaultMarketType);
-  const setDefaultExchange = useUIStore((s) => s.setDefaultExchange);
   const layoutMode = useLayoutStore((s) => s.mode);
   const gridLayout = useLayoutStore((s) => s.layout);
   const addGridPanel = useLayoutStore((s) => s.addPanel);
@@ -109,229 +72,42 @@ export default function TopBar({ username }: { username?: string }) {
   // During a replay the market is fixed by the recording.
   const replaying = useSessionStore((s) => s.replay !== null);
 
-  const isForex = marketType === "forex";
-  const isStock = isStockSymbol(symbol);
-  const market: MarketChoice = isStock ? "us-perp" : marketType;
-  // Metals picked from the FX list open their aggregated perpetual (real order flow).
-  const METAL_PREFIX = "metal:";
-  const coinOption = (asset: (typeof ALL_ASSETS)[number], kind: "perpetual" | "spot"): PickerOption<string> => {
-    const value = `${asset.base}USDT`;
-    const venues = venuesWithData(value, kind).length;
-    return {
-      value,
-      label: asset.kind === "metal" ? `${asset.base}/USDT` : value,
-      sub: asset.name,
-      // Common spellings: "BTCUSD", and for metals "XAUUSD" / "XAUSD".
-      keywords: `${asset.base} ${asset.name} ${asset.base}USD${asset.kind === "metal" ? ` ${asset.base}SD` : ""}`,
-      icon: <AssetLogo symbol={value} size={22} />,
-      group: asset.kind === "metal" ? "Metals" : "Crypto",
-      trailing: `${venues} venue${venues === 1 ? "" : "s"}`,
-    };
-  };
-  const stockOptions = (): PickerOption<string>[] =>
-    STOCK_GROUP_ORDER.flatMap((kind) =>
-      STOCK_LISTINGS.filter((stock) => stock.kind === kind).map((stock) => {
-        const value = stockSymbol(stock.ticker);
-        const venues = Object.keys(stock.venues).length;
-        return {
-          value,
-          label: stock.ticker,
-          sub: stock.name || (kind === "pre-ipo" ? "Pre-IPO perpetual" : "US perpetual"),
-          keywords: `${stock.ticker} ${stock.name} ${stock.ticker}USDT ${STOCK_GROUP_LABEL[kind]}`,
-          icon: <AssetLogo symbol={value} size={22} />,
-          group: STOCK_GROUP_LABEL[kind],
-          trailing: `${venues} venue${venues === 1 ? "" : "s"}`,
-        };
-      })
-    );
-  const instrumentOptions: PickerOption<string>[] = isStock
-    ? stockOptions()
-    : isForex
-    ? [
-        ...FOREX_SYMBOLS.map((pair) => ({
-          value: pair,
-          label: pair,
-          sub: FOREX_GROUPS[pair] === "Majors" ? "Major" : "Cross / exotic",
-          icon: <AssetLogo symbol={pair} size={22} />,
-          group: `FX ${FOREX_GROUPS[pair] === "Majors" ? "majors" : "crosses & exotics"}`,
-        })),
-        ...METALS.map((metal) => ({
-          value: `${METAL_PREFIX}${metal.base}USDT`,
-          label: `${metal.base}/USD`,
-          sub: `${metal.name} · perpetual order flow`,
-          keywords: `${metal.base} ${metal.name} ${metal.base}USD ${metal.base}USDT ${metal.base}SD`,
-          icon: <AssetLogo symbol={`${metal.base}USDT`} size={22} />,
-          group: "Metals",
-          trailing: `${metal.perp.length} venues`,
-        })),
-      ]
-    : ALL_ASSETS.filter((asset) => venuesWithData(`${asset.base}USDT`, marketType).length > 0).map((asset) =>
-        coinOption(asset, marketType === "spot" ? "spot" : "perpetual")
-      );
-  const venueOptions = marketType === "perpetual" || marketType === "spot" ? VENUES[marketType] : [];
-  const aggregateValue: VenueSelection = marketType === "perpetual" ? "all-perps" : "all-spot";
-
-  const aggregateFor = (sym: string) =>
-    venueOptions.filter((v) => venueSupports(v.value, sym, marketType)).map((v) => v.value);
-
-  const chooseSymbol = (next: string) => {
-    if (next.startsWith(METAL_PREFIX)) {
-      // From FX: switch to the metal's aggregated perpetual across every venue that trades it.
-      const metal = next.slice(METAL_PREFIX.length);
-      setMarketType("perpetual");
-      setSymbol(metal);
-      setVenue("all-perps");
-      setSelectedVenues([...venuesWithData(metal, "perpetual")]);
-      return;
-    }
-    setSymbol(next);
-    if (isForex) return;
-    if (venue === aggregateValue) setSelectedVenues(aggregateFor(next));
-    else if (!venueSupports(venue as Venue, next, marketType)) {
-      // The current exchange doesn't list this coin: fall back to the first one that does.
-      const fallback = venueOptions.find((v) => venueSupports(v.value, next, marketType));
-      if (fallback) setVenue(fallback.value);
-    }
-  };
-
-  // A single exchange keeps its market switch honest: Perp/Spot is disabled when
-  // that exchange has no such market, or doesn't list the current coin in it.
-  const venueLabel = (v: Venue) => [...VENUES.perpetual, ...VENUES.spot].find((o) => o.value === v)?.label ?? v;
-  const singleVenue = !isForex && venue !== "all-perps" && venue !== "all-spot" ? (venue as Venue) : null;
-  const marketBlocked = (target: "perpetual" | "spot"): string | undefined => {
-    // Leaving US Perp opens BTC on the crypto market, so judge the exchange by BTC.
-    const coin = isStock ? CRYPTO_DEFAULT : symbol;
-    if (!singleVenue || market === target) return undefined;
-    const kind = target === "spot" ? "spot" : "perpetual";
-    const counterpart = venueForMarket(singleVenue, target);
-    if (!counterpart) return `${venueLabel(singleVenue)} has no ${kind} market`;
-    if (!venueSupports(counterpart, coin, target)) return `${venueLabel(singleVenue)} has no ${coin.replace(/USDT$/, "")} ${kind} market`;
-    return undefined;
-  };
-  const perpBlocked = marketBlocked("perpetual");
-  const spotBlocked = marketBlocked("spot");
-
-  // Exchanges with only the other market, shown disabled so the gap is visible.
-  const otherMarketOnly =
-    isStock ? []
-    : marketType === "spot" ? VENUES.perpetual.filter((v) => !venueForMarket(v.value, "spot"))
-    : marketType === "perpetual" ? VENUES.spot.filter((v) => !venueForMarket(v.value, "perpetual"))
-    : [];
-
-  const isDefaultExchange = venue === defaultVenue && marketType === defaultMarketType;
-  const venuePickerOptions: PickerOption<VenueSelection>[] = [
-    {
-      value: aggregateValue,
-      label: isStock ? "All US perps" : marketType === "perpetual" ? "All perps" : "All spot",
-      sub: `Aggregated · ${aggregateFor(symbol).length} venues`,
-      icon: <VenueLogo venue={aggregateValue} size={20} />,
-      trailing: defaultVenue === aggregateValue && defaultMarketType === marketType ? "Default" : undefined,
-    },
-    ...venueOptions.map((v) => ({
-      value: v.value as VenueSelection,
-      // Hyperliquid's stock perps are the builder-deployed "xyz" market.
-      label: isStock && v.value === "hyperliquid" ? "Hyperliquid (xyz)" : v.label,
-      sub: venueSupports(v.value, symbol, marketType)
-        ? (isStock ? "US stock perpetual" : marketType === "perpetual" ? "Perpetual" : "Spot")
-        : `No ${displaySymbol(symbol)} market`,
-      disabled: !venueSupports(v.value, symbol, marketType),
-      icon: <VenueLogo venue={v.value} size={20} />,
-      trailing: defaultVenue === v.value && defaultMarketType === marketType ? "Default" : undefined,
-    })),
-    ...otherMarketOnly.map((v) => ({
-      value: v.value as VenueSelection,
-      label: v.label,
-      sub: marketType === "spot" ? "Perpetuals only" : "Spot only",
-      disabled: true,
-      icon: <VenueLogo venue={v.value} size={20} />,
-    })),
-  ];
-
-  const chooseVenue = (next: VenueSelection) => {
-    setVenue(next);
-    if (next === aggregateValue) {
-      setSelectedVenues(aggregateFor(symbol));
-    }
-  };
-
   return (
     <header className="topbar" ref={topbarRef}>
       <Link className="brand" href="/" aria-label="rapoX home">
         <Wordmark size={32} />
       </Link>
 
-      <fieldset className="topbar-market" disabled={replaying} title={replaying ? "Exit the replay to change the market" : undefined}>
       <div className="topbar-group">
-        <Segmented<MarketChoice>
-          value={market}
-          onChange={(next) => {
-            if (next === market) return;
-            if (next === "us-perp") {
-              // US stock perps open on every venue that lists the default stock.
-              setMarketType("perpetual");
-              setSymbol(DEFAULT_STOCK_SYMBOL);
-              setVenue("all-perps");
-              setSelectedVenues([...stockVenues(DEFAULT_STOCK_SYMBOL)]);
-              return;
-            }
-            setMarketType(next);
-            if (next === "forex") setSymbol("EUR/USD");
-            else if (isForex || isStock || venuesWithData(symbol, next).length === 0) {
-              setSymbol(CRYPTO_DEFAULT);
-              const aggregate = next === "perpetual" ? "all-perps" : "all-spot";
-              // An aggregate was resolved for the old instrument; resolve it for BTC.
-              if (venue === "all-perps" || venue === "all-spot") setSelectedVenues(venuesForSelection(aggregate, next, CRYPTO_DEFAULT));
-              // A stock venue that doesn't list BTC in this market falls back to the aggregate.
-              else if (isStock && next === "perpetual" && !venueSupports(venue as Venue, CRYPTO_DEFAULT, next)) {
-                setVenue(aggregate);
-                setSelectedVenues(venuesForSelection(aggregate, next, CRYPTO_DEFAULT));
-              }
-            }
+        <button
+          type="button"
+          className="topbar-symbol"
+          aria-label={`Current instrument ${displaySymbol(symbol)}`}
+          title={panels.watchlist ? displaySymbol(symbol) : "Show watchlist"}
+          onClick={() => {
+            if (!panels.watchlist) setPanelVisible("watchlist", true);
           }}
-          options={[
-            { value: "perpetual", label: "Perp", title: perpBlocked ?? "Crypto perpetual futures", disabled: !!perpBlocked },
-            { value: "spot", label: "Spot", title: spotBlocked ?? "Crypto spot", disabled: !!spotBlocked },
-            { value: "forex", label: "FX", title: "Foreign exchange" },
-            { value: "us-perp", label: "US Perp", title: "US stock and ETF perpetuals, traded around the clock" },
-          ]}
-          ariaLabel="Market"
-        />
-      </div>
-
-      <div className="topbar-group">
-        <Picker
-          searchable
-          className="instrument-picker"
-          value={symbol}
-          options={instrumentOptions}
-          onChange={chooseSymbol}
-          ariaLabel="Instrument"
-          width={300}
-        />
-        {!isForex && (
-          <Picker
-            value={venue}
-            options={venuePickerOptions}
-            onChange={chooseVenue}
-            ariaLabel="Venue"
-            width={260}
-            footer={
-              <Button
-                className={`chip ${isDefaultExchange ? "is-active" : ""}`}
-                disabled={isDefaultExchange}
-                title={isDefaultExchange ? "This exchange opens by default" : "Open this exchange by default next time"}
-                onClick={() => setDefaultExchange({ venue, marketType })}
-              >
-                {isDefaultExchange ? "Default exchange" : "Set as default exchange"}
-              </Button>
-            }
-          />
+        >
+          <AssetLogo symbol={symbol} size={18} />
+          <span>{displaySymbol(symbol)}</span>
+        </button>
+        {!panels.watchlist && view === "terminal" && (
+          <Button
+            className="chip"
+            aria-label="Show watchlist"
+            title="Show watchlist"
+            onClick={() => setPanelVisible("watchlist", true)}
+          >
+            <Icon.Eye />
+            <span className="hide-compact">Watchlist</span>
+          </Button>
         )}
       </div>
 
-      <div className="topbar-group">
-        <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS} ariaLabel="Candle interval" />
-      </div>
+      <fieldset className="topbar-market" disabled={replaying} title={replaying ? "Exit the replay to change the market" : undefined}>
+        <div className="topbar-group">
+          <Segmented accent value={timeframe} onChange={setTimeframe} options={TIMEFRAME_OPTIONS} ariaLabel="Candle interval" />
+        </div>
       </fieldset>
 
       <div className="topbar-spacer" />
@@ -367,7 +143,7 @@ export default function TopBar({ username }: { username?: string }) {
         {layoutMode === "classic" && view === "terminal" && <Segmented value={toolProfile} onChange={setToolProfile} options={PROFILES} ariaLabel="Workspace" />}
         <LayoutMenu />
         <Menu hint="Panels" label={<><Icon.Layout /><span className="hide-compact">Panels</span></>}>
-          {(["Chart", "Studies", "Sidebar"] as const).map((group) => (
+          {(["Workspace", "Chart", "Studies", "Sidebar"] as const).map((group) => (
             <MenuSection key={group} title={group}>
               {PANEL_ITEMS.filter((item) => item.group === group).map((item) => (
                 <MenuCheckbox

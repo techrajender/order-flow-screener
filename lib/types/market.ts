@@ -323,6 +323,7 @@ export interface PanelVisibility {
   footprint: boolean;
   volumeProfile: boolean; // session profile attached to the footprint
   heatmap: boolean; // traded-volume heatmap behind the footprint
+  watchlist: boolean; // exchanges, market switch and symbol list
   orderBook: boolean;
   obi: boolean;
   timeSales: boolean;

@@ -27,6 +27,7 @@ import GridWorkspace from "@/components/GridWorkspace";
 import SurfacesView from "@/components/SurfacesView";
 import { applyTheme } from "@/lib/theme";
 import TopBar from "@/components/TopBar";
+import WatchlistPanel from "@/components/WatchlistPanel";
 import TerminalLockHost from "@/components/TerminalLockHost";
 import type { TerminalLockSnapshot } from "@/lib/store/terminalLockStore";
 import MarketStatsBar from "@/components/MarketStatsBar";
@@ -101,6 +102,7 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
   const positionsAboveStudies = useUIStore((s) => s.positionsAboveStudies);
   const setPositionsAboveStudies = useUIStore((s) => s.setPositionsAboveStudies);
   const [sidebarWidth, setSidebarWidth] = React.useState(320);
+  const [watchlistWidth, setWatchlistWidth] = React.useState(280);
   const [dockHeight, setDockHeight] = React.useState(236);
   const [blotterHeight, setBlotterHeight] = React.useState(228);
   const [blotterCollapsed, setBlotterCollapsed] = React.useState(false);
@@ -275,13 +277,21 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
 
       {view === "surfaces" ? (
         <SurfacesView />
-      ) : layoutMode === "grid" ? (
+      ) : (
+      <div className="workspace">
+        {panels.watchlist && (
+          <aside className="watchlist-rail" style={{ width: watchlistWidth }}>
+            <ResizeHandle direction="right" onResize={(d) => setWatchlistWidth((w) => clamp(w + d, 240, 420))} />
+            <WatchlistPanel />
+          </aside>
+        )}
+        {layoutMode === "grid" ? (
         <div className={`grid-shell ${positionsAboveStudies ? "is-positions-above" : ""}`}>
           <GridWorkspace />
           {blotter}
         </div>
-      ) : (
-      <div className="workspace">
+        ) : (
+        <>
         <div className={`workspace-main ${positionsAboveStudies ? "is-positions-above" : ""}`} ref={workspaceMainRef}>
           <div className="chart-area">
             <FootprintChart />
@@ -323,6 +333,8 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
               </div>
             )}
           </aside>
+        )}
+        </>
         )}
       </div>
       )}
