@@ -5,6 +5,7 @@ import type { ExchangeConnection, ExchangeConnectionInput } from "@/lib/exchange
 
 interface ExchangeRow {
   id: string;
+  user_id: string | null;
   provider: string;
   name: string;
   base_url: string;
@@ -32,20 +33,20 @@ function makeId(): string {
   return `ex-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export async function listExchanges(): Promise<ExchangeConnection[]> {
-  await backfillAccountExchanges();
+export async function listExchanges(userId: string): Promise<ExchangeConnection[]> {
+  await backfillAccountExchanges(userId);
   const db = await getOrdersSql();
-  const rows = await db.all<ExchangeRow>("SELECT * FROM exchanges ORDER BY created_at DESC");
+  const rows = await db.all<ExchangeRow>("SELECT * FROM exchanges WHERE user_id = ? ORDER BY created_at DESC", [userId]);
   return rows.map(fromRow);
 }
 
-export async function getExchange(id: string): Promise<ExchangeConnection | null> {
+export async function getExchange(userId: string, id: string): Promise<ExchangeConnection | null> {
   const db = await getOrdersSql();
-  const row = await db.get<ExchangeRow>("SELECT * FROM exchanges WHERE id = ?", [id]);
+  const row = await db.get<ExchangeRow>("SELECT * FROM exchanges WHERE id = ? AND user_id = ?", [id, userId]);
   return row ? fromRow(row) : null;
 }
 
-export async function createExchange(input: ExchangeConnectionInput): Promise<ExchangeConnection> {
+export async function createExchange(userId: string, input: ExchangeConnectionInput): Promise<ExchangeConnection> {
   const provider = requireExchangeProvider(input.provider);
   const baseUrl = normalizeExchangeBaseUrl(input.baseUrl || provider.defaultUrl);
   if (!baseUrl) throw new Error("Enter a valid exchange URL");
@@ -60,46 +61,59 @@ export async function createExchange(input: ExchangeConnectionInput): Promise<Ex
   };
   const db = await getOrdersSql();
   await db.run(
-    `INSERT INTO exchanges (id, provider, name, base_url, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [exchange.id, exchange.provider, exchange.name, exchange.baseUrl, exchange.createdAt, exchange.updatedAt]
+    `INSERT INTO exchanges (id, user_id, provider, name, base_url, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [exchange.id, userId, exchange.provider, exchange.name, exchange.baseUrl, exchange.createdAt, exchange.updatedAt]
   );
   return exchange;
 }
 
-export async function findOrCreateExchange(providerId: string, baseUrl: string, name?: string): Promise<ExchangeConnection> {
+export async function findOrCreateExchange(
+  userId: string,
+  providerId: string,
+  baseUrl: string,
+  name?: string
+): Promise<ExchangeConnection> {
   const provider = requireExchangeProvider(providerId);
   const normalized = normalizeExchangeBaseUrl(baseUrl || provider.defaultUrl);
   if (!normalized) throw new Error("Enter a valid exchange URL");
   const db = await getOrdersSql();
   const existing = await db.get<ExchangeRow>(
-    "SELECT * FROM exchanges WHERE provider = ? AND base_url = ? ORDER BY created_at DESC",
-    [provider.id, normalized]
+    "SELECT * FROM exchanges WHERE user_id = ? AND provider = ? AND base_url = ? ORDER BY created_at DESC",
+    [userId, provider.id, normalized]
   );
   if (existing) return fromRow(existing);
-  return createExchange({ provider: provider.id, baseUrl: normalized, name: name || provider.label });
+  return createExchange(userId, { provider: provider.id, baseUrl: normalized, name: name || provider.label });
 }
 
-export async function deleteExchange(id: string): Promise<void> {
+export async function deleteExchange(userId: string, id: string): Promise<void> {
   const db = await getOrdersSql();
   await db.transaction(async (tx) => {
-    const accounts = await tx.all<{ id: string }>("SELECT id FROM exchange_accounts WHERE exchange_id = ?", [id]);
+    const accounts = await tx.all<{ id: string }>(
+      "SELECT id FROM exchange_accounts WHERE exchange_id = ? AND user_id = ?",
+      [id, userId]
+    );
     for (const account of accounts) {
-      await tx.run("DELETE FROM exchange_order_links WHERE account_id = ?", [account.id]);
+      await tx.run("DELETE FROM exchange_order_links WHERE account_id = ? AND user_id = ?", [account.id, userId]);
     }
-    await tx.run("DELETE FROM exchange_accounts WHERE exchange_id = ?", [id]);
-    await tx.run("DELETE FROM exchanges WHERE id = ?", [id]);
+    await tx.run("DELETE FROM exchange_accounts WHERE exchange_id = ? AND user_id = ?", [id, userId]);
+    await tx.run("DELETE FROM exchanges WHERE id = ? AND user_id = ?", [id, userId]);
   });
 }
 
-export async function backfillAccountExchanges(): Promise<void> {
+export async function backfillAccountExchanges(userId: string): Promise<void> {
   const db = await getOrdersSql();
   const orphans = await db.all<{ id: string; provider: string; base_url: string; name: string }>(
-    "SELECT id, provider, base_url, name FROM exchange_accounts WHERE exchange_id IS NULL OR exchange_id = ''"
+    "SELECT id, provider, base_url, name FROM exchange_accounts WHERE user_id = ? AND (exchange_id IS NULL OR exchange_id = '')",
+    [userId]
   );
   for (const account of orphans) {
     const providerId = account.provider || "wavexone";
-    const exchange = await findOrCreateExchange(providerId, account.base_url, account.name);
-    await db.run("UPDATE exchange_accounts SET exchange_id = ? WHERE id = ?", [exchange.id, account.id]);
+    const exchange = await findOrCreateExchange(userId, providerId, account.base_url, account.name);
+    await db.run("UPDATE exchange_accounts SET exchange_id = ? WHERE id = ? AND user_id = ?", [
+      exchange.id,
+      account.id,
+      userId,
+    ]);
   }
 }

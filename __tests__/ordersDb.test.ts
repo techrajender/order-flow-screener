@@ -3,8 +3,18 @@ import os from "node:os";
 import path from "node:path";
 import { ordersDbDriver } from "@/lib/db/driver";
 import { migrateOrdersDb, openOrdersClient } from "@/lib/db/migrate";
-import { readOrderLedger, writeOrderLedger } from "@/lib/db/ordersDb";
+import { getOrdersSql, readOrderLedger, writeOrderLedger } from "@/lib/db/ordersDb";
 import { createSqliteClient, openSqliteDatabase } from "@/lib/db/sqliteClient";
+import { createUser, findUserByUsername } from "@/lib/db/usersDb";
+import { hashPassword } from "@/lib/auth/password";
+import { DEFAULT_ADMIN_USER } from "@/lib/auth/constants";
+
+async function adminUserId(): Promise<string> {
+  await getOrdersSql();
+  const user = await findUserByUsername(DEFAULT_ADMIN_USER);
+  if (!user) throw new Error("default admin missing");
+  return user.id;
+}
 
 describe("orders database driver", () => {
   const original = process.env.ORDERS_DB;
@@ -64,10 +74,12 @@ describe("sqlite order migrations and ledger", () => {
       "009_order_status.sql",
       "010_users.sql",
       "011_terminal_lock.sql",
+      "012_user_scope.sql",
     ]);
     expect(second).toEqual([]);
 
-    const saved = await writeOrderLedger({
+    const userId = await adminUserId();
+    const saved = await writeOrderLedger(userId, {
       orders: [
         {
           id: "ord-1",
@@ -99,6 +111,7 @@ describe("sqlite order migrations and ledger", () => {
       defaultLeverage: 100,
       pillDisplay: "usd",
       showZoneFill: true,
+      zoneBox: { leftRatio: 0.2, rightRatio: 0.8 },
     });
 
     expect(saved.driver).toBe("sqlite");
@@ -108,13 +121,14 @@ describe("sqlite order migrations and ledger", () => {
     expect(saved.orders[0]?.accountId).toBe("acct-live");
     expect(saved.orders[0]?.remoteOrderId).toBe("wx-1001");
     expect(saved.orders[0]?.status).toBe("open");
-    expect(saved.migrations).toHaveLength(11);
+    expect(saved.migrations).toHaveLength(12);
 
-    const loaded = await readOrderLedger();
+    const loaded = await readOrderLedger(userId);
     expect(loaded.orders).toHaveLength(1);
     expect(loaded.orders[0]?.placedAsk).toBe(50000);
     expect(loaded.orders[0]?.accountId).toBe("acct-live");
     expect(loaded.orders[0]?.remoteOrderId).toBe("wx-1001");
+    expect(loaded.zoneBox).toEqual({ leftRatio: 0.2, rightRatio: 0.8 });
   });
 
   it("keeps account and exchange ids when a later snapshot omits them, and on history", async () => {
@@ -136,7 +150,8 @@ describe("sqlite order migrations and ledger", () => {
       accountId: "acct-live",
       remoteOrderId: "wx-2002",
     };
-    await writeOrderLedger({
+    const userId = await adminUserId();
+    await writeOrderLedger(userId, {
       orders: [open],
       history: [],
       cancelled: [],
@@ -146,7 +161,7 @@ describe("sqlite order migrations and ledger", () => {
       showZoneFill: true,
     });
 
-    await writeOrderLedger({
+    await writeOrderLedger(userId, {
       orders: [
         {
           id: open.id,
@@ -172,12 +187,12 @@ describe("sqlite order migrations and ledger", () => {
       pillDisplay: "usd",
       showZoneFill: true,
     });
-    const kept = await readOrderLedger();
+    const kept = await readOrderLedger(userId);
     expect(kept.orders[0]?.accountId).toBe("acct-live");
     expect(kept.orders[0]?.remoteOrderId).toBe("wx-2002");
     expect(kept.orders[0]?.status).toBe("filled");
 
-    await writeOrderLedger({
+    await writeOrderLedger(userId, {
       orders: [],
       history: [
         {
@@ -195,7 +210,7 @@ describe("sqlite order migrations and ledger", () => {
       pillDisplay: "usd",
       showZoneFill: true,
     });
-    const closed = await readOrderLedger();
+    const closed = await readOrderLedger(userId);
     expect(closed.history[0]?.accountId).toBe("acct-live");
     expect(closed.history[0]?.remoteOrderId).toBe("wx-2002");
   });
@@ -203,5 +218,53 @@ describe("sqlite order migrations and ledger", () => {
   it("opens the configured SQLite client", async () => {
     const client = await openOrdersClient();
     expect(client.driver).toBe("sqlite");
+  });
+
+  it("keeps each user's orders separate", async () => {
+    const adminId = await adminUserId();
+    const other = await createUser({
+      username: `user-${Date.now()}`,
+      passwordHash: await hashPassword("password1"),
+      role: "user",
+    });
+    await writeOrderLedger(adminId, {
+      orders: [
+        {
+          id: "ord-admin",
+          symbol: "BTCUSDT",
+          side: "buy",
+          kind: "market",
+          orderTypeLabel: "Market Buy",
+          entryPrice: 50000,
+          qty: 0.2,
+          tpPrice: null,
+          slPrice: null,
+          leverage: 100,
+          status: "open",
+          createdAt: 4,
+        },
+      ],
+      history: [],
+      cancelled: [],
+      priceAlerts: [],
+      defaultLeverage: 50,
+      pillDisplay: "pips",
+      showZoneFill: false,
+    });
+    const otherLedger = await readOrderLedger(other.id);
+    expect(otherLedger.orders).toHaveLength(0);
+    expect(otherLedger.defaultLeverage).toBe(100);
+    await writeOrderLedger(other.id, {
+      orders: [],
+      history: [],
+      cancelled: [],
+      priceAlerts: [],
+      defaultLeverage: 25,
+      pillDisplay: "usd",
+      showZoneFill: true,
+    });
+    const adminLedger = await readOrderLedger(adminId);
+    expect(adminLedger.orders.some((order) => order.id === "ord-admin")).toBe(true);
+    expect(adminLedger.defaultLeverage).toBe(50);
   });
 });

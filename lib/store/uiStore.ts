@@ -1406,6 +1406,57 @@ export const useUIStore = create<UIStore>()(
   )
 );
 
+export function snapshotUIPreferences(state: UIStore = useUIStore.getState()): Record<string, unknown> {
+  return {
+    toolProfile: state.toolProfile,
+    panels: state.panels,
+    theme: state.theme,
+    heatmap: state.heatmap,
+    chartWatermark: state.chartWatermark,
+    footprintMode: state.footprintMode,
+    footprintView: state.footprintView,
+    splitView: state.splitView,
+    splitRatio: state.splitRatio,
+    splitSyncCrosshair: state.splitSyncCrosshair,
+    splitSyncInterval: state.splitSyncInterval,
+    splitCandleTimeframe: state.splitCandleTimeframe,
+    chartLayout: state.chartLayout,
+    activePaneId: state.activePaneId,
+    paneSettings: state.paneSettings,
+    indicators: state.indicators,
+    studiesCollapsed: state.studiesCollapsed,
+    positionsAboveStudies: state.positionsAboveStudies,
+    view: state.view,
+    surface: state.surface,
+    cvdView: state.cvdView,
+    liquidationView: state.liquidationView,
+    defaultVenue: state.defaultVenue,
+    defaultMarketType: state.defaultMarketType,
+    historyCandles: state.historyCandles,
+    absorption: state.absorption,
+    imbalance: state.imbalance,
+    supportResistanceStyle: state.supportResistanceStyle,
+    candleValueArea: state.candleValueArea,
+    candleStyle: state.candleStyle,
+    smc: state.smc,
+    activeScript: state.activeScript,
+    lastSymbol: state.lastSymbol,
+    scriptDefaults: state.scriptDefaults,
+    scriptSettings: state.scriptSettings,
+  };
+}
+
+export function applyUIPreferences(saved: unknown): void {
+  const merged = mergeUIPreferences(saved, useUIStore.getState());
+  useUIStore.setState(merged);
+  if (typeof document !== "undefined") applyTheme(merged.theme);
+  setChartCandleLimit(merged.historyCandles);
+}
+
+export function resetUIPreferences(): void {
+  applyUIPreferences(snapshotUIPreferences(useUIStore.getInitialState()));
+}
+
 /** Apply saved UI prefs, including every indicator and absorption config, before the first paint. */
 export function hydrateUIPreferences(): void {
   if (typeof window === "undefined" || uiHydrating) return;

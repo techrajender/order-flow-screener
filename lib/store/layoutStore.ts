@@ -40,7 +40,7 @@ export interface SavedLayout {
 
 export const MAX_SAVED_LAYOUTS = 12;
 
-interface LayoutStore {
+export interface LayoutStore {
   mode: LayoutMode;
   editing: boolean; // not persisted
   layout: GridItem[];
@@ -267,3 +267,23 @@ export const useLayoutStore = create<LayoutStore>()(
     }
   )
 );
+
+export function snapshotLayoutPreferences(state: LayoutStore = useLayoutStore.getState()): Record<string, unknown> {
+  return {
+    mode: state.mode,
+    layout: state.layout,
+    saved: state.saved,
+    activeId: state.activeId,
+    dirty: state.dirty,
+  };
+}
+
+export function applyLayoutPreferences(saved: unknown): void {
+  const current = useLayoutStore.getState();
+  const merged = useLayoutStore.persist.getOptions().merge?.(saved, current) ?? current;
+  useLayoutStore.setState(merged);
+}
+
+export function resetLayoutPreferences(): void {
+  applyLayoutPreferences(snapshotLayoutPreferences(useLayoutStore.getInitialState()));
+}

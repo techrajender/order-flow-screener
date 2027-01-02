@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import {
   deleteExchangeAccount,
   getExchangeAccount,
@@ -28,16 +28,16 @@ function parseInput(body: unknown): ExchangeAccountInput | null {
 }
 
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const { id } = await context.params;
-    const current = await getExchangeAccount(id);
+    const current = await getExchangeAccount(auth.user.id, id);
     if (!current) return Response.json({ error: "Account not found" }, { status: 404 });
     const input = parseInput(await request.json());
     if (!input) return Response.json({ error: "Invalid account" }, { status: 400 });
     if (!input.baseUrl) input.baseUrl = current.baseUrl;
-    const updated = await updateExchangeAccount(id, input);
+    const updated = await updateExchangeAccount(auth.user.id, id, input);
     const connected = await connectExchangeAccount(updated);
     return Response.json({ account: toPublicAccount(connected) }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
@@ -47,11 +47,13 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const { id } = await context.params;
-    await deleteExchangeAccount(id);
+    const current = await getExchangeAccount(auth.user.id, id);
+    if (!current) return Response.json({ error: "Account not found" }, { status: 404 });
+    await deleteExchangeAccount(auth.user.id, id);
     return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not delete the account";

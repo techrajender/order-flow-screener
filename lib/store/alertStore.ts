@@ -2,8 +2,8 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { DEFAULT_ALERT_SETTINGS, type AlertEvent, type AlertSettings } from "@/lib/engine/alerts";
 
-// Alert rules and delivery preferences persist per browser, like the
-// indicator settings. The alert log is kept for this page view only.
+// Alert rules and delivery preferences persist per signed-in user.
+// The alert log is kept for this page view only.
 
 export interface LoggedAlert extends AlertEvent {
   symbol: string;
@@ -74,6 +74,20 @@ export const useAlertStore = create<AlertStore>()(
     }
   )
 );
+
+export function snapshotAlertPreferences(): Record<string, unknown> {
+  return { settings: useAlertStore.getState().settings };
+}
+
+export function applyAlertPreferences(saved: unknown): void {
+  const current = useAlertStore.getState();
+  const merged = useAlertStore.persist.getOptions().merge?.(saved, current) ?? current;
+  useAlertStore.setState(merged);
+}
+
+export function resetAlertPreferences(): void {
+  applyAlertPreferences({ settings: DEFAULT_ALERT_SETTINGS });
+}
 
 /** True when alerts should keep the feed running while the tab is hidden. */
 export function alertsNeedBackground(): boolean {

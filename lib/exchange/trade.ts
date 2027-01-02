@@ -41,12 +41,17 @@ export interface ModifyExchangeOrderInput {
   slipEntry?: boolean;
 }
 
-async function resolveLiveTicket(localOrderId: string, accountId?: string | null, remoteOrderId?: string | null) {
-  const link = await getExchangeOrderLink(localOrderId);
+async function resolveLiveTicket(
+  userId: string,
+  localOrderId: string,
+  accountId?: string | null,
+  remoteOrderId?: string | null
+) {
+  const link = await getExchangeOrderLink(userId, localOrderId);
   const resolvedAccountId = (accountId && accountId.trim()) || link?.accountId || null;
   const resolvedRemoteId = (remoteOrderId && remoteOrderId.trim()) || link?.remoteOrderId || null;
   if (!resolvedAccountId || !resolvedRemoteId) return null;
-  const account = await getExchangeAccount(resolvedAccountId);
+  const account = await getExchangeAccount(userId, resolvedAccountId);
   if (!account) {
     throw new ExchangeRequestError("The account for this order is no longer saved", 400);
   }
@@ -66,8 +71,8 @@ export async function connectExchangeAccount(account: ExchangeAccount): Promise<
   return adapterFor(account).connect(account);
 }
 
-export async function placeExchangeOrder(input: PlaceExchangeOrderInput) {
-  const account = await getActiveExchangeAccount();
+export async function placeExchangeOrder(userId: string, input: PlaceExchangeOrderInput) {
+  const account = await getActiveExchangeAccount(userId);
   if (!account) return { routed: false as const };
 
   const unitSize = getSlippageUnitSize(account.slippageUnit, input.pipSize);
@@ -100,8 +105,8 @@ export async function placeExchangeOrder(input: PlaceExchangeOrderInput) {
   };
 }
 
-export async function modifyExchangeOrder(input: ModifyExchangeOrderInput) {
-  const ticket = await resolveLiveTicket(input.localOrderId, input.accountId, input.remoteOrderId);
+export async function modifyExchangeOrder(userId: string, input: ModifyExchangeOrderInput) {
+  const ticket = await resolveLiveTicket(userId, input.localOrderId, input.accountId, input.remoteOrderId);
   if (!ticket) return { routed: false as const };
 
   const liveAccount = ticket.account;
@@ -130,15 +135,16 @@ export async function modifyExchangeOrder(input: ModifyExchangeOrderInput) {
 }
 
 export async function closeExchangeOrder(
+  userId: string,
   localOrderId: string,
   pending: boolean,
   accountId?: string | null,
   remoteOrderId?: string | null
 ) {
-  const ticket = await resolveLiveTicket(localOrderId, accountId, remoteOrderId);
+  const ticket = await resolveLiveTicket(userId, localOrderId, accountId, remoteOrderId);
   if (!ticket) return { routed: false as const };
   await adapterFor(ticket.account).close(ticket.account, ticket.remoteOrderId, pending);
-  await unlinkExchangeOrder(localOrderId);
+  await unlinkExchangeOrder(userId, localOrderId);
   return { routed: true as const };
 }
 

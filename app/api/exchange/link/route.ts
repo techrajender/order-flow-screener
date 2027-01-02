@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import { linkExchangeOrder } from "@/lib/db/exchangeAccountsDb";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -6,8 +6,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function POST(request: Request) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const body = await request.json();
     if (
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     ) {
       return Response.json({ error: "Invalid order link" }, { status: 400 });
     }
-    await linkExchangeOrder(body.localOrderId, body.accountId, body.remoteOrderId);
+    await linkExchangeOrder(auth.user.id, body.localOrderId, body.accountId, body.remoteOrderId);
     return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not link the exchange order";

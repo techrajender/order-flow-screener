@@ -1,14 +1,12 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
-import { getOrdersSql } from "@/lib/db/ordersDb";
-import { listExchangeAccounts, toPublicAccount } from "@/lib/db/exchangeAccountsDb";
+import { requireApiUser } from "@/lib/auth/dal";
+import { clearActiveExchangeAccounts, listExchangeAccounts, toPublicAccount } from "@/lib/db/exchangeAccountsDb";
 
 export async function POST() {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
-    const db = await getOrdersSql();
-    await db.run("UPDATE exchange_accounts SET active = 0, updated_at = ?", [Date.now()]);
-    const accounts = await listExchangeAccounts();
+    await clearActiveExchangeAccounts(auth.user.id);
+    const accounts = await listExchangeAccounts(auth.user.id);
     return Response.json(
       { accounts: accounts.map(toPublicAccount), paper: true },
       { headers: { "cache-control": "no-store" } }

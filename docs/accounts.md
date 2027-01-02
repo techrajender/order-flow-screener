@@ -9,7 +9,8 @@ adapter today; its URLs, fingerprint, and trading calls are described in
 venue that does not have a trading adapter yet.
 
 Accounts and exchanges are saved in the same database as orders: SQLite at
-`data/orders.sqlite` by default, or Postgres when `ORDERS_DB=postgres`. The
+`data/orders.sqlite` by default, or Postgres when `ORDERS_DB=postgres`. Each
+signed-in user has their own exchanges, accounts, and default account. The
 account list API returns a masked token hint such as `••••1234`. The full
 token stays on the server.
 

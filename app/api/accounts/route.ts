@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import {
   createExchangeAccount,
   listExchangeAccounts,
@@ -28,10 +28,10 @@ function parseInput(body: unknown): ExchangeAccountInput | null {
 }
 
 export async function GET() {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
-    const accounts = await listExchangeAccounts();
+    const accounts = await listExchangeAccounts(auth.user.id);
     return Response.json(
       { accounts: accounts.map(toPublicAccount) },
       { headers: { "cache-control": "no-store" } }
@@ -43,12 +43,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const input = parseInput(await request.json());
     if (!input) return Response.json({ error: "Invalid account" }, { status: 400 });
-    const created = await createExchangeAccount(input);
+    const created = await createExchangeAccount(auth.user.id, input);
     const connected = await connectExchangeAccount(created);
     return Response.json({ account: toPublicAccount(connected) }, { headers: { "cache-control": "no-store" } });
   } catch (error) {

@@ -534,6 +534,14 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           defaultLeverage: typeof snapshot.defaultLeverage === "number" ? snapshot.defaultLeverage : s.defaultLeverage,
           pillDisplay: snapshot.pillDisplay === "pips" || snapshot.pillDisplay === "usd" ? snapshot.pillDisplay : s.pillDisplay,
           showZoneFill: typeof snapshot.showZoneFill === "boolean" ? snapshot.showZoneFill : s.showZoneFill,
+          zoneBox:
+            snapshot.zoneBox === null
+              ? null
+              : snapshot.zoneBox &&
+                  typeof snapshot.zoneBox.leftRatio === "number" &&
+                  typeof snapshot.zoneBox.rightRatio === "number"
+                ? snapshot.zoneBox
+                : s.zoneBox,
         })),
 
       markLedgerReady: (ready) => set({ ledgerReady: ready }),

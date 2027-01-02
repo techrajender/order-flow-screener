@@ -11,6 +11,7 @@ import {
 import { ordersDbDriver } from "@/lib/db/driver";
 import { appliedMigrations, migrateOrdersDb, openOrdersClient } from "@/lib/db/migrate";
 import type { SqlClient } from "@/lib/db/sqlClient";
+import { backfillUserScope } from "@/lib/db/userScope";
 import { ensureDefaultAdmin } from "@/lib/db/usersDb";
 
 export type { CancelledChartOrder, OrderLedgerSnapshot };
@@ -68,6 +69,7 @@ async function db(): Promise<SqlClient> {
   }
   await migrateOrdersDb(globalForDb.ordersSql);
   await ensureDefaultAdmin(globalForDb.ordersSql);
+  await backfillUserScope(globalForDb.ordersSql);
   return globalForDb.ordersSql;
 }
 
@@ -105,16 +107,22 @@ function asText(value: string | null | undefined): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-async function setting(handle: SqlClient, key: string, fallback: string): Promise<string> {
-  const row = await handle.get<{ value: string }>("SELECT value FROM order_settings WHERE key = ?", [key]);
+async function setting(handle: SqlClient, userId: string, key: string, fallback: string): Promise<string> {
+  const row = await handle.get<{ value: string }>("SELECT value FROM order_settings WHERE user_id = ? AND key = ?", [
+    userId,
+    key,
+  ]);
   return row?.value ?? fallback;
 }
 
-export async function readOrderLedger(): Promise<OrderLedgerSnapshot & { migrations: string[]; driver: string }> {
+export async function readOrderLedger(
+  userId: string
+): Promise<OrderLedgerSnapshot & { migrations: string[]; driver: string }> {
   const handle = await db();
-  const rows = await handle.all<OrderRow>("SELECT * FROM orders ORDER BY created_at DESC");
+  const rows = await handle.all<OrderRow>("SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC", [userId]);
   const links = await handle.all<{ local_order_id: string; account_id: string; remote_order_id: string }>(
-    "SELECT local_order_id, account_id, remote_order_id FROM exchange_order_links"
+    "SELECT local_order_id, account_id, remote_order_id FROM exchange_order_links WHERE user_id = ?",
+    [userId]
   );
   const linkByOrder = new Map(links.map((link) => [link.local_order_id, link]));
   const orders: ChartOrder[] = [];
@@ -168,7 +176,7 @@ export async function readOrderLedger(): Promise<OrderLedgerSnapshot & { migrati
       note: string | null;
       enabled: number | string | null;
       direction: string | null;
-    }>("SELECT * FROM price_alerts ORDER BY created_at DESC")
+    }>("SELECT * FROM price_alerts WHERE user_id = ? ORDER BY created_at DESC", [userId])
   ).map(
     (row): PriceAlert => ({
       id: row.id,
@@ -182,33 +190,52 @@ export async function readOrderLedger(): Promise<OrderLedgerSnapshot & { migrati
     })
   );
 
-  const pill = await setting(handle, "pillDisplay", "usd");
+  const pill = await setting(handle, userId, "pillDisplay", "usd");
   return {
     orders,
     history,
     cancelled,
     priceAlerts,
-    defaultLeverage: Number(await setting(handle, "defaultLeverage", "100")) || 100,
+    defaultLeverage: Number(await setting(handle, userId, "defaultLeverage", "100")) || 100,
     pillDisplay: pill === "pips" ? "pips" : "usd",
-    showZoneFill: (await setting(handle, "showZoneFill", "true")) !== "false",
+    showZoneFill: (await setting(handle, userId, "showZoneFill", "true")) !== "false",
+    zoneBox: parseZoneBox(await setting(handle, userId, "zoneBox", "")),
     migrations: await appliedMigrations(handle),
     driver: handle.driver,
   };
 }
 
+function parseZoneBox(raw: string): { leftRatio: number; rightRatio: number } | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { leftRatio?: unknown; rightRatio?: unknown };
+    if (typeof parsed.leftRatio === "number" && typeof parsed.rightRatio === "number") {
+      return { leftRatio: parsed.leftRatio, rightRatio: parsed.rightRatio };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 async function upsertOrder(
   handle: SqlClient,
+  userId: string,
   order: ChartOrder | ClosedChartOrder | CancelledChartOrder,
   status: OrderRow["status"]
 ) {
   const closed = status === "closed" ? (order as ClosedChartOrder) : null;
   const cancelled = status === "cancelled" ? (order as CancelledChartOrder) : null;
+  const owned = await handle.get<{ user_id: string | null }>("SELECT user_id FROM orders WHERE id = ?", [order.id]);
+  if (owned?.user_id && owned.user_id !== userId) {
+    throw new Error("Order id is already in use");
+  }
   await handle.run(
     `INSERT INTO orders (
-      id, symbol, side, kind, order_type_label, entry_price, qty, tp_price, sl_price, leverage, status,
+      id, user_id, symbol, side, kind, order_type_label, entry_price, qty, tp_price, sl_price, leverage, status,
       created_at, close_price, close_reason, closed_at, pnl, updated_at, filled_at, contract_size, margin,
       placed_bid, placed_ask, placed_last, account_id, remote_order_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       symbol = excluded.symbol,
       side = excluded.side,
@@ -233,9 +260,11 @@ async function upsertOrder(
       placed_ask = excluded.placed_ask,
       placed_last = excluded.placed_last,
       account_id = COALESCE(excluded.account_id, orders.account_id),
-      remote_order_id = COALESCE(excluded.remote_order_id, orders.remote_order_id)`,
+      remote_order_id = COALESCE(excluded.remote_order_id, orders.remote_order_id)
+    WHERE orders.user_id = excluded.user_id`,
     [
       order.id,
+      userId,
       order.symbol,
       order.side,
       order.kind,
@@ -264,13 +293,11 @@ async function upsertOrder(
   );
 }
 
-async function logEvent(handle: SqlClient, orderId: string, eventType: string, details: unknown) {
-  await handle.run("INSERT INTO order_events (order_id, event_type, details, created_at) VALUES (?, ?, ?, ?)", [
-    orderId,
-    eventType,
-    JSON.stringify(details),
-    Date.now(),
-  ]);
+async function logEvent(handle: SqlClient, userId: string, orderId: string, eventType: string, details: unknown) {
+  await handle.run(
+    "INSERT INTO order_events (order_id, user_id, event_type, details, created_at) VALUES (?, ?, ?, ?, ?)",
+    [orderId, userId, eventType, JSON.stringify(details), Date.now()]
+  );
 }
 
 function fingerprint(order: ChartOrder | ClosedChartOrder | CancelledChartOrder): string {
@@ -278,10 +305,11 @@ function fingerprint(order: ChartOrder | ClosedChartOrder | CancelledChartOrder)
 }
 
 export async function writeOrderLedger(
+  userId: string,
   snapshot: OrderLedgerSnapshot
 ): Promise<OrderLedgerSnapshot & { migrations: string[]; driver: string }> {
   const handle = await db();
-  const previous = await readOrderLedger();
+  const previous = await readOrderLedger(userId);
   const prevOpen = new Map(previous.orders.map((order) => [order.id, order]));
   const prevHistory = new Set(previous.history.map((order) => order.id));
   const prevCancelled = new Set(previous.cancelled.map((order) => order.id));
@@ -291,42 +319,47 @@ export async function writeOrderLedger(
     for (const order of snapshot.orders) {
       keep.add(order.id);
       const status = normalizeLiveStatus(order.status);
-      await upsertOrder(tx, { ...order, status }, status);
+      await upsertOrder(tx, userId, { ...order, status }, status);
       const before = prevOpen.get(order.id);
-      if (!before) await logEvent(tx, order.id, "placed", order);
-      else if (isPendingStatus(before.status) && isOpenPositionStatus(status)) await logEvent(tx, order.id, "filled", order);
-      else if (fingerprint(before) !== fingerprint(order)) await logEvent(tx, order.id, "updated", order);
+      if (!before) await logEvent(tx, userId, order.id, "placed", order);
+      else if (isPendingStatus(before.status) && isOpenPositionStatus(status)) {
+        await logEvent(tx, userId, order.id, "filled", order);
+      } else if (fingerprint(before) !== fingerprint(order)) await logEvent(tx, userId, order.id, "updated", order);
     }
     for (const order of snapshot.history) {
       keep.add(order.id);
-      await upsertOrder(tx, order, "closed");
-      if (!prevHistory.has(order.id)) await logEvent(tx, order.id, "closed", order);
+      await upsertOrder(tx, userId, order, "closed");
+      if (!prevHistory.has(order.id)) await logEvent(tx, userId, order.id, "closed", order);
     }
     for (const order of snapshot.cancelled) {
       keep.add(order.id);
-      await upsertOrder(tx, order, "cancelled");
-      if (!prevCancelled.has(order.id)) await logEvent(tx, order.id, "cancelled", order);
+      await upsertOrder(tx, userId, order, "cancelled");
+      if (!prevCancelled.has(order.id)) await logEvent(tx, userId, order.id, "cancelled", order);
     }
 
-    const existing = await tx.all<{ id: string; status: string }>("SELECT id, status FROM orders");
+    const existing = await tx.all<{ id: string; status: string }>("SELECT id, status FROM orders WHERE user_id = ?", [
+      userId,
+    ]);
     for (const row of existing) {
       if (keep.has(row.id)) continue;
       if (isPendingStatus(row.status) || isOpenPositionStatus(row.status)) {
-        await tx.run("UPDATE orders SET status = 'cancelled', closed_at = ?, updated_at = ? WHERE id = ?", [
+        await tx.run("UPDATE orders SET status = 'cancelled', closed_at = ?, updated_at = ? WHERE id = ? AND user_id = ?", [
           Date.now(),
           Date.now(),
           row.id,
+          userId,
         ]);
-        await logEvent(tx, row.id, "cancelled", { id: row.id, reason: "removed" });
+        await logEvent(tx, userId, row.id, "cancelled", { id: row.id, reason: "removed" });
       }
     }
 
-    await tx.run("DELETE FROM price_alerts");
+    await tx.run("DELETE FROM price_alerts WHERE user_id = ?", [userId]);
     for (const alert of snapshot.priceAlerts) {
       await tx.run(
-        "INSERT INTO price_alerts (id, symbol, price, created_at, triggered_at, note, enabled, direction) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO price_alerts (id, user_id, symbol, price, created_at, triggered_at, note, enabled, direction) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           alert.id,
+          userId,
           alert.symbol,
           alert.price,
           alert.createdAt,
@@ -339,18 +372,25 @@ export async function writeOrderLedger(
     }
 
     const upsertSetting =
-      "INSERT INTO order_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
-    await tx.run(upsertSetting, ["defaultLeverage", String(snapshot.defaultLeverage)]);
-    await tx.run(upsertSetting, ["pillDisplay", snapshot.pillDisplay]);
-    await tx.run(upsertSetting, ["showZoneFill", snapshot.showZoneFill ? "true" : "false"]);
+      "INSERT INTO order_settings (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value";
+    await tx.run(upsertSetting, [userId, "defaultLeverage", String(snapshot.defaultLeverage)]);
+    await tx.run(upsertSetting, [userId, "pillDisplay", snapshot.pillDisplay]);
+    await tx.run(upsertSetting, [userId, "showZoneFill", snapshot.showZoneFill ? "true" : "false"]);
+    const zoneBox = snapshot.zoneBox !== undefined ? snapshot.zoneBox : previous.zoneBox ?? null;
+    await tx.run(upsertSetting, [userId, "zoneBox", zoneBox ? JSON.stringify(zoneBox) : ""]);
   });
 
-  return readOrderLedger();
+  return readOrderLedger(userId);
 }
 
-export async function orderLedgerIsEmpty(): Promise<boolean> {
+export async function orderLedgerIsEmpty(userId: string): Promise<boolean> {
   const handle = await db();
-  const orders = await handle.get<{ count: number | string }>("SELECT COUNT(*) AS count FROM orders");
-  const alerts = await handle.get<{ count: number | string }>("SELECT COUNT(*) AS count FROM price_alerts");
+  const orders = await handle.get<{ count: number | string }>("SELECT COUNT(*) AS count FROM orders WHERE user_id = ?", [
+    userId,
+  ]);
+  const alerts = await handle.get<{ count: number | string }>(
+    "SELECT COUNT(*) AS count FROM price_alerts WHERE user_id = ?",
+    [userId]
+  );
   return Number(orders?.count ?? 0) === 0 && Number(alerts?.count ?? 0) === 0;
 }

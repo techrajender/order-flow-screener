@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import { closeExchangeOrder } from "@/lib/exchange/trade";
 import { ExchangeRequestError } from "@/lib/exchange/errors";
 
@@ -7,8 +7,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export async function POST(request: Request) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const body = await request.json();
     if (!isRecord(body) || typeof body.localOrderId !== "string") {
@@ -16,6 +16,7 @@ export async function POST(request: Request) {
     }
     return Response.json(
       await closeExchangeOrder(
+        auth.user.id,
         body.localOrderId,
         body.pending === true,
         typeof body.accountId === "string" ? body.accountId : null,

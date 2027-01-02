@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import { createExchange, listExchanges } from "@/lib/db/exchangesDb";
 import { EXCHANGE_CATALOG } from "@/lib/exchange/providers";
 import type { ExchangeConnectionInput } from "@/lib/exchange/types";
@@ -17,11 +17,11 @@ function parseInput(body: unknown): ExchangeConnectionInput | null {
 }
 
 export async function GET() {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     return Response.json(
-      { exchanges: await listExchanges(), catalog: EXCHANGE_CATALOG },
+      { exchanges: await listExchanges(auth.user.id), catalog: EXCHANGE_CATALOG },
       { headers: { "cache-control": "no-store" } }
     );
   } catch (error) {
@@ -31,12 +31,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const input = parseInput(await request.json());
     if (!input) return Response.json({ error: "Invalid exchange" }, { status: 400 });
-    const exchange = await createExchange(input);
+    const exchange = await createExchange(auth.user.id, input);
     return Response.json({ exchange }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the exchange";

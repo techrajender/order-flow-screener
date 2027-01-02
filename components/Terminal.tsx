@@ -5,6 +5,7 @@ import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
 import { useChartOrderExecution } from "@/hooks/useChartOrderExecution";
 import { useChartOrderDb } from "@/hooks/useChartOrderDb";
+import { useUserPreferencesDb } from "@/hooks/useUserPreferencesDb";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
@@ -85,6 +86,7 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
   useMarketData();
   useAlerts();
   useChartOrderDb();
+  useUserPreferencesDb();
   useChartOrderExecution();
   useOrderEvents();
 

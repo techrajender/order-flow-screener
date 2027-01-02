@@ -10,8 +10,8 @@ function liveOrders(orders: ChartOrder[]): ChartOrder[] {
 }
 
 /** Read Wave X One tickets and return status events the blotter should apply. */
-export async function collectOrderStatusEvents(): Promise<OrderStatusEvent[]> {
-  const ledger = await readOrderLedger();
+export async function collectOrderStatusEvents(userId: string): Promise<OrderStatusEvent[]> {
+  const ledger = await readOrderLedger(userId);
   const orders = liveOrders(ledger.orders);
   if (orders.length === 0) return [];
 
@@ -26,7 +26,7 @@ export async function collectOrderStatusEvents(): Promise<OrderStatusEvent[]> {
 
   const events: OrderStatusEvent[] = [];
   for (const [accountId, accountOrders] of byAccount) {
-    const account = await getExchangeAccount(accountId);
+    const account = await getExchangeAccount(userId, accountId);
     if (!account) continue;
     let adapter;
     try {

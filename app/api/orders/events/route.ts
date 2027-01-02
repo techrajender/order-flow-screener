@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import { collectOrderStatusEvents } from "@/lib/exchange/liveStatus";
 
 const POLL_MS = 2000;
@@ -29,8 +29,9 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 
 export async function GET(request: Request) {
   await connection();
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
+  const userId = auth.user.id;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
 
       while (!request.signal.aborted) {
         try {
-          const events = await collectOrderStatusEvents();
+          const events = await collectOrderStatusEvents(userId);
           for (const event of events) send(encodeEvent("status", event));
         } catch (error) {
           send(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { capturedPrefsUser, prefsBelongToOtherUser, rememberPrefsUser } from "@/lib/auth/prefsUser";
 import type { OrderLedgerSnapshot } from "@/lib/engine/chartOrders";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 
@@ -27,6 +28,7 @@ function currentSnapshot(): OrderLedgerSnapshot {
     defaultLeverage: state.defaultLeverage,
     pillDisplay: state.pillDisplay,
     showZoneFill: state.showZoneFill,
+    zoneBox: state.zoneBox,
   };
 }
 
@@ -41,6 +43,17 @@ async function saveLedger(snapshot: OrderLedgerSnapshot) {
 function ledgerFingerprint() {
   return JSON.stringify(currentSnapshot());
 }
+
+const EMPTY_LEDGER: OrderLedgerSnapshot = {
+  orders: [],
+  history: [],
+  cancelled: [],
+  priceAlerts: [],
+  defaultLeverage: 100,
+  pillDisplay: "usd",
+  showZoneFill: true,
+  zoneBox: null,
+};
 
 /** Save the live blotter, then reload open orders, pending, history, and alerts from the database. */
 export async function refreshOrderLedger() {
@@ -62,6 +75,7 @@ export async function refreshOrderLedger() {
 /** Load paper orders from SQLite or Postgres, then keep the database in sync. */
 export function useChartOrderDb() {
   useEffect(() => {
+    capturedPrefsUser();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let ready = false;
@@ -83,23 +97,31 @@ export function useChartOrderDb() {
     void (async () => {
       try {
         await useChartOrderStore.persist.rehydrate();
+        const meResponse = await fetch("/api/auth/me", { cache: "no-store" });
+        const me = meResponse.ok ? ((await meResponse.json()) as { user?: { id?: string } }) : null;
+        const leftover = prefsBelongToOtherUser(me?.user?.id);
+        if (leftover) {
+          useChartOrderStore.getState().hydrateLedger(EMPTY_LEDGER);
+        }
         const before = ledgerFingerprint();
         const response = await fetch("/api/orders", { cache: "no-store" });
         if (!response.ok) throw new Error("orders api");
         const remote = (await response.json()) as OrderLedgerSnapshot & { empty?: boolean };
         if (cancelled) return;
-        if (ledgerFingerprint() !== before) {
+        if (!leftover && ledgerFingerprint() !== before) {
           await saveLedger(currentSnapshot());
+          if (me?.user?.id) rememberPrefsUser(me.user.id);
           return;
         }
         const local = localSnapshot();
         const localHasOrders = Boolean(local?.orders?.length || local?.history?.length || local?.priceAlerts?.length);
-        if (remote.empty && localHasOrders && local) {
+        if (remote.empty && localHasOrders && local && !leftover) {
           useChartOrderStore.getState().hydrateLedger(local);
           await saveLedger(currentSnapshot());
         } else {
           useChartOrderStore.getState().hydrateLedger(remote);
         }
+        if (me?.user?.id) rememberPrefsUser(me.user.id);
       } catch {
         // Keep the in-memory / localStorage ledger if the database is unreachable.
       } finally {

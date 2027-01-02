@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import { orderLedgerIsEmpty, readOrderLedger, writeOrderLedger } from "@/lib/db/ordersDb";
 import type {
   CancelledChartOrder,
@@ -40,15 +40,25 @@ function parseSnapshot(body: unknown): OrderLedgerSnapshot | null {
     defaultLeverage: typeof body.defaultLeverage === "number" ? body.defaultLeverage : 100,
     pillDisplay,
     showZoneFill: body.showZoneFill !== false,
+    zoneBox: parseZoneBox(body.zoneBox),
   };
 }
 
+function parseZoneBox(value: unknown): OrderLedgerSnapshot["zoneBox"] {
+  if (value === null) return null;
+  if (!isRecord(value)) return undefined;
+  if (typeof value.leftRatio === "number" && typeof value.rightRatio === "number") {
+    return { leftRatio: value.leftRatio, rightRatio: value.rightRatio };
+  }
+  return undefined;
+}
+
 export async function GET() {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     return Response.json(
-      { ...(await readOrderLedger()), empty: await orderLedgerIsEmpty() },
+      { ...(await readOrderLedger(auth.user.id)), empty: await orderLedgerIsEmpty(auth.user.id) },
       { headers: { "cache-control": "no-store" } }
     );
   } catch (error) {
@@ -58,12 +68,12 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const snapshot = parseSnapshot(await request.json());
     if (!snapshot) return Response.json({ error: "Invalid order snapshot" }, { status: 400 });
-    return Response.json(await writeOrderLedger(snapshot), { headers: { "cache-control": "no-store" } });
+    return Response.json(await writeOrderLedger(auth.user.id, snapshot), { headers: { "cache-control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save orders";
     return Response.json({ error: message }, { status: 500 });

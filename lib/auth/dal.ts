@@ -17,3 +17,11 @@ export async function unauthorizedIfAnonymous(): Promise<Response | null> {
   if (user) return null;
   return Response.json({ error: "Sign in required" }, { status: 401, headers: { "cache-control": "no-store" } });
 }
+
+export async function requireApiUser(): Promise<{ user: AuthUser } | { response: Response }> {
+  const user = await getCurrentUser();
+  if (user) return { user };
+  return {
+    response: Response.json({ error: "Sign in required" }, { status: 401, headers: { "cache-control": "no-store" } }),
+  };
+}

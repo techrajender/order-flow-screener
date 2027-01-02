@@ -11,6 +11,17 @@ import {
   updateExchangeAccount,
 } from "@/lib/db/exchangeAccountsDb";
 import { createExchange, listExchanges } from "@/lib/db/exchangesDb";
+import { getOrdersSql } from "@/lib/db/ordersDb";
+import { createUser, findUserByUsername } from "@/lib/db/usersDb";
+import { DEFAULT_ADMIN_USER } from "@/lib/auth/constants";
+import { hashPassword } from "@/lib/auth/password";
+
+async function adminUserId(): Promise<string> {
+  await getOrdersSql();
+  const user = await findUserByUsername(DEFAULT_ADMIN_USER);
+  if (!user) throw new Error("default admin missing");
+  return user.id;
+}
 import { getExchangeAdapter } from "@/lib/exchange/adapter";
 import { EXCHANGE_CATALOG } from "@/lib/exchange/providers";
 import { ensureExchangeAdapters } from "@/lib/exchange/registerAdapters";
@@ -106,12 +117,13 @@ describe("sqlite exchange accounts", () => {
   });
 
   it("stores URL, token, and slippage, and returns only a masked token hint", async () => {
-    const exchange = await createExchange({
+    const userId = await adminUserId();
+    const exchange = await createExchange(userId, {
       provider: "wavexone",
       name: "Wave X One",
       baseUrl: "https://trade.wavexone.com/trade",
     });
-    const created = await createExchangeAccount({
+    const created = await createExchangeAccount(userId, {
       exchangeId: exchange.id,
       name: "Wave demo",
       baseUrl: exchange.baseUrl,
@@ -124,16 +136,16 @@ describe("sqlite exchange accounts", () => {
     expect(created.baseUrl).toBe("https://trade.wavexone.com");
     expect(created.slippagePips).toBe(10);
     expect(created.slippageUnit).toBe("points");
-    expect((await listExchanges()).some((row) => row.id === exchange.id)).toBe(true);
+    expect((await listExchanges(userId)).some((row) => row.id === exchange.id)).toBe(true);
 
-    const listed = await listExchangeAccounts();
+    const listed = await listExchangeAccounts(userId);
     expect(listed).toHaveLength(1);
     const publicAccount = toPublicAccount(listed[0]!);
     expect(publicAccount.tokenHint).toBe(maskToken("secret-token-1234"));
     expect(publicAccount).not.toHaveProperty("token");
     expect(JSON.stringify(publicAccount)).not.toContain("secret-token-1234");
 
-    const updated = await updateExchangeAccount(created.id, {
+    const updated = await updateExchangeAccount(userId, created.id, {
       baseUrl: created.baseUrl,
       slippagePips: -1,
       slippageUnit: "pips",
@@ -143,20 +155,45 @@ describe("sqlite exchange accounts", () => {
     expect(updated.slippagePips).toBe(-1);
     expect(updated.slippageUnit).toBe("pips");
 
-    await clearActiveExchangeAccounts();
-    expect(await getActiveExchangeAccount()).toBeNull();
+    await clearActiveExchangeAccounts(userId);
+    expect(await getActiveExchangeAccount(userId)).toBeNull();
   });
 
   it("keeps a catalog and adapters so more exchanges can be added later", async () => {
     expect(EXCHANGE_CATALOG.map((provider) => provider.id)).toEqual(["wavexone", "custom"]);
     ensureExchangeAdapters();
     expect(getExchangeAdapter("wavexone").mapSymbol("BTCUSDT")).toBe("X:BTCUSD");
-    const custom = await createExchange({
+    const custom = await createExchange(await adminUserId(), {
       provider: "custom",
       name: "Paper venue",
       baseUrl: "https://example.com",
     });
     expect(custom.provider).toBe("custom");
     expect(getExchangeAdapter("custom").mapSymbol("BTCUSDT")).toBe("BTCUSDT");
+  });
+
+  it("keeps each user's exchanges and default account separate", async () => {
+    const adminId = await adminUserId();
+    const other = await createUser({
+      username: `acct-${Date.now()}`,
+      passwordHash: await hashPassword("password1"),
+      role: "user",
+    });
+    const adminExchange = await createExchange(adminId, {
+      provider: "wavexone",
+      name: "Admin Wave",
+      baseUrl: "https://trade.wavexone.com",
+    });
+    await createExchangeAccount(adminId, {
+      exchangeId: adminExchange.id,
+      name: "Admin live",
+      baseUrl: adminExchange.baseUrl,
+      token: "admin-token-9999",
+      active: true,
+    });
+    expect(await listExchangeAccounts(other.id)).toHaveLength(0);
+    expect(await getActiveExchangeAccount(other.id)).toBeNull();
+    expect((await listExchanges(other.id)).some((row) => row.id === adminExchange.id)).toBe(false);
+    expect(await getActiveExchangeAccount(adminId)).not.toBeNull();
   });
 });

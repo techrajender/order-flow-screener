@@ -72,30 +72,35 @@ function makeId(): string {
   return `acct-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export async function listExchangeAccounts(): Promise<ExchangeAccount[]> {
-  await backfillAccountExchanges();
+export async function listExchangeAccounts(userId: string): Promise<ExchangeAccount[]> {
+  await backfillAccountExchanges(userId);
   const db = await getOrdersSql();
-  const rows = await db.all<AccountRow>("SELECT * FROM exchange_accounts ORDER BY created_at DESC");
+  const rows = await db.all<AccountRow>("SELECT * FROM exchange_accounts WHERE user_id = ? ORDER BY created_at DESC", [
+    userId,
+  ]);
   return rows.map(fromRow);
 }
 
-export async function getExchangeAccount(id: string): Promise<ExchangeAccount | null> {
-  await backfillAccountExchanges();
+export async function getExchangeAccount(userId: string, id: string): Promise<ExchangeAccount | null> {
+  await backfillAccountExchanges(userId);
   const db = await getOrdersSql();
-  const row = await db.get<AccountRow>("SELECT * FROM exchange_accounts WHERE id = ?", [id]);
+  const row = await db.get<AccountRow>("SELECT * FROM exchange_accounts WHERE id = ? AND user_id = ?", [id, userId]);
   return row ? fromRow(row) : null;
 }
 
-export async function getActiveExchangeAccount(): Promise<ExchangeAccount | null> {
-  await backfillAccountExchanges();
+export async function getActiveExchangeAccount(userId: string): Promise<ExchangeAccount | null> {
+  await backfillAccountExchanges(userId);
   const db = await getOrdersSql();
-  const row = await db.get<AccountRow>("SELECT * FROM exchange_accounts WHERE active = 1 ORDER BY updated_at DESC");
+  const row = await db.get<AccountRow>(
+    "SELECT * FROM exchange_accounts WHERE user_id = ? AND active = 1 ORDER BY updated_at DESC",
+    [userId]
+  );
   return row ? fromRow(row) : null;
 }
 
-export async function clearActiveExchangeAccounts(): Promise<void> {
+export async function clearActiveExchangeAccounts(userId: string): Promise<void> {
   const db = await getOrdersSql();
-  await db.run("UPDATE exchange_accounts SET active = 0, updated_at = ?", [Date.now()]);
+  await db.run("UPDATE exchange_accounts SET active = 0, updated_at = ? WHERE user_id = ?", [Date.now(), userId]);
 }
 
 function parseSlippage(value: unknown): number {
@@ -103,10 +108,10 @@ function parseSlippage(value: unknown): number {
   return Number.isFinite(next) ? next : 0;
 }
 
-export async function createExchangeAccount(input: ExchangeAccountInput): Promise<ExchangeAccount> {
+export async function createExchangeAccount(userId: string, input: ExchangeAccountInput): Promise<ExchangeAccount> {
   const exchange = input.exchangeId
-    ? await getExchange(input.exchangeId)
-    : await findOrCreateExchange(input.provider || "wavexone", input.baseUrl, input.name);
+    ? await getExchange(userId, input.exchangeId)
+    : await findOrCreateExchange(userId, input.provider || "wavexone", input.baseUrl, input.name);
   if (!exchange) throw new Error("Add the exchange first");
   const provider = requireExchangeProvider(exchange.provider);
   const baseUrl = normalizeExchangeBaseUrl(input.baseUrl || exchange.baseUrl || provider.defaultUrl);
@@ -131,13 +136,14 @@ export async function createExchangeAccount(input: ExchangeAccountInput): Promis
   };
   const db = await getOrdersSql();
   await db.transaction(async (tx) => {
-    if (account.active) await tx.run("UPDATE exchange_accounts SET active = 0");
+    if (account.active) await tx.run("UPDATE exchange_accounts SET active = 0 WHERE user_id = ?", [userId]);
     await tx.run(
       `INSERT INTO exchange_accounts
-        (id, exchange_id, name, provider, base_url, token, fingerprint, account_ref, slippage_pips, slippage_unit, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, user_id, exchange_id, name, provider, base_url, token, fingerprint, account_ref, slippage_pips, slippage_unit, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         account.id,
+        userId,
         account.exchangeId,
         account.name,
         account.provider,
@@ -156,10 +162,14 @@ export async function createExchangeAccount(input: ExchangeAccountInput): Promis
   return account;
 }
 
-export async function updateExchangeAccount(id: string, input: ExchangeAccountInput): Promise<ExchangeAccount> {
-  const current = await getExchangeAccount(id);
+export async function updateExchangeAccount(
+  userId: string,
+  id: string,
+  input: ExchangeAccountInput
+): Promise<ExchangeAccount> {
+  const current = await getExchangeAccount(userId, id);
   if (!current) throw new Error("Account not found");
-  const exchange = input.exchangeId ? await getExchange(input.exchangeId) : await getExchange(current.exchangeId);
+  const exchange = input.exchangeId ? await getExchange(userId, input.exchangeId) : await getExchange(userId, current.exchangeId);
   const baseUrl = input.baseUrl !== undefined ? normalizeExchangeBaseUrl(input.baseUrl) : current.baseUrl;
   if (!baseUrl) throw new Error("Enter a valid account URL");
   const token = input.token !== undefined && input.token.trim() ? input.token.trim() : current.token;
@@ -178,11 +188,11 @@ export async function updateExchangeAccount(id: string, input: ExchangeAccountIn
   };
   const db = await getOrdersSql();
   await db.transaction(async (tx) => {
-    if (next.active) await tx.run("UPDATE exchange_accounts SET active = 0");
+    if (next.active) await tx.run("UPDATE exchange_accounts SET active = 0 WHERE user_id = ?", [userId]);
     await tx.run(
       `UPDATE exchange_accounts
        SET exchange_id = ?, name = ?, provider = ?, base_url = ?, token = ?, fingerprint = ?, account_ref = ?, slippage_pips = ?, slippage_unit = ?, active = ?, updated_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND user_id = ?`,
       [
         next.exchangeId,
         next.name,
@@ -196,6 +206,7 @@ export async function updateExchangeAccount(id: string, input: ExchangeAccountIn
         next.active ? 1 : 0,
         next.updatedAt,
         id,
+        userId,
       ]
     );
   });
@@ -216,28 +227,39 @@ export async function saveExchangeFingerprint(
   ]);
 }
 
-export async function deleteExchangeAccount(id: string): Promise<void> {
+export async function deleteExchangeAccount(userId: string, id: string): Promise<void> {
   const db = await getOrdersSql();
   await db.transaction(async (tx) => {
-    await tx.run("DELETE FROM exchange_order_links WHERE account_id = ?", [id]);
-    await tx.run("DELETE FROM exchange_accounts WHERE id = ?", [id]);
+    await tx.run("DELETE FROM exchange_order_links WHERE account_id = ? AND user_id = ?", [id, userId]);
+    await tx.run("DELETE FROM exchange_accounts WHERE id = ? AND user_id = ?", [id, userId]);
   });
 }
 
-export async function linkExchangeOrder(localOrderId: string, accountId: string, remoteOrderId: string): Promise<void> {
+export async function linkExchangeOrder(
+  userId: string,
+  localOrderId: string,
+  accountId: string,
+  remoteOrderId: string
+): Promise<void> {
+  const account = await getExchangeAccount(userId, accountId);
+  if (!account) throw new Error("Account not found");
   const db = await getOrdersSql();
   await db.run(
-    `INSERT INTO exchange_order_links (local_order_id, account_id, remote_order_id, created_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(local_order_id) DO UPDATE SET account_id = excluded.account_id, remote_order_id = excluded.remote_order_id`,
-    [localOrderId, accountId, remoteOrderId, Date.now()]
+    `INSERT INTO exchange_order_links (local_order_id, user_id, account_id, remote_order_id, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(local_order_id) DO UPDATE SET account_id = excluded.account_id, remote_order_id = excluded.remote_order_id
+     WHERE exchange_order_links.user_id = excluded.user_id`,
+    [localOrderId, userId, accountId, remoteOrderId, Date.now()]
   );
 }
 
-export async function listExchangeOrderLinks(): Promise<Array<{ localOrderId: string; accountId: string; remoteOrderId: string }>> {
+export async function listExchangeOrderLinks(
+  userId: string
+): Promise<Array<{ localOrderId: string; accountId: string; remoteOrderId: string }>> {
   const db = await getOrdersSql();
   const rows = await db.all<{ local_order_id: string; account_id: string; remote_order_id: string }>(
-    "SELECT local_order_id, account_id, remote_order_id FROM exchange_order_links"
+    "SELECT local_order_id, account_id, remote_order_id FROM exchange_order_links WHERE user_id = ?",
+    [userId]
   );
   return rows.map((row) => ({
     localOrderId: row.local_order_id,
@@ -246,16 +268,19 @@ export async function listExchangeOrderLinks(): Promise<Array<{ localOrderId: st
   }));
 }
 
-export async function getExchangeOrderLink(localOrderId: string): Promise<{ accountId: string; remoteOrderId: string } | null> {
+export async function getExchangeOrderLink(
+  userId: string,
+  localOrderId: string
+): Promise<{ accountId: string; remoteOrderId: string } | null> {
   const db = await getOrdersSql();
   const row = await db.get<{ account_id: string; remote_order_id: string }>(
-    "SELECT account_id, remote_order_id FROM exchange_order_links WHERE local_order_id = ?",
-    [localOrderId]
+    "SELECT account_id, remote_order_id FROM exchange_order_links WHERE local_order_id = ? AND user_id = ?",
+    [localOrderId, userId]
   );
   return row ? { accountId: row.account_id, remoteOrderId: row.remote_order_id } : null;
 }
 
-export async function unlinkExchangeOrder(localOrderId: string): Promise<void> {
+export async function unlinkExchangeOrder(userId: string, localOrderId: string): Promise<void> {
   const db = await getOrdersSql();
-  await db.run("DELETE FROM exchange_order_links WHERE local_order_id = ?", [localOrderId]);
+  await db.run("DELETE FROM exchange_order_links WHERE local_order_id = ? AND user_id = ?", [localOrderId, userId]);
 }

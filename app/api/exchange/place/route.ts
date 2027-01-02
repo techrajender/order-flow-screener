@@ -1,4 +1,4 @@
-import { unauthorizedIfAnonymous } from "@/lib/auth/dal";
+import { requireApiUser } from "@/lib/auth/dal";
 import { linkExchangeOrder } from "@/lib/db/exchangeAccountsDb";
 import { placeExchangeOrder, type PlaceExchangeOrderInput } from "@/lib/exchange/trade";
 import { ExchangeRequestError } from "@/lib/exchange/errors";
@@ -13,8 +13,8 @@ function num(value: unknown, fallback = 0): number {
 }
 
 export async function POST(request: Request) {
-  const denied = await unauthorizedIfAnonymous();
-  if (denied) return denied;
+  const auth = await requireApiUser();
+  if ("response" in auth) return auth.response;
   try {
     const body = await request.json();
     if (!isRecord(body)) return Response.json({ error: "Invalid order" }, { status: 400 });
@@ -33,9 +33,9 @@ export async function POST(request: Request) {
       lastPrice: num(body.lastPrice),
       pipSize: num(body.pipSize, 0.01),
     };
-    const result = await placeExchangeOrder(input);
+    const result = await placeExchangeOrder(auth.user.id, input);
     if (result.routed && input.localOrderId && result.remoteOrderId) {
-      await linkExchangeOrder(input.localOrderId, result.accountId, result.remoteOrderId);
+      await linkExchangeOrder(auth.user.id, input.localOrderId, result.accountId, result.remoteOrderId);
     }
     return Response.json(result, { headers: { "cache-control": "no-store" } });
   } catch (error) {

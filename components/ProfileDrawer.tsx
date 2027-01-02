@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/Icons";
 import { Button } from "@/components/ui/Primitives";
 import LogoutConfirmDialog from "@/components/LogoutConfirmDialog";
 import { PIN_LENGTH } from "@/lib/auth/constants";
+import { forgetPrefsUser } from "@/lib/auth/prefsUser";
 import { formatLockStart } from "@/lib/auth/lockDuration";
 import { updateRememberedPassword } from "@/lib/auth/rememberedLogin";
 import { useTerminalLockStore } from "@/lib/store/terminalLockStore";
@@ -372,6 +373,10 @@ export default function ProfileDrawer({
           setLoggingOut(true);
           try {
             await fetch("/api/auth/logout", { method: "POST" });
+            for (const key of ["oft-ui-preferences", "oft-layouts", "oft-alerts", "oft-chart-orders"]) {
+              localStorage.removeItem(key);
+            }
+            forgetPrefsUser();
             router.replace("/login");
             router.refresh();
           } finally {

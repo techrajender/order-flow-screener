@@ -165,6 +165,7 @@ export interface OrderLedgerSnapshot {
   defaultLeverage: number;
   pillDisplay: PillDisplayMode;
   showZoneFill: boolean;
+  zoneBox?: { leftRatio: number; rightRatio: number } | null;
 }
 
 export interface OrderDraft {
