@@ -13,6 +13,7 @@ import {
   flipDraftTargets,
   formatOrderPillPnl,
   formatOrderPriceInput,
+  formatOrderSource,
   getContractSize,
   getOrderPriceStep,
   getPipSize,
@@ -534,6 +535,8 @@ describe("chartOrderStore", () => {
 
     const orders = useChartOrderStore.getState().orders.filter((order) => order.symbol === "BTCUSDT");
     expect(orders).toHaveLength(3);
+    expect(first?.algo).toBe(false);
+    expect(formatOrderSource(first!)).toBe("Manual");
     expect(first?.tpPrice).toBe(49715);
     expect(first?.slPrice).toBe(49170);
     expect(second?.tpPrice).toBe(49600);
@@ -551,6 +554,25 @@ describe("chartOrderStore", () => {
     expect(nextDraft?.tpslEnabled).toBe(true);
     expect(nextDraft?.tpPrice).toBeNull();
     expect(nextDraft?.slPrice).toBeNull();
+  });
+
+  it("marks a strategy ticket as algo and keeps the strategy name", () => {
+    const store = useChartOrderStore.getState();
+    store.clearSymbolOrders("BTCUSDT");
+    store.ensureDraft("BTCUSDT", 50000, 0.1);
+    const draftQty = useChartOrderStore.getState().drafts["BTCUSDT"]?.qty;
+    const placed = store.placeStrategyOrder(
+      { symbol: "BTCUSDT", side: "buy", qty: 0.02, tpPrice: 50600, slPrice: 49400, strategyId: "sweepReversal", strategyLabel: "Sweep reversal" },
+      49999,
+      50000,
+      50000,
+      0.1
+    );
+    expect(placed?.algo).toBe(true);
+    expect(placed?.strategyId).toBe("sweepReversal");
+    expect(placed?.strategyLabel).toBe("Sweep reversal");
+    expect(formatOrderSource(placed!)).toBe("Algo · Sweep reversal");
+    expect(useChartOrderStore.getState().drafts["BTCUSDT"]?.qty).toBe(draftQty);
   });
 
   it("places a market buy at the current price", () => {

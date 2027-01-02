@@ -92,6 +92,20 @@ export interface ChartOrder {
   placedLast?: number;
   accountId?: string | null;
   remoteOrderId?: string | null;
+  /** True when the SMC strategy opened the ticket. */
+  algo?: boolean;
+  strategyId?: string | null;
+  strategyLabel?: string | null;
+}
+
+export function formatOrderSource(order: Pick<ChartOrder, "algo" | "strategyLabel">): string {
+  if (!order.algo) return "Manual";
+  return order.strategyLabel ? `Algo · ${order.strategyLabel}` : "Algo";
+}
+
+export function chartOrderLabel(order: Pick<ChartOrder, "orderTypeLabel" | "algo" | "strategyLabel">): string {
+  if (!order.algo) return order.orderTypeLabel;
+  return order.strategyLabel ? `Algo · ${order.strategyLabel}` : `Algo · ${order.orderTypeLabel}`;
 }
 
 /** Older tickets used `active` for a live position. That value now reads as `open`. */
@@ -117,7 +131,7 @@ export function formatOrderStatus(status: string | null | undefined): string {
   return "Open";
 }
 
-export type CloseReason = "tp" | "sl" | "manual";
+export type CloseReason = "tp" | "sl" | "manual" | "strategy";
 
 export interface ClosedChartOrder extends Omit<ChartOrder, "status"> {
   status: "closed";

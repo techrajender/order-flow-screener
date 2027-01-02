@@ -20,11 +20,18 @@ import {
   snapshotUIPreferences,
   useUIStore,
 } from "@/lib/store/uiStore";
+import {
+  applyStrategyPreferences,
+  resetStrategyPreferences,
+  snapshotStrategyPreferences,
+  useStrategyStore,
+} from "@/lib/store/strategyStore";
 
 interface PreferencesPayload {
   ui?: Record<string, unknown>;
   layouts?: Record<string, unknown>;
   alerts?: Record<string, unknown>;
+  strategy?: Record<string, unknown>;
   empty?: boolean;
 }
 
@@ -33,6 +40,7 @@ function currentSnapshot() {
     ui: snapshotUIPreferences(),
     layouts: snapshotLayoutPreferences(),
     alerts: snapshotAlertPreferences(),
+    strategy: snapshotStrategyPreferences(),
   };
 }
 
@@ -52,12 +60,14 @@ function applyRemote(remote: PreferencesPayload) {
   if (remote.ui && Object.keys(remote.ui).length) applyUIPreferences(remote.ui);
   if (remote.layouts && Object.keys(remote.layouts).length) applyLayoutPreferences(remote.layouts);
   if (remote.alerts && Object.keys(remote.alerts).length) applyAlertPreferences(remote.alerts);
+  if (remote.strategy && Object.keys(remote.strategy).length) applyStrategyPreferences(remote.strategy);
 }
 
 function resetLocalPreferences() {
   resetUIPreferences();
   resetLayoutPreferences();
   resetAlertPreferences();
+  resetStrategyPreferences();
 }
 
 /** Load this user's chart, layout, and alert settings from the database, then keep them in sync. */
@@ -83,6 +93,7 @@ export function useUserPreferencesDb() {
     const unsubUi = useUIStore.subscribe(persist);
     const unsubLayout = useLayoutStore.subscribe(persist);
     const unsubAlerts = useAlertStore.subscribe(persist);
+    const unsubStrategy = useStrategyStore.subscribe(persist);
 
     void (async () => {
       try {
@@ -116,6 +127,7 @@ export function useUserPreferencesDb() {
       unsubUi();
       unsubLayout();
       unsubAlerts();
+      unsubStrategy();
       if (timer) clearTimeout(timer);
     };
   }, []);

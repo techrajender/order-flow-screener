@@ -15,7 +15,7 @@ import { anchorScrollToMaxPrice, clampPriceScroll, followPriceScroll, horizontal
 import { computeSmcStructure } from "@/lib/engine/smc";
 import { drawSmcStructure } from "@/lib/render/smcRenderer";
 import { drawChartWatermark } from "@/lib/render/chartWatermark";
-import { effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, isOpenPositionStatus, isPendingStatus } from "@/lib/engine/chartOrders";
+import { chartOrderLabel, effectiveEntryPrice, getContractSize, getOrderPriceStep, getOrderTypeLabel, getPipSize, isOpenPositionStatus, isPendingStatus } from "@/lib/engine/chartOrders";
 import { drawChartOrderOverlays, hitTestOrderOverlay, hitTestOrderZoneEdge, orderHitIsHandle, orderZoneBoxFromPixels, orderZoneMaxRight, type OrderHit, type OrderOverlayTarget, type OrderZoneRect, type OrderZoneResize } from "@/lib/render/chartOrderOverlay";
 import { advanceOrderLevelDrag, orderTargetsWithDragPreview, type OrderLevelDrag } from "@/lib/render/orderLevelDrag";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
@@ -133,7 +133,7 @@ export default function SplitCandlestickPane({
         orderId: ord.id,
         isDraft: false,
         side: ord.side,
-        label: ord.orderTypeLabel,
+        label: chartOrderLabel(ord),
         qty: ord.qty,
         entryPrice: ord.entryPrice,
         tpPrice: ord.tpPrice,

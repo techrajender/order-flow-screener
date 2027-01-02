@@ -112,6 +112,116 @@ export async function placeLiveOrder(opts: {
   return order;
 }
 
+export async function placeLiveTicket(opts: {
+  symbol: string;
+  marketType: MarketType;
+  tickSize: number;
+  bid: number;
+  ask: number;
+  lastPrice: number;
+  contractSize: number;
+  side: OrderSide;
+  qty: number;
+  tpPrice: number | null;
+  slPrice: number | null;
+  strategyId?: string | null;
+  strategyLabel?: string | null;
+}): Promise<ChartOrder | null> {
+  if (!useExchangeAccountStore.getState().loaded) {
+    await refreshExchangeAccounts().catch(() => undefined);
+  }
+  const account = useExchangeAccountStore.getState().activeAccount();
+  const pipSize = getPipSize(opts.symbol, opts.marketType, opts.tickSize);
+  const store = useChartOrderStore.getState();
+
+  if (!account) {
+    return store.placeStrategyOrder(
+      {
+        symbol: opts.symbol,
+        side: opts.side,
+        qty: opts.qty,
+        tpPrice: opts.tpPrice,
+        slPrice: opts.slPrice,
+        strategyId: opts.strategyId,
+        strategyLabel: opts.strategyLabel,
+      },
+      opts.bid,
+      opts.ask,
+      opts.lastPrice,
+      opts.tickSize,
+      opts.contractSize
+    );
+  }
+  if (!getExchangeProvider(account.provider)?.live) {
+    throw new Error("The default exchange is saved, but live trading starts when its adapter is added");
+  }
+
+  const entryPrice = opts.side === "buy" ? opts.ask : opts.bid;
+  const response = await fetch("/api/exchange/place", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      symbol: opts.symbol,
+      side: opts.side,
+      kind: "market",
+      orderTypeLabel: getOrderTypeLabel("market", opts.side, entryPrice, opts.lastPrice),
+      qty: opts.qty,
+      entryPrice,
+      tpPrice: opts.tpPrice,
+      slPrice: opts.slPrice,
+      bid: opts.bid,
+      ask: opts.ask,
+      lastPrice: opts.lastPrice,
+      pipSize,
+    }),
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  const result = (await response.json()) as {
+    routed?: boolean;
+    accountId?: string;
+    remoteOrderId?: string | null;
+    entryPrice?: number;
+    tpPrice?: number | null;
+    slPrice?: number | null;
+    bid?: number;
+    ask?: number;
+    lastPrice?: number;
+  };
+
+  const order = useChartOrderStore.getState().placeStrategyOrder(
+    {
+      symbol: opts.symbol,
+      side: opts.side,
+      qty: opts.qty,
+      tpPrice: result.tpPrice ?? opts.tpPrice,
+      slPrice: result.slPrice ?? opts.slPrice,
+      strategyId: opts.strategyId,
+      strategyLabel: opts.strategyLabel,
+    },
+    result.bid ?? opts.bid,
+    result.ask ?? opts.ask,
+    result.lastPrice ?? opts.lastPrice,
+    opts.tickSize,
+    opts.contractSize
+  );
+  if (order && result.accountId) {
+    useChartOrderStore.getState().setOrderExchangeIds(order.id, result.accountId, result.remoteOrderId ?? null);
+    if (result.remoteOrderId) {
+      await fetch("/api/exchange/link", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          localOrderId: order.id,
+          accountId: result.accountId,
+          remoteOrderId: result.remoteOrderId,
+        }),
+      });
+    }
+    return useChartOrderStore.getState().orders.find((item) => item.id === order.id) ?? order;
+  }
+  return order;
+}
+
 export async function modifyLiveOrder(
   order: ChartOrder,
   pipSize: number,

@@ -31,6 +31,8 @@ export const HISTORY_EXPORT_HEADERS = [
   "close_time_ms",
   "duration_ms",
   "close_reason",
+  "origin",
+  "strategy",
   "points",
   "pnl",
 ] as const;
@@ -153,6 +155,8 @@ export function historyTable(rows: ClosedChartOrder[]): { header: string[]; rows
         order.closedAt,
         Math.max(0, order.closedAt - opened),
         order.closeReason,
+        order.algo ? "algo" : "manual",
+        order.strategyLabel ?? "",
         tradePoints(order),
         order.pnl,
       ];

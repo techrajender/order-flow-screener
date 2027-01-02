@@ -497,6 +497,7 @@
   background: var(--glass-fill);
 }
 
+.positions-table .positions-source.is-algo { color: var(--accent); }
 .positions-table .is-buy {
   color: var(--buy);
   font-weight: 600;

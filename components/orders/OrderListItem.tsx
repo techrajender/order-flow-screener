@@ -5,6 +5,7 @@ import {
   computeOrderPnl,
   computeOrderRiskReward,
   formatOrderQty,
+  formatOrderSource,
   formatOrderStatus,
   formatOrderUsd,
   isOpenPositionStatus,
@@ -65,6 +66,7 @@ export function OrderListItem({
           <span className="order-list-side">{order.side === "buy" ? "BUY" : "SELL"}</span>
           <span className="order-list-title">
             {formatOrderQty(order.qty)} {shortOrderType(order.kind, order.orderTypeLabel)}
+            {order.algo ? ` · ${formatOrderSource(order)}` : ""}
           </span>
           <span className={`order-list-status is-${order.status}`}>{formatOrderStatus(order.status)}</span>
         </div>

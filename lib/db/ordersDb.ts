@@ -30,7 +30,7 @@ interface OrderRow {
   status: "pending" | "filled" | "open" | "active" | "closed" | "cancelled";
   created_at: number | string;
   close_price: number | string | null;
-  close_reason: "tp" | "sl" | "manual" | null;
+  close_reason: "tp" | "sl" | "manual" | "strategy" | null;
   closed_at: number | string | null;
   pnl: number | string | null;
   updated_at: number | string | null;
@@ -42,6 +42,9 @@ interface OrderRow {
   placed_last: number | string | null;
   account_id: string | null;
   remote_order_id: string | null;
+  algo: number | boolean | string | null;
+  strategy_id: string | null;
+  strategy_label: string | null;
 }
 
 const globalForDb = globalThis as { ordersSql?: SqlClient; ordersSqlKey?: string };
@@ -100,6 +103,9 @@ function baseOrder(row: OrderRow): ChartOrder {
     placedLast: asNumber(row.placed_last) ?? undefined,
     accountId: row.account_id || null,
     remoteOrderId: row.remote_order_id || null,
+    algo: row.algo === true || row.algo === 1 || row.algo === "1",
+    strategyId: asText(row.strategy_id),
+    strategyLabel: asText(row.strategy_label),
   };
 }
 
@@ -234,8 +240,9 @@ async function upsertOrder(
     `INSERT INTO orders (
       id, user_id, symbol, side, kind, order_type_label, entry_price, qty, tp_price, sl_price, leverage, status,
       created_at, close_price, close_reason, closed_at, pnl, updated_at, filled_at, contract_size, margin,
-      placed_bid, placed_ask, placed_last, account_id, remote_order_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      placed_bid, placed_ask, placed_last, account_id, remote_order_id,
+      algo, strategy_id, strategy_label
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       symbol = excluded.symbol,
       side = excluded.side,
@@ -260,7 +267,10 @@ async function upsertOrder(
       placed_ask = excluded.placed_ask,
       placed_last = excluded.placed_last,
       account_id = COALESCE(excluded.account_id, orders.account_id),
-      remote_order_id = COALESCE(excluded.remote_order_id, orders.remote_order_id)
+      remote_order_id = COALESCE(excluded.remote_order_id, orders.remote_order_id),
+      algo = excluded.algo,
+      strategy_id = excluded.strategy_id,
+      strategy_label = excluded.strategy_label
     WHERE orders.user_id = excluded.user_id`,
     [
       order.id,
@@ -289,6 +299,9 @@ async function upsertOrder(
       num(order.placedLast),
       asText(order.accountId),
       asText(order.remoteOrderId),
+      order.algo ? 1 : 0,
+      asText(order.strategyId),
+      asText(order.strategyLabel),
     ]
   );
 }

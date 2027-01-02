@@ -44,11 +44,13 @@ describe("user preferences", () => {
       ui: { theme: "dark" },
       layouts: { mode: "classic" },
       alerts: { settings: { notifications: false } },
+      strategy: { settings: { enabled: false, qty: 0.02 } },
     });
     await writeUserPreferences(other.id, {
       ui: { theme: "light" },
       layouts: { mode: "grid" },
       alerts: { settings: { notifications: true } },
+      strategy: { settings: { enabled: true, qty: 0.05 } },
     });
 
     const adminPrefs = await readUserPreferences(admin.id);
@@ -59,5 +61,7 @@ describe("user preferences", () => {
     expect(otherPrefs.layouts.mode).toBe("grid");
     expect((adminPrefs.alerts.settings as { notifications?: boolean } | undefined)?.notifications).toBe(false);
     expect((otherPrefs.alerts.settings as { notifications?: boolean } | undefined)?.notifications).toBe(true);
+    expect((adminPrefs.strategy.settings as { qty?: number } | undefined)?.qty).toBe(0.02);
+    expect((otherPrefs.strategy.settings as { enabled?: boolean } | undefined)?.enabled).toBe(true);
   });
 });

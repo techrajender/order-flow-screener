@@ -374,7 +374,7 @@ export default function ProfileDrawer({
           setLoggingOut(true);
           try {
             await fetch("/api/auth/logout", { method: "POST" });
-            for (const key of ["oft-ui-preferences", "oft-layouts", "oft-alerts", "oft-chart-orders"]) {
+            for (const key of ["oft-ui-preferences", "oft-layouts", "oft-alerts", "oft-strategy", "oft-chart-orders"]) {
               localStorage.removeItem(key);
             }
             forgetPrefsUser();

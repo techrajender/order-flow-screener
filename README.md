@@ -440,6 +440,21 @@ always time.
 - Rendered with WebGL2 and no extra dependencies; browsers without WebGL2 show
   a message instead.
 
+### SMC strategy
+
+Click **Strategy** to open the Strategy Manager for the signed-in user. The
+manager lists reversal and continuation strategies, with Setup, Entry & Exit,
+Filters, Scripts & Risk, and Backtest for the selected strategy. Setup uses
+separate cards for conditions, structure, session, confluence, and execution.
+The manager follows the terminal theme, opens at half width, and stays open
+until you close it. The strategy list is wide enough to show each strategy
+name. Conditions, sessions, and scripts use toggle buttons.
+Turn each strategy on or off, choose scripts, and set quantity, stop, target,
+and max open on each script. Analysis and
+execution run on separate workers. Auto trade stays off until you enable it.
+After a strategy places an order, the ticket stays open until stop loss or take
+profit. Strategy tickets show as **Algo** with the strategy name in Positions.
+
 ### Alerts
 
 The **Alerts** menu (bell) has four tabs — Rules, Price, Delivery, and Recent. Rules turns alerts on per browser. Each enabled rule shows its own custom controls: presets plus a number field where the value is numeric.
@@ -877,6 +892,8 @@ components/
   IndicatorsMenu.tsx       Footprint indicator settings
   ChartSettingsMenu.tsx    Chart type, candles, watermark, text and history
   AlertsMenu.tsx           Alert rules, delivery and log
+  StrategyMenu.tsx         Opens the Strategy Manager
+  strategy/                Strategy Manager header, list, setup cards, tabs and footer
   AlertToasts.tsx          Alert toasts
   RecordingsMenu.tsx       Record button and saved-session list
   ReplayBar.tsx            Replay transport (play, speed, seek, exit)
@@ -889,6 +906,7 @@ hooks/
   useNow.ts                Ticking clock for countdowns and rolling windows
   useMarketNow.ts          Wall clock live, virtual clock during replay
   useAlerts.ts             Builds alert snapshots and delivers alerts
+  useSmcStrategy.ts        SMC analysis and execution workers
   usePriorSessions.ts      Fetches klines for prior-session levels
   useSpotPerpFlow.ts       Spot and perp trade streams for the split CVD
   useLiquidationHistory.ts Binance klines and open interest for the heatmap

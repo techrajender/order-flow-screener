@@ -29,6 +29,7 @@ export async function PUT(request: Request) {
       ui: body.ui,
       layouts: body.layouts,
       alerts: body.alerts,
+      strategy: body.strategy,
     });
     await cacheDel(cacheKeys.preferences(auth.user.id));
     return Response.json(saved, { headers: { "cache-control": "no-store" } });

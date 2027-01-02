@@ -57,6 +57,22 @@ interface ChartOrderStore {
   setDraftSide: (symbol: string, side: OrderSide, refPrice: number, tickSize: number, contractSize?: number) => void;
   resetDraft: (symbol: string, refPrice: number, tickSize: number, contractSize?: number) => void;
   placeDraft: (symbol: string, bid: number, ask: number, lastPrice: number, tickSize: number, contractSize?: number) => ChartOrder | null;
+  placeStrategyOrder: (
+    ticket: {
+      symbol: string;
+      side: OrderSide;
+      qty: number;
+      tpPrice: number | null;
+      slPrice: number | null;
+      strategyId?: string | null;
+      strategyLabel?: string | null;
+    },
+    bid: number,
+    ask: number,
+    lastPrice: number,
+    tickSize: number,
+    contractSize?: number
+  ) => ChartOrder | null;
   updateOrderHandle: (
     symbol: string,
     orderId: string,
@@ -222,6 +238,9 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           placedBid: bid,
           placedAsk: ask,
           placedLast: lastPrice,
+          algo: false,
+          strategyId: null,
+          strategyLabel: null,
         };
         const nextDraft = createDefaultDraft(refPrice, tickSize, draft.side, draft.leverage, contractSize);
         nextDraft.kind = draft.kind;
@@ -237,6 +256,52 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           hiddenDrafts: { ...s.hiddenDrafts, [symbol]: true },
           selectedOrderId: order.id,
         }));
+        return order;
+      },
+
+      placeStrategyOrder: (ticket, bid, ask, lastPrice, tickSize, contractSize = 1) => {
+        const state = get();
+        const refPrice = lastPrice > 0 ? lastPrice : ticket.side === "buy" ? ask : bid;
+        const entry = ticket.side === "buy" ? (ask > 0 ? ask : refPrice) : bid > 0 ? bid : refPrice;
+        if (
+          orderTicketError({
+            side: ticket.side,
+            kind: "market",
+            entryPrice: entry,
+            qty: ticket.qty,
+            tpPrice: ticket.tpPrice,
+            slPrice: ticket.slPrice,
+            tpslEnabled: true,
+          })
+        ) {
+          return null;
+        }
+        const now = Date.now();
+        const order: ChartOrder = {
+          id: makeOrderId(),
+          symbol: ticket.symbol,
+          side: ticket.side,
+          kind: "market",
+          orderTypeLabel: getOrderTypeLabel("market", ticket.side, entry, refPrice),
+          entryPrice: entry,
+          qty: ticket.qty,
+          tpPrice: ticket.tpPrice && ticket.tpPrice > 0 ? roundOrderPrice(ticket.tpPrice, tickSize) : null,
+          slPrice: ticket.slPrice && ticket.slPrice > 0 ? roundOrderPrice(ticket.slPrice, tickSize) : null,
+          leverage: state.defaultLeverage,
+          status: "open",
+          createdAt: now,
+          updatedAt: now,
+          filledAt: now,
+          contractSize,
+          margin: computeOrderMargin(entry, ticket.qty, state.defaultLeverage, contractSize),
+          placedBid: bid,
+          placedAsk: ask,
+          placedLast: lastPrice,
+          algo: true,
+          strategyId: ticket.strategyId ?? null,
+          strategyLabel: ticket.strategyLabel ?? null,
+        };
+        set((s) => ({ orders: [order, ...s.orders] }));
         return order;
       },
 
@@ -565,7 +630,13 @@ export const useChartOrderStore = create<ChartOrderStore>()(
         return {
           ...saved,
           orders: Array.isArray(saved.orders)
-            ? saved.orders.map((order) => ({ ...order, status: normalizeLiveStatus(order.status) }))
+            ? saved.orders.map((order) => ({
+                ...order,
+                status: normalizeLiveStatus(order.status),
+                algo: order.algo === true,
+                strategyId: order.algo === true ? order.strategyId ?? null : null,
+                strategyLabel: order.algo === true ? order.strategyLabel ?? null : null,
+              }))
             : [],
           history: Array.isArray(saved.history) ? saved.history : [],
           cancelled: Array.isArray(saved.cancelled) ? saved.cancelled : [],
@@ -578,7 +649,13 @@ export const useChartOrderStore = create<ChartOrderStore>()(
           ...current,
           ...saved,
           orders: Array.isArray(saved.orders)
-            ? saved.orders.map((order) => ({ ...order, status: normalizeLiveStatus(order.status) }))
+            ? saved.orders.map((order) => ({
+                ...order,
+                status: normalizeLiveStatus(order.status),
+                algo: order.algo === true,
+                strategyId: order.algo === true ? order.strategyId ?? null : null,
+                strategyLabel: order.algo === true ? order.strategyLabel ?? null : null,
+              }))
             : current.orders,
           history: Array.isArray(saved.history) ? saved.history : current.history,
           cancelled: Array.isArray(saved.cancelled) ? saved.cancelled : current.cancelled,

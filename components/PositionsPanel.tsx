@@ -18,6 +18,7 @@ import {
   orderQuantityError,
   orderTriggerError,
   formatMarginLevel,
+  formatOrderSource,
   formatOrderStatus,
   getContractSize,
   getOrderPriceStep,
@@ -678,6 +679,7 @@ function PositionTable({
           <tr>
             <th>Symbol</th>
             <th>Type</th>
+            <th>Source</th>
             <th>Status</th>
             <th>Volume</th>
             <th>Open Price</th>
@@ -694,7 +696,7 @@ function PositionTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={13} className="positions-empty">
+              <td colSpan={14} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -718,6 +720,7 @@ function PositionTable({
                   </span>
                 </td>
                 <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.side === "buy" ? "BUY" : "SELL"}</td>
+                <td className={order.algo ? "positions-source is-algo" : "positions-source"}>{formatOrderSource(order)}</td>
                 <td>
                   <span className={`positions-status is-${order.status}`}>{formatOrderStatus(order.status)}</span>
                 </td>
@@ -869,6 +872,7 @@ function PendingTable({
           <tr>
             <th>Symbol</th>
             <th>Type</th>
+            <th>Source</th>
             <th>Status</th>
             <th>Volume</th>
             <th>Price</th>
@@ -880,7 +884,7 @@ function PendingTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={8} className="positions-empty">
+              <td colSpan={9} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -898,6 +902,7 @@ function PendingTable({
                 </span>
               </td>
               <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.orderTypeLabel}</td>
+              <td className={order.algo ? "positions-source is-algo" : "positions-source"}>{formatOrderSource(order)}</td>
               <td>
                 <span className={`positions-status is-${order.status}`}>{formatOrderStatus(order.status)}</span>
               </td>
@@ -1108,6 +1113,7 @@ function HistoryTable({
           <tr>
             <th>Symbol</th>
             <th>Type</th>
+            <th>Source</th>
             <th>Status</th>
             <th>Lot</th>
             <th>Open price</th>
@@ -1128,7 +1134,7 @@ function HistoryTable({
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={17} className="positions-empty">
+              <td colSpan={18} className="positions-empty">
                 {empty}
               </td>
             </tr>
@@ -1141,7 +1147,7 @@ function HistoryTable({
             return (
               <React.Fragment key={label}>
                 <tr className="positions-day">
-                  <td colSpan={15}>
+                  <td colSpan={16}>
                     {label} · {trades.length} {trades.length === 1 ? "trade" : "trades"}
                     {" · "}
                     {targets} target · {stops} SL
@@ -1161,6 +1167,7 @@ function HistoryTable({
                         </span>
                       </td>
                       <td className={order.side === "buy" ? "is-buy" : "is-sell"}>{order.side === "buy" ? "BUY" : "SELL"}</td>
+                      <td className={order.algo ? "positions-source is-algo" : "positions-source"}>{formatOrderSource(order)}</td>
                       <td>
                         <span className="positions-status is-closed">{formatOrderStatus(order.status)}</span>
                       </td>

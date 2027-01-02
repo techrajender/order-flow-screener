@@ -13,6 +13,7 @@ import { GitHubIcon, REPO_URL, Wordmark } from "@/components/Logo";
 import { Icon } from "@/components/ui/Icons";
 import { Button, Menu, MenuCheckbox, MenuSection, Segmented, Select } from "@/components/ui/Primitives";
 import AlertsMenu from "@/components/AlertsMenu";
+import StrategyMenu from "@/components/StrategyMenu";
 import { useExchangeAccountStore } from "@/lib/store/exchangeAccountStore";
 import RecordingsMenu from "@/components/RecordingsMenu";
 import ExportMenu from "@/components/ExportMenu";
@@ -134,6 +135,7 @@ export default function TopBar({ username }: { username?: string }) {
           <Icon.Account />
           <span className="hide-compact">Account</span>
         </Button>
+        <StrategyMenu />
         <AlertsMenu />
         <RecordingsMenu />
         <ExportMenu />

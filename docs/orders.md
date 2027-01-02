@@ -12,6 +12,41 @@ Wave X One URLs, fingerprint, and trading calls are described in [wavexone.md](.
 You can place market and pending orders, drag entry, take profit and stop loss
 on the candlestick chart, and manage open trades in the Positions panel.
 
+## SMC strategy
+
+Click **Strategy** to open the Strategy Manager. The manager lists reversal and
+continuation strategies, each with Setup, Entry & Exit, Filters, Scripts & Risk,
+and Backtest. Setup is split into conditions, structure, timeframe and session,
+confluence scoring, and execution mode. The manager follows the terminal theme,
+opens at half width, and stays open until you close it. The strategy list is
+wide enough to show each strategy name. Conditions, sessions, and scripts use
+toggle buttons. Turn a strategy on or off, choose scripts, pick
+a preset, and save the changes. Auto trade stays off until you turn it on.
+Settings belong to the signed-in user.
+
+- Choose one or more SMC strategies: Sweep reversal, Zone retest, BOS
+  continuation, CHoCH reversal, and Premium / discount.
+- Choose the scripts the strategy may trade. With none selected, it uses the
+  manager scripts. Quantity, stop loss, take profit, min/max loss, and max
+  open are set on each script.
+- Choose the candle interval, or keep **Chart** to follow the open chart.
+- Set how often the workers scan for a setup, from 5 seconds to 5 minutes.
+- Entry & Exit keeps default risk used when a script has no custom values.
+
+An analysis worker reads SMC bias, liquidity sweeps, order blocks, fair value
+gaps, and premium / discount. An execution worker then decides whether to
+open, close, or wait, using those risk limits. A long looks for discount,
+a sell-side sweep or bullish zone retest, and confirmation. A short is the
+mirror in premium. After an algo places an order, that ticket stays open until
+stop loss or take profit is hit. Turning the algo off stops new trades from it
+and leaves the open ticket running to stop loss or take profit.
+
+The strategy manages only the trades it opened. Manual tickets stay manual.
+When the strategy places an order, the blotter marks the ticket as **Algo** and
+shows the saved algo and the strategy that opened it.
+It pauses while the terminal is locked or a recording is replaying. Paper
+and live routing follow the default account, same as the order window.
+
 ## Where it appears
 
 - Switch the chart to **Candles**, or keep at least one candle pane in a split

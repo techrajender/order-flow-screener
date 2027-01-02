@@ -4,11 +4,13 @@ import React, { useEffect, useLayoutEffect } from "react";
 import { useMarketData } from "@/hooks/useMarketData";
 import { useAlerts } from "@/hooks/useAlerts";
 import { useChartOrderExecution } from "@/hooks/useChartOrderExecution";
+import { useSmcStrategy } from "@/hooks/useSmcStrategy";
 import { useChartOrderDb } from "@/hooks/useChartOrderDb";
 import { useUserPreferencesDb } from "@/hooks/useUserPreferencesDb";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { useOrderPanelPlacement } from "@/hooks/useOrderPanelPlacement";
 import { useAlertStore } from "@/lib/store/alertStore";
+import { useStrategyStore } from "@/lib/store/strategyStore";
 import { useChartOrderStore } from "@/lib/store/chartOrderStore";
 import { refreshExchangeAccounts } from "@/lib/store/exchangeAccountStore";
 import OrderDock from "@/components/orders/OrderDock";
@@ -89,6 +91,7 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
   useChartOrderDb();
   useUserPreferencesDb();
   useChartOrderExecution();
+  useSmcStrategy();
   useOrderEvents();
 
   useEffect(() => {
@@ -119,6 +122,7 @@ function SessionTerminal({ username, initialLock }: { username?: string; initial
     let cancelled = false;
     void Promise.all([
       useAlertStore.persist.rehydrate(),
+      useStrategyStore.persist.rehydrate(),
       useLayoutStore.persist.rehydrate(),
     ]).then(() => {
       if (cancelled) return;
