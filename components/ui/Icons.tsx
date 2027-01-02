@@ -73,6 +73,12 @@ import {
   SlidersHorizontal,
   Upload,
   UserRound,
+  AlignLeft,
+  ArrowLeftRight,
+  Radio,
+  Table2,
+  TrendingUp,
+  Triangle,
   type LucideProps,
 } from "lucide-react";
 
@@ -150,5 +156,12 @@ export const Icon = {
   Single: () => <Square {...base} size={13} />,
   SplitSide: () => <Columns2 {...base} size={13} />,
   SplitStack: () => <Rows2 {...base} size={13} />,
+  BidAsk: () => <ArrowLeftRight {...base} size={14} />,
+  DeltaValue: () => <Triangle {...base} size={13} />,
+  DeltaChange: () => <TrendingUp {...base} size={14} />,
+  Cluster: () => <Table2 {...base} size={14} />,
+  Profile: () => <AlignLeft {...base} size={14} />,
+  Candles: () => <ChartCandlestick {...base} size={14} />,
+  Live: () => <Radio {...base} size={14} />,
   Equal: () => <Equal {...base} size={14} />,
 };

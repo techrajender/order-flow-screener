@@ -15,6 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/Icons";
+import { useFitDensity } from "@/hooks/useFitDensity";
 import { useUIStore } from "@/lib/store/uiStore";
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { "data-hint"?: string }>(
@@ -68,6 +69,19 @@ export function Segmented<T extends string | number>({
   );
 }
 
+/** Toolbar label that gives way to its icon when a `singleRow` panel header runs out of room. */
+export function FitLabel({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <span className="view-switch-label">
+      {icon}
+      <span className="fit-label">{children}</span>
+    </span>
+  );
+}
+
+// Steps in globals.css: tool labels, unselected options, all labels, title, then sideways scroll.
+const HEADER_FIT_LEVELS = 5;
+
 // ─── Panel shell ─────────────────────────────────────────────────
 export function Panel({
   title,
@@ -80,6 +94,7 @@ export function Panel({
   className = "",
   bodyClassName = "",
   panelId,
+  singleRow = false,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -92,7 +107,10 @@ export function Panel({
   bodyClassName?: string;
   /** Stable id for maximize. Defaults to the panel title. */
   panelId?: string;
+  /** Keep the title and actions on one row, swapping labels for icons as space runs out. */
+  singleRow?: boolean;
 }) {
+  const { ref: headerRef } = useFitDensity<HTMLElement>(HEADER_FIT_LEVELS);
   const id = panelId ?? title;
   const maximized = useUIStore((s) => s.maximizedPanel === id);
   const setMaximizedPanel = useUIStore((s) => s.setMaximizedPanel);
@@ -108,7 +126,7 @@ export function Panel({
 
   return (
     <section className={`panel ${className}${maximized ? " is-maximized" : ""}`} aria-label={title}>
-      <header className="panel-header">
+      <header ref={singleRow ? headerRef : undefined} className={`panel-header ${singleRow ? "is-single-row" : ""}`}>
         <div className="panel-heading">
           {icon && <span className="panel-icon">{icon}</span>}
           <div className="panel-titles">

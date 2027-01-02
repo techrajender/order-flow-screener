@@ -15,7 +15,7 @@ import {
 } from "@/lib/engine/smc";
 import { formatActivePaneLabel, getActivePaneId, selectPaneSmc, useUIStore } from "@/lib/store/uiStore";
 import { Icon } from "@/components/ui/Icons";
-import { Menu, MenuCheckbox, MenuSection, Segmented, type InfoTipContent } from "@/components/ui/Primitives";
+import { FitLabel, Menu, MenuCheckbox, MenuSection, Segmented, type InfoTipContent } from "@/components/ui/Primitives";
 
 const SMC_INFO: Partial<Record<keyof SmcSettings, InfoTipContent>> = {
   enabled: {
@@ -325,8 +325,7 @@ export default function SmcSettingsMenu() {
       hint="SMC market structure settings (Candles view only)"
       label={
         <>
-          <Icon.Layers />
-          SMC
+          <FitLabel icon={<Icon.Layers />}>SMC</FitLabel>
           {smc.enabled && <span className="chip-count">ON</span>}
         </>
       }

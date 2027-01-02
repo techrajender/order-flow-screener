@@ -21,7 +21,7 @@ import {
 import { useCanvas, withAlpha, monoFont, type Palette } from "@/hooks/useCanvas";
 import { formatCandleCountdown, formatCandleOpen, formatClock, formatCompact, formatPriceValue, formatSigned, priceDecimals, VENUE_LABEL } from "@/lib/format";
 import { Icon } from "@/components/ui/Icons";
-import { Button, Panel, Segmented } from "@/components/ui/Primitives";
+import { FitLabel, Button, Panel, Segmented } from "@/components/ui/Primitives";
 import { showTooltip, hideTooltip } from "./GlobalTooltip";
 import IndicatorsMenu from "./IndicatorsMenu";
 import ChartSettingsMenu from "./ChartSettingsMenu";
@@ -139,23 +139,23 @@ function candleDeltaChange(candle: FootprintCandle, prev: FootprintCandle | unde
 function levelDeltaChange(level: { price: number; delta: number }, prev: FootprintCandle | undefined): number {
   return level.delta - (prev?.levels.get(level.price)?.delta ?? 0);
 }
-const VIEWS: { value: FootprintView; label: string; title: string }[] = [
-  { value: "cluster", label: "Cluster", title: "Equal-width footprint cells" },
-  { value: "profile", label: "Profile", title: "Volume-profile width footprint cells" },
-  { value: "candle", label: "Candles", title: "Candlestick chart only (no footprint ladder)" },
+const VIEWS: { value: FootprintView; label: React.ReactNode; title: string }[] = [
+  { value: "cluster", label: <FitLabel icon={<Icon.Cluster />}>Cluster</FitLabel>, title: "Equal-width footprint cells" },
+  { value: "profile", label: <FitLabel icon={<Icon.Profile />}>Profile</FitLabel>, title: "Volume-profile width footprint cells" },
+  { value: "candle", label: <FitLabel icon={<Icon.Candles />}>Candles</FitLabel>, title: "Candlestick chart only (no footprint ladder)" },
 ];
 
 const SPLIT_OPTIONS: { value: ChartSplitMode; label: React.ReactNode; title: string }[] = [
-  { value: "off", label: <span className="view-switch-label"><Icon.Single />Single</span>, title: "Single chart view" },
-  { value: "side", label: <span className="view-switch-label"><Icon.SplitSide />Split</span>, title: "Footprint + Candlestick side by side" },
-  { value: "stack", label: <span className="view-switch-label"><Icon.SplitStack />Stack</span>, title: "Footprint + Candlestick stacked" },
+  { value: "off", label: <FitLabel icon={<Icon.Single />}>Single</FitLabel>, title: "Single chart view" },
+  { value: "side", label: <FitLabel icon={<Icon.SplitSide />}>Split</FitLabel>, title: "Footprint + Candlestick side by side" },
+  { value: "stack", label: <FitLabel icon={<Icon.SplitStack />}>Stack</FitLabel>, title: "Footprint + Candlestick stacked" },
 ];
 
 const MODES: { value: FootprintMode; label: React.ReactNode; title: string }[] = [
-  { value: "bidask", label: "Bid × Ask", title: "Sell volume (hit bid) × buy volume (lifted ask)" },
-  { value: "delta", label: "Delta", title: "Buy minus sell volume per level" },
-  { value: "deltachange", label: "Δ Delta", title: "Change in delta versus the previous candle, per level" },
-  { value: "volume", label: <span className="view-switch-label"><Icon.Volume />Volume</span>, title: "Total volume per level" },
+  { value: "bidask", label: <FitLabel icon={<Icon.BidAsk />}>Bid × Ask</FitLabel>, title: "Sell volume (hit bid) × buy volume (lifted ask)" },
+  { value: "delta", label: <FitLabel icon={<Icon.DeltaValue />}>Delta</FitLabel>, title: "Buy minus sell volume per level" },
+  { value: "deltachange", label: <FitLabel icon={<Icon.DeltaChange />}>Δ Delta</FitLabel>, title: "Change in delta versus the previous candle, per level" },
+  { value: "volume", label: <FitLabel icon={<Icon.Volume />}>Volume</FitLabel>, title: "Total volume per level" },
 ];
 
 /** Cell numbers follow candle size so zoom in and zoom out stay readable. */
@@ -505,6 +505,7 @@ export default function FootprintChart() {
       subtitle={`${displaySymbol(symbol)} · ${tf} · ${venueLabel}${paneCount > 1 ? ` · ${paneCount} panes` : ""}`}
       className="footprint-panel"
       panelId="Footprint"
+      singleRow
       actions={
         <>
           {maximized && (
@@ -541,8 +542,7 @@ export default function FootprintChart() {
               onClick={toggleOrderPanel}
               title="On-chart manual order planner (Candles view only · simulated)"
             >
-              <Icon.Order />
-              Order
+              <FitLabel icon={<Icon.Order />}>Order</FitLabel>
             </Button>
           )}
           <ChartSettingsMenu />
@@ -553,29 +553,26 @@ export default function FootprintChart() {
                 onClick={() => setPanelVisible("volumeProfile", !showProfile)}
                 title="Session volume profile attached to the price ladder"
               >
-                <Icon.SessionProfile />
-                Session
+                <FitLabel icon={<Icon.SessionProfile />}>Session</FitLabel>
               </Button>
               <Button
                 className={`chip ${showHeatmap ? "is-active" : ""}`}
                 onClick={() => setHeatmapVisible("tradedVolume", !showHeatmap)}
                 title="Traded-volume heatmap by price (executed volume, not resting liquidity)"
               >
-                <Icon.Heatmap />
-                Heatmap
+                <FitLabel icon={<Icon.Heatmap />}>Heatmap</FitLabel>
               </Button>
               <Button
                 className={`chip ${showLiquidity ? "is-active" : ""}`}
                 onClick={() => setHeatmapVisible("restingLiquidity", !showLiquidity)}
                 title="Resting-liquidity heatmap: order-book depth over time, summed across the selected venues"
               >
-                <Icon.Liquidity />
-                Liquidity
+                <FitLabel icon={<Icon.Liquidity />}>Liquidity</FitLabel>
               </Button>
             </>
           )}
           <Button className="chip" onClick={() => primaryActionsRef.current?.resetView()} title="Follow the live candle and last price (double-click chart)">
-            ⟲ Live
+            <FitLabel icon={<Icon.Live />}>Live</FitLabel>
           </Button>
           <Button
             className={`chip icon-only ${chartLoading ? "is-refreshing" : ""}`}

@@ -527,7 +527,6 @@ button, select, input { font: inherit; color: inherit; }
 .panel-subtitle { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-value { font-family: var(--font-mono); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .panel-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.footprint-panel .panel-actions { flex-wrap: wrap; justify-content: flex-end; flex-shrink: 1; min-width: 0; }
 .panel-maximize { width: 28px; padding: 0; justify-content: center; }
 .panel.is-maximized .panel-actions { flex-wrap: wrap; justify-content: flex-end; }
 .panel.is-maximized {
@@ -915,6 +914,37 @@ body.is-resizing-row, .is-resizing-row * { cursor: row-resize !important; }
 .topbar-market:disabled .topbar-group { opacity: 0.45; }
 .topbar-tools { gap: 4px; }
 .ui-button.icon-only { padding: 0 7px; }
+
+/* One-row panel header. It measures itself (hooks/useFitDensity) and steps down
+   only as far as needed: 1 tool buttons become icons, 2 only the selected option
+   of each group keeps its label, 3 icons only, 4 no title text, 5 scrolls sideways. */
+.panel-header.is-single-row { flex-wrap: nowrap; overflow: hidden; }
+.panel-header.is-single-row .panel-heading { flex: 1 1 auto; min-width: 150px; }
+.panel-header.is-single-row .panel-actions { flex-wrap: nowrap; flex-shrink: 0; min-width: 0; }
+.is-single-row .panel-actions > *, .is-single-row .segmented button, .is-single-row .ui-button { flex-shrink: 0; white-space: nowrap; }
+.is-single-row[data-density="1"] .ui-button .fit-label,
+.is-single-row[data-density="2"] .ui-button .fit-label,
+.is-single-row[data-density="2"] .segmented button:not(.is-active) .fit-label,
+.is-single-row[data-density="3"] .fit-label,
+.is-single-row[data-density="4"] .fit-label,
+.is-single-row[data-density="5"] .fit-label {
+  /* Hidden from view only, so each button keeps its name for screen readers. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.is-single-row:not([data-density="0"]) .ui-button.chip:not(.panel-maximize) { padding: 0 7px; }
+.is-single-row:not([data-density="0"]) .panel-actions { gap: 4px; }
+.is-single-row:is([data-density="2"], [data-density="3"], [data-density="4"], [data-density="5"]) .segmented button { padding: 0 7px; }
+.panel-header.is-single-row:is([data-density="4"], [data-density="5"]) .panel-heading { flex: 0 0 auto; min-width: 0; }
+.is-single-row:is([data-density="4"], [data-density="5"]) .panel-titles,
+.is-single-row:is([data-density="4"], [data-density="5"]) .actions-divider { display: none; }
+.panel-header.is-single-row[data-density="4"] .panel-actions { flex: 1 1 auto; }
+.panel-header.is-single-row[data-density="5"] .panel-actions { flex: 1 1 0; justify-content: flex-start; gap: 2px; padding-right: 20px; overflow-x: auto; scrollbar-width: thin; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.is-single-row[data-density="5"] .segmented button { padding: 0 5px; }
+.is-single-row[data-density="5"] .ui-button.chip:not(.panel-maximize) { padding: 0 5px; }
 .ui-button.has-alerts svg { color: var(--accent); }
 .record-controls { display: flex; align-items: center; gap: 4px; }
 .record-button svg { color: var(--text-muted); }

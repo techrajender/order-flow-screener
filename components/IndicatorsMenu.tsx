@@ -59,7 +59,7 @@ import {
 } from "@/lib/store/uiStore";
 import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
-import { Menu, MenuCheckbox, MenuSection, Segmented, type InfoTipContent } from "@/components/ui/Primitives";
+import { FitLabel, Menu, MenuCheckbox, MenuSection, Segmented, type InfoTipContent } from "@/components/ui/Primitives";
 
 const ORDER_FLOW_INFO: Partial<Record<keyof IndicatorSettings, InfoTipContent>> = {
   vwap: {
@@ -495,8 +495,7 @@ export default function IndicatorsMenu() {
       hint="Order flow settings"
       label={
         <>
-          <Icon.Sliders />
-          Order Flow
+          <FitLabel icon={<Icon.Sliders />}>Order Flow</FitLabel>
           {changed > 0 && <span className="chip-count">{changed}</span>}
         </>
       }

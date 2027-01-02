@@ -35,7 +35,7 @@ const CHART_VIEWS: { value: FootprintView; label: string; title: string }[] = [
 ];
 import { displaySymbol } from "@/lib/config/stocks";
 import { Icon } from "@/components/ui/Icons";
-import { Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
+import { FitLabel, Menu, MenuCheckbox, MenuSection, Segmented } from "@/components/ui/Primitives";
 
 const CANDLE_SWATCHES = [null, "#2fd897", "#3ecf8e", "#4f8cff", "#f5a524", "#ff5c74", "#f4566b", "#f2f3f5"] as const;
 
@@ -204,8 +204,7 @@ export default function ChartSettingsMenu() {
       hint="Chart settings"
       label={
         <>
-          <Icon.Settings />
-          Chart
+          <FitLabel icon={<Icon.Settings />}>Chart</FitLabel>
           {changed > 0 && <span className="chip-count">{changed}</span>}
         </>
       }
