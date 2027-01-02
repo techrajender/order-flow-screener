@@ -1,6 +1,7 @@
 "use client";
 
 import { strategyConditionLabels, type StrategyProfile } from "@/lib/engine/strategyProfiles";
+import { strategyConditionHint } from "./strategyToggleHints";
 import { StrategySwitchRow } from "./StrategyToggle";
 
 export function StrategyConditionsCard({
@@ -19,6 +20,7 @@ export function StrategyConditionsCard({
           key={key}
           checked={profile.conditions[key]}
           label={labels[key]}
+          info={strategyConditionHint(profile.baseId, key)}
           onChange={(checked) => onChange({ conditions: { ...profile.conditions, [key]: checked } })}
         />
       ))}

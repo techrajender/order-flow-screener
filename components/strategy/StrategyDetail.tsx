@@ -4,19 +4,16 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/Icons";
 import type { ClosedChartOrder } from "@/lib/engine/chartOrders";
 import type { StrategyProfile } from "@/lib/engine/strategyProfiles";
+import { StrategyDetailsPanel } from "./StrategyDetailsPanel";
 import { StrategySetupPanel } from "./StrategySetupPanel";
-import {
-  StrategyBacktestPanel,
-  StrategyEntryExitPanel,
-  StrategyFiltersPanel,
-  StrategyScriptsPanel,
-} from "./StrategyTabPanels";
+import { StrategyBacktestPanel, StrategyFiltersPanel } from "./StrategyTabPanels";
+import { StrategyScriptsPanel } from "./StrategyScriptsPanel";
 
-export type StrategyTab = "setup" | "entry" | "filters" | "scripts" | "backtest";
+export type StrategyTab = "details" | "setup" | "filters" | "scripts" | "backtest";
 
-const TABS: { id: StrategyTab; label: string; icon: "Sliders" | "Target" | "Filter" | "Layers" | "SessionProfile" }[] = [
+const TABS: { id: StrategyTab; label: string; icon: "Info" | "Sliders" | "Filter" | "Layers" | "SessionProfile" }[] = [
+  { id: "details", label: "Details", icon: "Info" },
   { id: "setup", label: "Setup", icon: "Sliders" },
-  { id: "entry", label: "Entry & Exit", icon: "Target" },
   { id: "filters", label: "Filters", icon: "Filter" },
   { id: "scripts", label: "Scripts & Risk", icon: "Layers" },
   { id: "backtest", label: "Backtest", icon: "SessionProfile" },
@@ -44,6 +41,7 @@ export function StrategyDetail({
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const shown = TABS.some((item) => item.id === tab) ? tab : "scripts";
 
   return (
     <section className="sm-detail">
@@ -94,8 +92,8 @@ export function StrategyDetail({
               key={item.id}
               type="button"
               role="tab"
-              aria-selected={tab === item.id}
-              className={tab === item.id ? "is-active" : ""}
+              aria-selected={shown === item.id}
+              className={shown === item.id ? "is-active" : ""}
               onClick={() => onTab(item.id)}
             >
               <TabIcon />
@@ -104,11 +102,11 @@ export function StrategyDetail({
           );
         })}
       </div>
-      {tab === "setup" && <StrategySetupPanel profile={profile} onChange={onChange} />}
-      {tab === "entry" && <StrategyEntryExitPanel profile={profile} onChange={onChange} />}
-      {tab === "filters" && <StrategyFiltersPanel profile={profile} onChange={onChange} />}
-      {tab === "scripts" && <StrategyScriptsPanel profile={profile} available={scripts} onChange={onChange} />}
-      {tab === "backtest" && <StrategyBacktestPanel profile={profile} history={history} />}
+      {shown === "details" && <StrategyDetailsPanel profile={profile} />}
+      {shown === "setup" && <StrategySetupPanel profile={profile} onChange={onChange} />}
+      {shown === "filters" && <StrategyFiltersPanel profile={profile} onChange={onChange} />}
+      {shown === "scripts" && <StrategyScriptsPanel profile={profile} available={scripts} onChange={onChange} />}
+      {shown === "backtest" && <StrategyBacktestPanel profile={profile} history={history} />}
     </section>
   );
 }

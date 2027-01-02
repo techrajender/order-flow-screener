@@ -13,6 +13,7 @@ import {
   scoreSmcConfluence,
   unrealizedLossPct,
 } from "@/lib/engine/smcStrategy";
+import { strategyDefaultSnapshot, strategyGuide } from "@/lib/engine/strategyDetails";
 import { applyStrategyPreset, defaultStrategyProfile, profileToSettings, STRATEGY_CATALOG, sanitizeStrategyProfiles } from "@/lib/engine/strategyProfiles";
 import type { FootprintCandle } from "@/lib/types/market";
 
@@ -82,6 +83,24 @@ describe("SMC strategy settings", () => {
     expect(book.selectedAlgoId).toBe("algo-2");
   });
 
+  it("explains each catalog strategy and shows catalog defaults", () => {
+    for (const item of STRATEGY_CATALOG) {
+      const guide = strategyGuide(item.id);
+      const defaults = strategyDefaultSnapshot(item.id);
+      expect(guide.summary).toMatch(/\w/);
+      expect(guide.steps.length).toBeGreaterThanOrEqual(4);
+      expect(guide.long.length).toBeGreaterThan(0);
+      expect(guide.short.length).toBeGreaterThan(0);
+      expect(defaults.group).toBe(item.group === "reversal" ? "Reversal" : "Continuation");
+      expect(defaults.rows.find((row) => row.label === "Execution")?.value).toBe("Manual Confirm");
+      expect(defaults.rows.find((row) => row.label === "Min score")?.value).toBe("6 / 10");
+      expect(defaults.sessions).toEqual(["Asian", "London", "New York", "LON-NY Overlap"]);
+    }
+    expect(strategyDefaultSnapshot("chochReversal").enabled).toBe(true);
+    expect(strategyDefaultSnapshot("zoneRetest").enabled).toBe(false);
+    expect(strategyDefaultSnapshot("chochReversal").rows.find((row) => row.label === "Stop loss")?.value).toBe("0.6%");
+  });
+
   it("keeps the six manager strategies and custom copies", () => {
     const profiles = sanitizeStrategyProfiles([
       { id: "chochReversal", enabled: true },
@@ -114,7 +133,7 @@ describe("SMC strategy settings", () => {
       },
     ]);
     expect(profile.scripts).toEqual(["BTCUSDT"]);
-    expect(profile.scriptRisk.BTCUSDT).toMatchObject({ qty: 0.2, slPct: 1, tpPct: 2, maxOpen: 1 });
+    expect(profile.scriptRisk.BTCUSDT).toMatchObject({ qty: 0.2, slPct: 1, tpPct: 2, maxOpen: 1, slTpMode: "pct", riskReward: 2 });
     expect(profileToSettings(profile, ["ETHUSDT"], "BTCUSDT")).toMatchObject({ qty: 0.2, slPct: 1, tpPct: 2 });
     expect(profileToSettings(profile, ["ETHUSDT"], "ETHUSDT").qty).toBe(0.01);
     const conservative = applyStrategyPreset(profile, "conservative");

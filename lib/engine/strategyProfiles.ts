@@ -12,6 +12,7 @@ export type StrategyExecutionMode = "signal" | "confirm" | "auto";
 export type StrategySessionId = "asian" | "london" | "newYork" | "overlap";
 export type StrategyManagerMode = "smc-ict";
 export type StrategyManagerPreset = "custom" | "conservative" | "balanced" | "aggressive";
+export type StrategySlTpMode = "pct" | "points" | "rr";
 
 export interface StrategyCatalogItem {
   id: SmcStrategyId;
@@ -63,6 +64,12 @@ export interface StrategyScriptRisk {
   slPct: number;
   tpPct: number;
   maxOpen: number;
+  slTpMode: StrategySlTpMode;
+  riskReward: number;
+  tpAuto: boolean;
+  slPoints: number;
+  tpPoints: number;
+  riskPct: number;
 }
 
 export interface StrategyProfile {
@@ -204,14 +211,42 @@ export function strategyConfluenceLabels(baseId: SmcStrategyId): Record<keyof Om
   };
 }
 
-export function defaultScriptRisk(risk: Pick<StrategyScriptRisk, keyof StrategyScriptRisk>): StrategyScriptRisk {
+const SL_TP_MODES = new Set<StrategySlTpMode>(["pct", "points", "rr"]);
+
+function asRiskReward(value: unknown, slPct: number, tpPct: number, fallback: number): number {
+  const next = Number(value);
+  if (Number.isFinite(next) && next > 0) return Math.min(20, Math.max(0.1, Number(next.toFixed(2))));
+  if (slPct > 0) return Math.min(20, Math.max(0.1, Number((tpPct / slPct).toFixed(2))));
+  return fallback;
+}
+
+function asPoints(value: unknown, fallback: number): number {
+  const next = Number(value);
+  if (!Number.isFinite(next) || next < 0) return fallback;
+  return Math.min(1_000_000, Number(next.toFixed(2)));
+}
+
+export function defaultScriptRisk(
+  risk: Partial<StrategyScriptRisk> & Pick<StrategyScriptRisk, "qty" | "minLossPct" | "maxLossPct" | "slPct" | "tpPct" | "maxOpen">
+): StrategyScriptRisk {
+  const slPct = risk.slPct;
+  const tpPct = risk.tpPct;
+  const riskReward = asRiskReward(risk.riskReward, slPct, tpPct, 2);
+  const slTpMode = risk.slTpMode && SL_TP_MODES.has(risk.slTpMode) ? risk.slTpMode : "pct";
+  const tpAuto = risk.tpAuto ?? slTpMode === "rr";
   return {
     qty: risk.qty,
     minLossPct: risk.minLossPct,
     maxLossPct: risk.maxLossPct,
-    slPct: risk.slPct,
-    tpPct: risk.tpPct,
+    slPct,
+    tpPct: tpAuto || slTpMode === "rr" ? Number(Math.min(50, Math.max(0.05, slPct * riskReward)).toFixed(2)) : tpPct,
     maxOpen: risk.maxOpen,
+    slTpMode,
+    riskReward,
+    tpAuto,
+    slPoints: asPoints(risk.slPoints, 0),
+    tpPoints: asPoints(risk.tpPoints, 0),
+    riskPct: Number.isFinite(Number(risk.riskPct)) ? Math.min(50, Math.max(0.05, Number(risk.riskPct))) : slPct,
   };
 }
 
@@ -226,7 +261,45 @@ export function sanitizeScriptRisk(saved: unknown, fallback: StrategyScriptRisk)
     tpPct: raw.tpPct ?? fallback.tpPct,
     maxOpen: raw.maxOpen ?? fallback.maxOpen,
   });
-  return defaultScriptRisk(risk);
+  return defaultScriptRisk({
+    ...risk,
+    slTpMode: raw.slTpMode ?? fallback.slTpMode,
+    riskReward: raw.riskReward ?? fallback.riskReward,
+    tpAuto: typeof raw.tpAuto === "boolean" ? raw.tpAuto : fallback.tpAuto,
+    slPoints: raw.slPoints ?? fallback.slPoints,
+    tpPoints: raw.tpPoints ?? fallback.tpPoints,
+    riskPct: raw.riskPct ?? fallback.riskPct,
+  });
+}
+
+export function scriptRiskIsCustom(profile: StrategyProfile, symbol: string): boolean {
+  const current = scriptRiskFor(profile, symbol);
+  const base = defaultScriptRisk(profile);
+  return (
+    current.qty !== base.qty ||
+    current.maxOpen !== base.maxOpen ||
+    current.slPct !== base.slPct ||
+    current.tpPct !== base.tpPct ||
+    current.minLossPct !== base.minLossPct ||
+    current.maxLossPct !== base.maxLossPct ||
+    current.slTpMode !== base.slTpMode ||
+    current.riskReward !== base.riskReward ||
+    current.riskPct !== base.riskPct
+  );
+}
+
+export function applyScriptRiskToSymbols(
+  profile: StrategyProfile,
+  symbols: string[],
+  patch: Partial<StrategyScriptRisk>
+): Record<string, StrategyScriptRisk> {
+  const next = { ...profile.scriptRisk };
+  for (const symbol of symbols) {
+    const key = symbol.trim().toUpperCase();
+    if (!key) continue;
+    next[key] = sanitizeScriptRisk({ ...scriptRiskFor(profile, key), ...patch }, defaultScriptRisk(profile));
+  }
+  return next;
 }
 
 export function sanitizeScriptRiskMap(saved: unknown, fallback: StrategyScriptRisk, scripts: string[] = []): Record<string, StrategyScriptRisk> {

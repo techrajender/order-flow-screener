@@ -42,7 +42,7 @@ export function StrategyManager({ onClose }: { onClose: () => void }) {
   const [globalRiskPct, setGlobalRiskPct] = useState(savedRisk);
   const [mode, setMode] = useState<StrategyManagerMode>(savedMode);
   const [preset, setPreset] = useState<StrategyManagerPreset>(savedPreset);
-  const [tab, setTab] = useState<StrategyTab>("setup");
+  const [tab, setTab] = useState<StrategyTab>("details");
   const [ready, setReady] = useState(false);
 
   const available = useMemo(() => {

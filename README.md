@@ -443,15 +443,22 @@ always time.
 ### SMC strategy
 
 Click **Strategy** to open the Strategy Manager for the signed-in user. The
-manager lists reversal and continuation strategies, with Setup, Entry & Exit,
-Filters, Scripts & Risk, and Backtest for the selected strategy. Setup uses
+manager lists reversal and continuation strategies, with Details, Setup,
+Filters, Scripts & Risk, and Backtest for the selected strategy. Details explains how
+that strategy works and shows the catalog default configuration. Setup uses
 separate cards for conditions, structure, session, confluence, and execution.
-The manager follows the terminal theme, opens at half width, and stays open
+The manager follows the terminal theme, opens as a right-side drawer, and stays open
 until you close it. The strategy list is wide enough to show each strategy
-name. Conditions, sessions, and scripts use toggle buttons.
+name. Strategy how-it-works lives on the Details tab. Conditions, sessions, and
+scripts use toggle buttons with info icons. Related values, such as confluence
+scores, structure fields, and script risk, appear only while that toggle is on.
+Execution Mode keeps Signal Only, Manual Confirm, and Auto Trade on one row.
 Turn each strategy on or off, choose scripts, and set quantity, stop, target,
-and max open on each script. Analysis and
-execution run on separate workers. Auto trade stays off until you enable it.
+and max open on each script. Scripts & Risk shows three scripts in each row,
+with a per-script stop mode of percent, points, or risk to reward. Select
+scripts, then use Bulk to enable or disable them and apply stop settings.
+Toggles and the manager follow the terminal theme.
+Analysis and execution run on separate workers. Auto trade stays off until you enable it.
 After a strategy places an order, the ticket stays open until stop loss or take
 profit. Strategy tickets show as **Algo** with the strategy name in Positions.
 

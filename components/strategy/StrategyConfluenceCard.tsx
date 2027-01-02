@@ -1,6 +1,7 @@
 "use client";
 
 import { strategyConfluenceLabels, type StrategyConfluenceWeights, type StrategyProfile } from "@/lib/engine/strategyProfiles";
+import { strategyConfluenceHint } from "./strategyToggleHints";
 import { StrategyToggle } from "./StrategyToggle";
 
 const SCORE_KEYS: (keyof StrategyConfluenceWeights)[] = [
@@ -28,23 +29,26 @@ export function StrategyConfluenceCard({
       <h3>Confluence & Scoring</h3>
       {SCORE_KEYS.map((key) => (
         <div key={key} className="sm-score">
+          <span>{labels[key]}</span>
+          {profile.confluence[key] ? (
+            <select
+              aria-label={`${labels[key]} score`}
+              value={profile.confluenceWeights[key]}
+              onChange={(event) => onChange({ confluenceWeights: { ...profile.confluenceWeights, [key]: Number(event.target.value) } })}
+            >
+              {[0, 1, 2, 3].map((value) => (
+                <option key={value} value={value}>
+                  +{value}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <StrategyToggle
             checked={profile.confluence[key]}
             label={labels[key]}
+            info={strategyConfluenceHint(profile.baseId, key)}
             onChange={(checked) => onChange({ confluence: { ...profile.confluence, [key]: checked } })}
           />
-          <span>{labels[key]}</span>
-          <select
-            aria-label={`${labels[key]} score`}
-            value={profile.confluenceWeights[key]}
-            onChange={(event) => onChange({ confluenceWeights: { ...profile.confluenceWeights, [key]: Number(event.target.value) } })}
-          >
-            {[0, 1, 2, 3].map((value) => (
-              <option key={value} value={value}>
-                +{value}
-              </option>
-            ))}
-          </select>
         </div>
       ))}
       <label className="sm-select">

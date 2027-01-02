@@ -9,6 +9,7 @@ import {
   type StrategyManagerPreset,
   type StrategyProfile,
 } from "@/lib/engine/strategyProfiles";
+import { STRATEGY_TOGGLE_HINTS } from "./strategyToggleHints";
 import { StrategyToggle } from "./StrategyToggle";
 
 export function StrategyManagerHeader({
@@ -86,13 +87,13 @@ export function StrategyManagerHeader({
       </div>
       <div className="sm-stats">
         <div className="sm-stat sm-stat-trade">
-          <StrategyToggle checked={enabled} onChange={onEnabled} label="Auto Trade" />
           <div>
             <strong>
               Auto Trade {enabled ? <em>ON</em> : <em className="is-off">OFF</em>}
             </strong>
             <span>Open and close trades from enabled strategies.</span>
           </div>
+          <StrategyToggle checked={enabled} onChange={onEnabled} label="Auto Trade" info={STRATEGY_TOGGLE_HINTS.autoTrade} />
         </div>
         <div className="sm-stat">
           <span>Enabled Strategies</span>

@@ -15,12 +15,16 @@ on the candlestick chart, and manage open trades in the Positions panel.
 ## SMC strategy
 
 Click **Strategy** to open the Strategy Manager. The manager lists reversal and
-continuation strategies, each with Setup, Entry & Exit, Filters, Scripts & Risk,
-and Backtest. Setup is split into conditions, structure, timeframe and session,
+continuation strategies, each with Details, Setup, Filters, Scripts & Risk,
+and Backtest. Details explains how the selected strategy works and shows its catalog
+defaults. Setup is split into conditions, structure, timeframe and session,
 confluence scoring, and execution mode. The manager follows the terminal theme,
-opens at half width, and stays open until you close it. The strategy list is
-wide enough to show each strategy name. Conditions, sessions, and scripts use
-toggle buttons. Turn a strategy on or off, choose scripts, pick
+opens as a right-side drawer, and stays open until you close it. The strategy list is
+wide enough to show each strategy name. Strategy how-it-works lives on the Details
+tab. Conditions, sessions, and scripts use toggle buttons with info icons.
+Related values, such as confluence scores, structure fields, and script risk,
+appear only while that toggle is on. Execution Mode keeps Signal Only, Manual
+Confirm, and Auto Trade on one row. Turn a strategy on or off, choose scripts, pick
 a preset, and save the changes. Auto trade stays off until you turn it on.
 Settings belong to the signed-in user.
 
@@ -28,10 +32,11 @@ Settings belong to the signed-in user.
   continuation, CHoCH reversal, and Premium / discount.
 - Choose the scripts the strategy may trade. With none selected, it uses the
   manager scripts. Quantity, stop loss, take profit, min/max loss, and max
-  open are set on each script.
+  open are set on each script. Scripts & Risk shows three scripts in each row,
+  with a per-script stop mode of percent, points, or risk to reward. Select
+  scripts, then use Bulk to enable or disable them and apply stop settings.
 - Choose the candle interval, or keep **Chart** to follow the open chart.
-- Set how often the workers scan for a setup, from 5 seconds to 5 minutes.
-- Entry & Exit keeps default risk used when a script has no custom values.
+- Set how often the workers scan for a setup, from 5 seconds to 5 minutes. Quantity, stop, and target are set per script.
 
 An analysis worker reads SMC bias, liquidity sweeps, order blocks, fair value
 gaps, and premium / discount. An execution worker then decides whether to
